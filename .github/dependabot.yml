@@ -3,8 +3,7 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
-      day: sunday
+      interval: monthly
       time: "18:00"
       timezone: Europe/London
     open-pull-requests-limit: 3
@@ -17,8 +16,7 @@ updates:
   - package-ecosystem: cargo
     directory: /
     schedule:
-      interval: weekly
-      day: sunday
+      interval: monthly
       time: "18:00"
       timezone: Europe/London
     open-pull-requests-limit: 3
@@ -32,8 +30,7 @@ updates:
   - package-ecosystem: npm
     directories: [/, /tools/accessibility]
     schedule:
-      interval: weekly
-      day: sunday
+      interval: monthly
       time: "18:00"
       timezone: Europe/London
     open-pull-requests-limit: 3

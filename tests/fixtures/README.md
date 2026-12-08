@@ -13,6 +13,9 @@ and fails if any score goes down.
 | `notes-numbers-scan.png` | Numbers | The same notes as a slightly tilted scan with no text layer, for OCR |
 | `handout-scan.png` | Scanned | A handout scanned as an image, with headings and a list |
 | `handout-scan.pdf` | Scanned | The same scan inside a PDF with no text layer, which must be handed to OCR |
+| `spacing-single.pdf` | Spacing | A short write-up of a heading and three wrapped paragraphs in 12.5 pt text on 14.4 pt leading |
+| `spacing-one-and-a-half.pdf` | Spacing | The same write-up at 1.5 times spacing, on 19 pt leading |
+| `spacing-double.pdf` | Spacing | The same write-up at double spacing, on 25 pt leading. All three share one answer, so a paragraph split into its printed lines lowers the reading order score |
 
 Each fixture has a `<name>.expected.json` answer listing its blocks in reading order, with the page,
 type, heading level and text of each. `manifest.json` lists every fixture.

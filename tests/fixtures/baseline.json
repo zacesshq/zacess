@@ -1,7 +1,7 @@
 {
   "overall": {
-    "character_accuracy": 0.9885,
-    "number_symbol_accuracy": 0.8927,
+    "character_accuracy": 0.9919,
+    "number_symbol_accuracy": 0.9329,
     "reading_order": 1.0,
     "heading_detection": 1.0
   },
@@ -19,6 +19,12 @@
       "heading_detection": 1.0
     },
     "slides": {
+      "character_accuracy": 1.0,
+      "number_symbol_accuracy": 1.0,
+      "reading_order": 1.0,
+      "heading_detection": 1.0
+    },
+    "spacing": {
       "character_accuracy": 1.0,
       "number_symbol_accuracy": 1.0,
       "reading_order": 1.0,
@@ -79,6 +85,33 @@
     },
     "slides-signals": {
       "category": "slides",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": 1.0,
+        "reading_order": 1.0,
+        "heading_detection": 1.0
+      }
+    },
+    "spacing-double": {
+      "category": "spacing",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": 1.0,
+        "reading_order": 1.0,
+        "heading_detection": 1.0
+      }
+    },
+    "spacing-one-and-a-half": {
+      "category": "spacing",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": 1.0,
+        "reading_order": 1.0,
+        "heading_detection": 1.0
+      }
+    },
+    "spacing-single": {
+      "category": "spacing",
       "scores": {
         "character_accuracy": 1.0,
         "number_symbol_accuracy": 1.0,

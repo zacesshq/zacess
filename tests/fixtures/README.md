@@ -11,6 +11,7 @@ and fails if any score goes down.
 | `textbook-two-column.pdf` | Textbook | A two-column page drawn right column first, so raw draw order disagrees with reading order. Its page number is left out of the answer |
 | `notes-numbers.pdf` | Numbers | Values, units, a minus sign, a degree sign, `Ω`, `π`, `×` and `±` in a text layer |
 | `notes-numbers-scan.png` | Numbers | The same notes as a slightly tilted scan with no text layer, for OCR |
+| `notes-technical.pdf` | Numbers | A technical page: an aligned table of components, values and tolerances (`kΩ`, `nF`, `±`), then two equations with real sub- and superscripts |
 | `handout-scan.png` | Scanned | A handout scanned as an image, with headings and a list |
 | `handout-scan.pdf` | Scanned | The same scan inside a PDF with no text layer, which must be handed to OCR |
 | `spacing-single.pdf` | Spacing | A short write-up of a heading and three wrapped paragraphs in 12.5 pt text on 14.4 pt leading |
@@ -44,7 +45,7 @@ The scorer is the `zacess-quality` crate.
 | Measure | How it is worked out |
 | --- | --- |
 | Character accuracy | One minus the edit distance between expected and actual text, divided by the expected length. Whitespace runs count as one space |
-| Number and symbol accuracy | The share of expected tokens holding a digit or a maths symbol that appear exactly in the output. A hyphen read in place of a minus sign counts as wrong |
+| Number and symbol accuracy | The share of expected tokens holding a digit or a maths symbol that appear exactly in the output. A unit written as letters, such as `mA`, counts only straight after a number, so a sentence that starts with the article "A" holds no unit. A hyphen read in place of a minus sign counts as wrong |
 | Reading order | The share of neighbouring expected blocks that come out in the same order |
 | Heading detection | The F1 score of detected headings against expected headings |
 

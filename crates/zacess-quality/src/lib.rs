@@ -5,7 +5,8 @@
 //! - **character accuracy**: one minus the edit distance between the expected and actual text,
 //!   divided by the expected length
 //! - **number and symbol accuracy**: the share of expected tokens holding a digit or a maths symbol
-//!   that appear exactly in the output
+//!   that appear exactly in the output. A unit written as letters, such as `mA`, counts only
+//!   straight after a number
 //! - **reading order**: the share of neighbouring expected blocks that come out in the same order
 //! - **heading detection**: the F1 score of detected headings against expected headings
 //!
@@ -298,15 +299,23 @@ pub fn similarity(a: &str, b: &str) -> f64 {
     1.0 - edit_distance(&a, &b) as f64 / longest as f64
 }
 
-pub use zacess_core::confidence::is_numeric_or_symbol;
+pub use zacess_core::confidence::{is_numeric_or_symbol, is_numeric_or_symbol_after};
 
 fn numeric_tokens(text: &str) -> Vec<&str> {
-    text.split_whitespace()
-        .map(|t| t.trim_matches(|c: char| matches!(c, ',' | ';' | ':' | '(' | ')' | '[' | ']')))
+    let mut out = Vec::new();
+    let mut previous = None;
+    for raw in text.split_whitespace() {
+        let token =
+            raw.trim_matches(|c: char| matches!(c, ',' | ';' | ':' | '(' | ')' | '[' | ']'));
         // a full stop ends a sentence, but stays when it is a decimal point inside the token
-        .map(|t| t.strip_suffix('.').unwrap_or(t))
-        .filter(|t| !t.is_empty() && is_numeric_or_symbol(t))
-        .collect()
+        let token = token.strip_suffix('.').unwrap_or(token);
+        // a unit written as letters needs a number before it, so the article "A" is not amps
+        if !token.is_empty() && is_numeric_or_symbol_after(previous, token) {
+            out.push(token);
+        }
+        previous = Some(token);
+    }
+    out
 }
 
 pub fn number_symbol_accuracy(expected: &str, actual: &str) -> Option<f64> {
@@ -564,6 +573,18 @@ mod tests {
             number_symbol_accuracy("drop of \u{2212}0.35 V.", "drop of \u{2212}0.35 V").unwrap();
         assert_eq!(acc, 1.0);
         assert_eq!(number_symbol_accuracy("no numbers here", "anything"), None);
+    }
+
+    #[test]
+    fn the_article_a_is_not_counted_as_amps() {
+        // no number comes before it, so the A that starts a sentence is a word
+        assert_eq!(
+            number_symbol_accuracy("A short note on layout.", "anything"),
+            None
+        );
+        // after a number it is the unit, so losing it costs half the score
+        let acc = number_symbol_accuracy("a drop of 5 A.", "a drop of 5 4.").unwrap();
+        assert_eq!(acc, 0.5);
     }
 
     #[test]

@@ -10,6 +10,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 - The document quality suite has the same short write-up at single, 1.5 times and double line spacing, all scored against one answer. The baseline covers all three. A test checks that the three come out as the same heading and paragraphs, so loose leading can never again split a paragraph into its printed lines unnoticed.
 
+### Fixed
+
+- The number and symbol score counted the article "A" as amps. A unit written as letters now counts only straight after a number. The spacing fixtures hold no numbers, so they are no longer scored on them. The baseline is updated to match.
+- The fixtures README has a row for `notes-technical.pdf`, which it had left out.
+
 ## [0.2.0] - 2026-11-08
 
 ### Added

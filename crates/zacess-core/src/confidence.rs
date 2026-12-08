@@ -27,8 +27,7 @@ const UNITS: &[&str] = &[
 /// Whether a token is a number, an operator, a unit or another symbol a misread would change the
 /// meaning of.
 pub fn is_numeric_or_symbol(token: &str) -> bool {
-    let token =
-        token.trim_matches(|c: char| matches!(c, ',' | ';' | ':' | '(' | ')' | '[' | ']' | '.'));
+    let token = trim_punctuation(token);
     if token.is_empty() {
         return false;
     }
@@ -37,6 +36,20 @@ pub fn is_numeric_or_symbol(token: &str) -> bool {
         .any(|c| c.is_ascii_digit() || SYMBOLS.contains(&c))
         || (token.starts_with('-') && token[1..].starts_with(|c: char| c.is_ascii_digit()))
         || UNITS.contains(&token)
+}
+
+/// [`is_numeric_or_symbol`] with the token before it as context. A unit written as letters
+/// counts only straight after a number: the `A` in `2 A` is amps, but a sentence that starts
+/// with the article "A" holds no unit.
+pub fn is_numeric_or_symbol_after(previous: Option<&str>, token: &str) -> bool {
+    if UNITS.contains(&trim_punctuation(token)) {
+        return previous.is_some_and(|p| p.chars().any(|c| c.is_ascii_digit()));
+    }
+    is_numeric_or_symbol(token)
+}
+
+fn trim_punctuation(token: &str) -> &str {
+    token.trim_matches(|c: char| matches!(c, ',' | ';' | ':' | '(' | ')' | '[' | ']' | '.'))
 }
 
 /// The confidence a piece of text must reach before it is shown without a flag.
@@ -118,6 +131,20 @@ mod tests {
         for token in ["the", "Potential", "and", "notes.", "Vout", ""] {
             assert!(!is_numeric_or_symbol(token), "{token}");
         }
+    }
+
+    #[test]
+    fn a_letter_unit_needs_a_number_before_it() {
+        assert!(is_numeric_or_symbol_after(Some("2.2"), "mA"));
+        assert!(is_numeric_or_symbol_after(Some("5"), "A."));
+        assert!(is_numeric_or_symbol_after(Some("(π/4"), "rad)"));
+        assert!(!is_numeric_or_symbol_after(None, "A"));
+        assert!(!is_numeric_or_symbol_after(Some("phase"), "A"));
+        assert!(!is_numeric_or_symbol_after(Some("later."), "A"));
+        assert!(!is_numeric_or_symbol_after(Some("12"), "volts"));
+        // a digit or a symbol carries its own meaning, so it needs no context
+        assert!(is_numeric_or_symbol_after(None, "4.7"));
+        assert!(is_numeric_or_symbol_after(Some("the"), "kΩ"));
     }
 
     #[test]

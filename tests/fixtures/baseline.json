@@ -1,14 +1,14 @@
 {
   "overall": {
     "character_accuracy": 0.9919,
-    "number_symbol_accuracy": 0.9329,
+    "number_symbol_accuracy": 0.89,
     "reading_order": 1.0,
     "heading_detection": 1.0
   },
   "categories": {
     "numbers": {
       "character_accuracy": 0.9731,
-      "number_symbol_accuracy": 0.8211,
+      "number_symbol_accuracy": 0.8167,
       "reading_order": 1.0,
       "heading_detection": 1.0
     },
@@ -26,7 +26,7 @@
     },
     "spacing": {
       "character_accuracy": 1.0,
-      "number_symbol_accuracy": 1.0,
+      "number_symbol_accuracy": null,
       "reading_order": 1.0,
       "heading_detection": 1.0
     },
@@ -69,7 +69,7 @@
       "category": "numbers",
       "scores": {
         "character_accuracy": 0.9194,
-        "number_symbol_accuracy": 0.4634,
+        "number_symbol_accuracy": 0.45,
         "reading_order": 1.0,
         "heading_detection": 1.0
       }
@@ -96,7 +96,7 @@
       "category": "spacing",
       "scores": {
         "character_accuracy": 1.0,
-        "number_symbol_accuracy": 1.0,
+        "number_symbol_accuracy": null,
         "reading_order": 1.0,
         "heading_detection": 1.0
       }
@@ -105,7 +105,7 @@
       "category": "spacing",
       "scores": {
         "character_accuracy": 1.0,
-        "number_symbol_accuracy": 1.0,
+        "number_symbol_accuracy": null,
         "reading_order": 1.0,
         "heading_detection": 1.0
       }
@@ -114,7 +114,7 @@
       "category": "spacing",
       "scores": {
         "character_accuracy": 1.0,
-        "number_symbol_accuracy": 1.0,
+        "number_symbol_accuracy": null,
         "reading_order": 1.0,
         "heading_detection": 1.0
       }

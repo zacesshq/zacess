@@ -154,6 +154,29 @@ TECHNICAL = [
     eq("P = I2 R"),
 ]
 
+SPACING = [
+    h(1, "Writing up a practical"),
+    p(
+        "A good write-up lets someone who missed the session repeat it from your notes alone. "
+        "Start with what you set out to find, then describe the equipment and the method in the "
+        "order you used them, so a reader can follow every step without guessing what came first."
+    ),
+    p(
+        "Record each reading as you take it rather than tidying the numbers later. A table drawn "
+        "before the session starts makes gaps easy to spot while there is still time to measure "
+        "again. It also keeps the units beside the values they belong to."
+    ),
+    p(
+        "Finish by comparing what you found with what you expected. Say where the two disagree "
+        "and suggest a reason, such as a loose lead or a meter on the wrong range, before you "
+        "draw a conclusion that the results can support."
+    ),
+]
+
+# the 12.5 pt body and these leadings match the importer's own line spacing tests: about 1.15
+# times for single, then 1.5 times and double, the spacings coursework is usually set at
+SPACINGS = [("single", 14.4), ("one-and-a-half", 19.0), ("double", 25.0)]
+
 # --- PDF rendering -------------------------------------------------------------------------------
 
 
@@ -228,6 +251,24 @@ def write_flow_pdf(path, blocks, title):
             y = draw_lines(c, wrap(block["text"], "Sans", 12, 440), "Sans", 12, 88, y, 17) - 5
         else:
             y = draw_lines(c, wrap(block["text"], "Sans", 12, 470), "Sans", 12, 60, y, 17) - 10
+    c.showPage()
+    c.save()
+
+
+def write_spaced_pdf(path, blocks, title, leading, size=12.5):
+    """A page of paragraphs set at one line spacing, as a word processor lays it out."""
+    width, height = 595, 842
+    c = canvas.Canvas(str(path), pagesize=(width, height), invariant=1)
+    c.setTitle(title)
+    y = height - 80
+    for block in blocks:
+        if block["type"] == "heading":
+            y = draw_lines(c, [block["text"]], "Sans-Bold", 20, 60, y, 28) - 6
+        else:
+            lines = wrap(block["text"], "Sans", size, 470)
+            # the space after a paragraph grows with the line spacing, as it does in a word
+            # processor, so the break between paragraphs stays clear at every spacing
+            y = draw_lines(c, lines, "Sans", size, 60, y, leading) - 0.6 * leading
     c.showPage()
     c.save()
 
@@ -607,6 +648,12 @@ def main():
 
     write_technical(HERE / "notes-technical.pdf")
     fixtures.append(expected("notes-technical", "numbers", "notes-technical.pdf", True, [TECHNICAL]))
+
+    # one answer for all three, since line spacing must never change the paragraphs
+    for name, leading in SPACINGS:
+        file = f"spacing-{name}.pdf"
+        write_spaced_pdf(HERE / file, SPACING, "Writing up a practical", leading)
+        fixtures.append(expected(f"spacing-{name}", "spacing", file, True, [SPACING]))
 
     numbers_img = render_image(NUMBERS, rotate=-0.3, seed=11)
     write_png(HERE / "notes-numbers-scan.png", numbers_img)

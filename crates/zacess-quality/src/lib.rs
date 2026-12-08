@@ -648,6 +648,33 @@ mod tests {
     }
 
     #[test]
+    fn line_spacing_never_changes_the_paragraphs() {
+        // the same write-up at single, 1.5 times and double spacing has to come out as the same
+        // blocks, so a loose leading can never split a paragraph into its printed lines again
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
+        let suite = load_suite(&dir).unwrap();
+        let spaced: Vec<&Expected> = suite.iter().filter(|e| e.category == "spacing").collect();
+        assert_eq!(spaced.len(), 3, "the spacing fixtures are missing");
+        let mut scores = Vec::new();
+        for e in &spaced {
+            let imported = zacess_core::import::import_file(&dir.join(&e.file)).unwrap();
+            let blocks = flatten(&imported.document);
+            let actual: Vec<(&str, String)> = blocks
+                .iter()
+                .map(|b| (b.kind, normalise(&b.text)))
+                .collect();
+            let wanted: Vec<(&str, String)> = e
+                .blocks
+                .iter()
+                .map(|b| (b.kind.as_str(), normalise(&b.text)))
+                .collect();
+            assert_eq!(actual, wanted, "{} came out with different blocks", e.name);
+            scores.push(score(e, &blocks));
+        }
+        assert!(scores.windows(2).all(|w| w[0] == w[1]), "{scores:?}");
+    }
+
+    #[test]
     fn the_committed_baseline_matches_a_fresh_run() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
         let suite = load_suite(&dir).unwrap();

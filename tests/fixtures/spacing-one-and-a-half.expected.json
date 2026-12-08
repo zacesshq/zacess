@@ -1,0 +1,30 @@
+{
+  "name": "spacing-one-and-a-half",
+  "category": "spacing",
+  "file": "spacing-one-and-a-half.pdf",
+  "has_text_layer": true,
+  "pages": 1,
+  "blocks": [
+    {
+      "page": 1,
+      "type": "heading",
+      "level": 1,
+      "text": "Writing up a practical"
+    },
+    {
+      "page": 1,
+      "type": "paragraph",
+      "text": "A good write-up lets someone who missed the session repeat it from your notes alone. Start with what you set out to find, then describe the equipment and the method in the order you used them, so a reader can follow every step without guessing what came first."
+    },
+    {
+      "page": 1,
+      "type": "paragraph",
+      "text": "Record each reading as you take it rather than tidying the numbers later. A table drawn before the session starts makes gaps easy to spot while there is still time to measure again. It also keeps the units beside the values they belong to."
+    },
+    {
+      "page": 1,
+      "type": "paragraph",
+      "text": "Finish by comparing what you found with what you expected. Say where the two disagree and suggest a reason, such as a loose lead or a meter on the wrong range, before you draw a conclusion that the results can support."
+    }
+  ]
+}

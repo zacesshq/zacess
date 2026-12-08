@@ -20,6 +20,21 @@
     "file": "notes-technical.pdf"
   },
   {
+    "name": "spacing-single",
+    "category": "spacing",
+    "file": "spacing-single.pdf"
+  },
+  {
+    "name": "spacing-one-and-a-half",
+    "category": "spacing",
+    "file": "spacing-one-and-a-half.pdf"
+  },
+  {
+    "name": "spacing-double",
+    "category": "spacing",
+    "file": "spacing-double.pdf"
+  },
+  {
     "name": "notes-numbers-scan",
     "category": "numbers",
     "file": "notes-numbers-scan.png"

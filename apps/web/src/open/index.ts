@@ -1,3 +1,5 @@
+import { languages, type Language } from "./languages";
+import { decimal, list, t, UserError } from "@/i18n";
 import {
   documentFromHtml,
   documentFromPages,
@@ -13,11 +15,12 @@ export type { Progress, ProgressListener } from "./progress";
 export interface Opened {
   document: Document;
   /** Things the person should know about the result, such as pages that could not be read. */
-  notes: string[];
+  notes: (() => string)[];
 }
 
-export type Kind = "pdf" | "image" | "docx" | "html" | "text";
+export type Kind = "pdf" | "image" | "docx" | "reader" | "html" | "text";
 
+const READERS = ["pptx", "odt", "odp", "epub", "rtf", "xls", "xlsx", "ods", "csv", "tsv"];
 const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "webp", "gif", "bmp"];
 
 /**
@@ -26,6 +29,18 @@ const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "webp", "gif", "bmp"];
  * Android greys out a file whose extension it cannot map.
  */
 export const ACCEPT = [
+  ...READERS.map((ext) => "." + ext),
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "application/vnd.oasis.opendocument.text",
+  "application/vnd.oasis.opendocument.presentation",
+  "application/epub+zip",
+  "application/rtf",
+  "text/rtf",
+  "application/vnd.ms-excel",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.oasis.opendocument.spreadsheet",
+  "text/csv",
+  "text/tab-separated-values",
   ".pdf",
   "application/pdf",
   ".docx",
@@ -50,6 +65,7 @@ export const MAX_BYTES = 200 * 1024 * 1024;
 
 export function kindOf(file: { name: string; type: string }): Kind | null {
   const extension = file.name.toLowerCase().split(".").pop() ?? "";
+  if (READERS.includes(extension)) return "reader";
   if (extension === "pdf" || file.type === "application/pdf") return "pdf";
   if (extension === "docx") return "docx";
   if (extension === "html" || extension === "htm" || file.type === "text/html") return "html";
@@ -66,54 +82,51 @@ function readAsBuffer(file: Blob): Promise<ArrayBuffer> {
   return file.arrayBuffer();
 }
 
-function plural(n: number, one: string, many: string): string {
-  return `${n} ${n === 1 ? one : many}`;
-}
-
 /** Opens a file into a document, entirely on this device. */
-export async function openFile(file: File, onProgress: ProgressListener): Promise<Opened> {
+export async function openFile(file: File, onProgress: ProgressListener, language: Language): Promise<Opened> {
   const kind = kindOf(file);
-  if (!kind) {
-    throw new Error(
-      `${file.name} is not a file Zacess can open yet. Choose a PDF, a Word file (.docx), an image, a web page (.html) or a text file.`,
-    );
-  }
-  if (file.size > MAX_BYTES) {
-    throw new Error(`${file.name} is larger than 200 MB, which is more than the browser version opens.`);
-  }
-  onProgress({ message: `Opening ${file.name}` });
+  if (!kind) throw new UserError("unsupported");
+  if (file.size > MAX_BYTES) throw new UserError("tooLarge", { limit: MAX_BYTES / 1024 / 1024 });
+  onProgress({ message: () => t("opening", { name: file.name }) });
   switch (kind) {
     case "text":
       return { document: documentFromText(await readAsText(file), file.name), notes: [] };
     case "html":
       return { document: documentFromHtml(await readAsText(file), file.name, "html", false), notes: [] };
+    case "reader": {
+      const { readDocument } = await import("./readers");
+      return { document: await readDocument(file), notes: [] };
+    }
     case "docx": {
-      onProgress({ message: `Reading the Word file ${file.name}` });
+      onProgress({ message: () => t("word", { name: file.name }) });
       const { html, warnings } = await docxToHtml(await readAsBuffer(file));
-      const notes = warnings.length ? [`${plural(warnings.length, "part", "parts")} of the Word file could not be kept exactly.`] : [];
+      const notes = warnings.length ? [() => t("wordLoss", { count: warnings.length })] : [];
       return { document: documentFromHtml(html, file.name, "docx", true), notes };
     }
     case "image": {
       const { readImage } = await import("./image");
-      const page = await readImage(file, onProgress);
-      return fromPages(file.name, "", "image", [page]);
+      const page = await readImage(file, onProgress, language);
+      return fromPages(file.name, "", "image", [page], language);
     }
     case "pdf": {
       const { readPdf } = await import("./pdf");
-      const { title, pages } = await readPdf(await readAsBuffer(file), onProgress);
-      return fromPages(file.name, title, "pdf", pages);
+      const { title, pages } = await readPdf(await readAsBuffer(file), onProgress, language);
+      return fromPages(file.name, title, "pdf", pages, language);
     }
   }
 }
 
-function fromPages(fileName: string, title: string, format: "pdf" | "image", pages: PageInput[]): Opened {
-  const result = documentFromPages({ file_name: fileName, title, format, pages });
-  const notes: string[] = [];
+function fromPages(fileName: string, title: string, format: "pdf" | "image", pages: PageInput[], language: Language): Opened {
+  const result = documentFromPages({ file_name: fileName, title, format, pages, rtl: languages[language].dir === "rtl" });
+  const notes: (() => string)[] = [];
   if (result.pages_recognised.length > 0 && format === "pdf") {
-    notes.push(`Text on ${plural(result.pages_recognised.length, "page", "pages")} was recognised from the page image.`);
+    notes.push(() => t("recognised", { count: result.pages_recognised.length }));
   }
   if (result.pages_needing_ocr.length > 0) {
-    notes.push(`No text was found on ${plural(result.pages_needing_ocr.length, "page", "pages")}: ${result.pages_needing_ocr.join(", ")}.`);
+    notes.push(() => t("emptyPages", {
+      count: result.pages_needing_ocr.length,
+      list: list(result.pages_needing_ocr.map((n) => decimal(n, 0))),
+    }));
   }
   return { document: result.document, notes };
 }
@@ -122,11 +135,11 @@ function fromPages(fileName: string, title: string, format: "pdf" | "image", pag
 export function openPasted(text: string, html: string | null): Opened {
   if (html && html.trim()) {
     try {
-      return { document: documentFromHtml(html, "Pasted page", "html", true), notes: [] };
+      return { document: documentFromHtml(html, t("pastedPage"), "html", true), notes: [] };
     } catch {
       // the copied formatting held nothing readable, so the plain text is used instead
     }
   }
-  if (!text.trim()) throw new Error("Paste some text or a copied web page first.");
-  return { document: documentFromText(text, "Pasted text"), notes: [] };
+  if (!text.trim()) throw new UserError("pasteFirst");
+  return { document: documentFromText(text, t("pastedText")), notes: [] };
 }

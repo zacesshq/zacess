@@ -16,7 +16,7 @@ import { createRequire } from "node:module";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, devices, webkit } from "playwright";
-import { preview } from "vite";
+import { createServer, preview } from "vite";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const web = resolve(here, "..");
@@ -28,6 +28,8 @@ const require = createRequire(import.meta.url);
 const axeSource = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
 const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
+// preview sets production mode for subsequent Vite servers in the same process
+const dev = await createServer({ root: web, logLevel: "warn", server: { host: "127.0.0.1", port: 0 } });
 const server = await preview({ root: web, logLevel: "warn", preview: { port: 4174, strictPort: false, open: false } });
 const base = server.resolvedUrls.local[0];
 const origin = new URL(base).origin;
@@ -89,6 +91,18 @@ const READING_THEMES = [
   ["Warm Light", "#f4ead5"],
 ];
 
+async function charts(page, label) {
+  for (const ext of ["docx", "pptx", "xlsx", "odt", "odp", "ods"]) {
+    await openFile(page, join(repo, "tests/fixtures/visits." + ext), "Weekly visits");
+    const table = page.getByRole("table", { name: "Weekly visits" });
+    const headers = await table.locator('th[scope="col"]').allTextContents();
+    const values = await table.locator("td").allTextContents();
+    if (headers.join() !== "Category,Visits" || values.join() !== "North,24,South,37") fail(label + " lost chart data in " + ext);
+    await axe(page, label + " chart " + ext);
+    await noSideways(page, label + " chart " + ext);
+  }
+}
+
 async function chooseTheme(page, name, background, label) {
   const radio = page.getByRole("radiogroup", { name: "Colour theme" }).getByRole("radio", { name: new RegExp(name) });
   await radio.click();
@@ -108,6 +122,17 @@ async function session(scheme, width) {
     reducedMotion: "reduce",
   });
   const page = await context.newPage();
+  const models = [];
+  const readers = new Set();
+  context.on("request", (request) => {
+    const url = new URL(request.url());
+    const reader = url.pathname.match(/(sheet|rich|codes|package)_reader_bg.*wasm$/);
+    if (reader) readers.add(reader[1]);
+    if (url.pathname.endsWith(".traineddata.gz")) models.push(url.pathname.split("/").pop());
+    if (request.method() !== "GET" || request.postData() || url.search || url.origin !== origin && !["data:", "blob:"].includes(url.protocol)) {
+      fail(`${label}: unexpected request during reading`);
+    }
+  });
   const foreign = [];
   page.on("request", (r) => {
     const url = new URL(r.url());
@@ -126,6 +151,8 @@ async function session(scheme, width) {
   await noSideways(page, `${label} first screen`);
 
   await openFile(page, join(web, "src/test/fixtures/notes.md"), "Any periodic signal");
+  if (await page.locator("#interface-language").count()) fail("production exposes test locales");
+  if (!await page.locator('html[lang="en-GB"][dir="ltr"]').count()) fail("production locale");
   await page.getByRole("radio", { name: "Low Vision" }).click();
   const css = await page.locator(".zc-view style").textContent();
   if (!css.includes("font-size: 24pt")) fail(`${label}: the Low Vision preset did not apply`);
@@ -165,6 +192,25 @@ async function session(scheme, width) {
 
   if (scheme === "light" && width > 600) {
     await page.getByRole("radio", { name: "Standard" }).click();
+    if (readers.size) fail("a text document loaded a reader");
+    for (const [file, value] of [
+      ["course.rtf", "Read section 3"], ["chapter.epub", "Review"], ["signal.odp", "Signal processing"],
+      ["volts.odt", "Measure the voltage"], ["lesson.pptx", "https://example.org/lesson"],
+      ["room.pptx", "ROOM42"], ["lesson.pdf", "https://example.org/lesson"], ["room.pdf", "ROOM42"],
+    ]) {
+      await openFile(page, join(repo, "tests/fixtures", file), value);
+      if (file === "course.rtf" && [...readers].join() !== "rich") fail("a rich text file loaded other engines");
+    }
+    await openFile(page, join(web, "src/test/fixtures/handout-code.docx"), "ROOM42");
+    if (readers.has("sheet")) fail("the spreadsheet engine loaded early");
+    for (const ext of ["csv", "tsv", "xls", "xlsx", "ods"]) {
+      await openFile(page, join(repo, "tests/fixtures/modules." + ext), "Computing");
+      if (await page.locator('.zc-view table th[scope="col"]').count() !== 2) fail("missing column headers for " + ext);
+      await axe(page, ext);
+      await noSideways(page, ext);
+    }
+    await charts(page, label);
+    if (readers.size !== 4) fail("missing reader request");
     await openFile(page, join(repo, "tests/fixtures/slides-signals.pdf"), "Fourier");
     console.log("  opened a PDF through its text layer");
     await page.locator("#document").screenshot({ path: join(out, "document-pdf.png") });
@@ -183,10 +229,45 @@ async function session(scheme, width) {
     await page.locator(".zc-link-tip").waitFor();
     await axe(page, `${label} links`);
     await page.locator("#document").screenshot({ path: join(out, "document-links.png") });
+    if (models.length) fail("a text document downloaded OCR data");
     await openFile(page, join(repo, "tests/fixtures/handout-scan.png"), "Laboratory safety", 120_000);
     console.log("  recognised a scanned image on the device");
+    await openFile(page, join(repo, "tests/fixtures/notes-numbers-scan.png"), "Potential divider", 120_000);
+    const marked = page.locator(".zc-view .zc-uncertain");
+    const summary = page.locator("zacess-confidence strong");
+    if (!(await marked.count()) || !(await summary.count()) || !(await marked.evaluateAll((items) =>
+      items.every(el => el.querySelector(".zc-sr")?.textContent === "unclear: " && getComputedStyle(el).textDecorationStyle === "dotted")
+    ))) fail(label + " missing confidence marks, summary or spoken hints");
     await page.locator("#document").screenshot({ path: join(out, "document-ocr.png") });
     await axe(page, `${label} OCR result`);
+    const sample = await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 1600;
+      canvas.height = 240;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "white";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "black";
+      ctx.font = "96px sans-serif";
+      ctx.direction = "rtl";
+      ctx.fillText("مرحبا بكم في المدرسة", 1450, 150);
+      return canvas.toDataURL().split(",")[1];
+    });
+    const scan = { name: "sample.png", mimeType: "image/png", buffer: Buffer.from(sample, "base64") };
+    await page.getByLabel("Document language").selectOption("ar");
+    if (models.join() !== "eng.traineddata.gz") fail("choosing Arabic fetched an unused model");
+    for (const cached of [false, true]) {
+      if (cached) {
+        await page.reload();
+        await context.route("**/*.traineddata.gz", (route) => route.abort());
+      }
+      await page.getByTestId("file-input").setInputFiles(scan);
+      await page.getByText("Opened sample.png.", { exact: true }).waitFor({ timeout: 120_000 });
+      await page.locator('.zc-view[lang="ar"][dir="rtl"]').getByText(/\p{Script=Arabic}/u).first().waitFor();
+      await noSideways(page, `${label} Arabic scan`);
+    }
+    if (models.join() !== "eng.traineddata.gz,ara.traineddata.gz") fail("unexpected language downloads: " + models.join());
+    console.log("  Arabic OCR reused the on-device model after reload with model requests blocked");
   }
 
   if (foreign.length) fail(`${label}: requests left the app's origin: ${[...new Set(foreign)].join(", ")}`);
@@ -228,6 +309,7 @@ async function touchSession(engine, device, scheme) {
   await page.goto(base);
   await page.getByRole("button", { name: "Choose a file" }).waitFor();
   await touch("first screen");
+  if (device === "iPhone SE" && scheme === "light") await charts(page, label);
   const camera = page.getByTestId("camera-input");
   if ((await camera.getAttribute("accept")) !== "image/*" || (await camera.getAttribute("capture")) !== "environment") {
     fail(`${label}: no camera control on a touch screen`);
@@ -244,7 +326,28 @@ async function touchSession(engine, device, scheme) {
   await browser.close();
 }
 
+async function testLocales() {
+  const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 390, height: 844 } });
+  try {
+    await dev.listen();
+    await page.goto(dev.resolvedUrls.local[0]);
+    await openFile(page, join(web, "src/test/fixtures/notes.md"), "Any periodic signal");
+    for (const [code, dir, label] of [["en-XA", "ltr", "Chöösë"], ["ar-XB", "rtl", "esoohC"], ["en-GB", "ltr", "Choose"]]) {
+      await page.locator("#interface-language").selectOption(code);
+      await page.locator(`html[lang="${code}"][dir="${dir}"]`).waitFor();
+      await page.getByRole("button", { name: new RegExp(label) }).first().waitFor();
+      await page.locator(".zc-view").getByText("Any periodic signal", { exact: false }).first().waitFor();
+      await noSideways(page, code);
+      await axe(page, code);
+    }
+  } finally {
+    await page.close();
+    await dev.close();
+  }
+}
+
 try {
+  await testLocales();
   for (const scheme of ["light", "dark"]) {
     for (const width of [1280, 375]) await session(scheme, width);
   }

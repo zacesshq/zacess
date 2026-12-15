@@ -1,0 +1,26 @@
+{
+  "name": "reader-lesson-pptx",
+  "category": "qr",
+  "file": "lesson.pptx",
+  "has_text_layer": true,
+  "pages": 1,
+  "blocks": [
+    {
+      "page": 1,
+      "type": "heading",
+      "level": 1,
+      "text": "Signals"
+    },
+    {
+      "page": 1,
+      "type": "heading",
+      "level": 1,
+      "text": "Sampling"
+    },
+    {
+      "page": 1,
+      "type": "paragraph",
+      "text": "https://example.org/lesson"
+    }
+  ]
+}

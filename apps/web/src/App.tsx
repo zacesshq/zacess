@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { readLanguage, type Language } from "@/open/languages";
+import { chooseLocale, locale, locales, reason, t } from "@/i18n";
+import { Direction } from "radix-ui";
+import { NativeSelect } from "@/components/ui/native-select";
+import { useCallback, useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
 import {
   checkProfile,
   defaultProfile,
-  errorMessage,
   exportEpub,
   exportHtml,
   presets as listPresets,
@@ -30,8 +33,6 @@ import { ReadAloudBar } from "@/components/ReadAloudBar";
 import { revealSentence } from "@/lib/scroll";
 import { ReadingView, VIEW_SCOPE, type ReadingViewHandle } from "@/components/ReadingView";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
-
-const LANGUAGE = "en-GB";
 
 const OPEN_PANEL = "panel-open";
 const SETTINGS_PANEL = "panel-settings";
@@ -70,6 +71,13 @@ function download(name: string, data: BlobPart, type: string) {
 }
 
 export default function App() {
+  const [documentLanguage, setDocumentLanguage] = useState(() => load<Language>("documentLanguage", "en-GB", readLanguage));
+  const [language, setLanguage] = useState(locale);
+  const dir = locales[language].dir;
+  useLayoutEffect(() => {
+    document.documentElement.lang = language;
+    document.documentElement.dir = dir;
+  }, [language, dir]);
   const [theme, setTheme, resolvedTheme] = useTheme();
   const standard = useMemo(() => defaultProfile(), []);
   const presets = useMemo<Preset[]>(() => listPresets(), []);
@@ -80,8 +88,8 @@ export default function App() {
   const [panelOpen, setPanelOpen] = useState(() => load<boolean>("panel", true, (v) => v !== false));
   const [opened, setOpened] = useState<Opened | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [exported, setExported] = useState("");
+  const [error, setError] = useState<{ name?: string; cause: unknown } | null>(null);
+  const [exported, setExported] = useState<{ name?: string } | null>(null);
   const view = useRef<ReadingViewHandle>(null);
   const root = useRef<HTMLElement | null>(null);
   const position = useRef<Element | null>(null);
@@ -122,7 +130,7 @@ export default function App() {
     }),
     [],
   ) as React.RefObject<Element | null>;
-  const reader = useReadAloud(rootProxy, positionProxy, LANGUAGE, followSentence);
+  const reader = useReadAloud(rootProxy, positionProxy, documentLanguage, followSentence);
 
   const changeProfile = (next: ReadingProfile) => {
     setProfile(next);
@@ -142,7 +150,7 @@ export default function App() {
     (result: Opened) => {
       stopReading();
       setOpened(result);
-      setExported("");
+      setExported(null);
       // move to the document, so a keyboard or screen reader user lands on what was opened, unless
       // the person has already moved the focus somewhere else
       const before = document.activeElement;
@@ -161,21 +169,21 @@ export default function App() {
       const token = ++latest.current;
       const current = () => token === latest.current;
       setError(null);
-      setProgress({ message: `Opening ${file.name}` });
+      setProgress({ message: () => t("opening", { name: file.name }) });
       try {
         const result = await openFile(file, (p) => {
           if (current()) setProgress(p);
-        });
+        }, documentLanguage);
         if (!current()) return;
         show(result);
-        setProgress({ message: `Opened ${file.name}.`, fraction: 1 });
+        setProgress({ message: () => t("opened", { name: file.name }), fraction: 1 });
       } catch (e) {
         if (!current()) return;
         setProgress(null);
-        setError(`${file.name} could not be opened. ${errorMessage(e)}`);
+        setError({ name: file.name, cause: e });
       }
     },
-    [show],
+    [show, documentLanguage],
   );
 
   const paste = (text: string, html: string | null) => {
@@ -183,9 +191,9 @@ export default function App() {
     setError(null);
     try {
       show(openPasted(text, html));
-      setProgress({ message: "Opened the pasted text.", fraction: 1 });
+      setProgress({ message: () => t("openedPaste"), fraction: 1 });
     } catch (e) {
-      setError(errorMessage(e));
+      setError({ cause: e });
     }
   };
 
@@ -217,11 +225,11 @@ export default function App() {
     if (!document_) return;
     try {
       const name = `${fileStem(document_.title)}.${format}`;
-      if (format === "html") download(name, exportHtml(document_, profile, LANGUAGE), "text/html");
-      else download(name, exportEpub(document_, profile, LANGUAGE) as Uint8Array<ArrayBuffer>, "application/epub+zip");
-      setExported(`Saved ${name} to your downloads.`);
-    } catch (e) {
-      setExported(`The export failed. ${errorMessage(e)}`);
+      if (format === "html") download(name, exportHtml(document_, profile, documentLanguage), "text/html");
+      else download(name, exportEpub(document_, profile, documentLanguage) as Uint8Array<ArrayBuffer>, "application/epub+zip");
+      setExported({ name });
+    } catch {
+      setExported({});
     }
   };
 
@@ -236,9 +244,9 @@ export default function App() {
   const busy = Boolean(progress && progress.fraction !== 1 && !error);
 
   return (
-    <>
+    <Direction.Provider dir={dir}>
       <a className="skip-link" href={document_ ? "#document" : "#main"}>
-        {document_ ? "Skip to the document" : "Skip to the main content"}
+        {document_ ? t("skipToTheDocument") : t("skipToTheMainContent")}
       </a>
       <header className="zc-safe-top border-b-2 border-fg">
         {/* one row from 320 pixels up: on a phone the lockup is smaller, the link reads "About" and,
@@ -246,7 +254,7 @@ export default function App() {
             zoom wraps the buttons under the lockup */}
         <div className="zc-gutter mx-auto flex max-w-[96rem] flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2 sm:gap-x-6 sm:py-4">
           <h1 className="m-0 leading-none">
-            <a href={SITE} aria-label="Zacess home" className="inline-flex min-h-11 items-center rounded-sm">
+            <a href={SITE} aria-label={t("zacessHome")} className="inline-flex min-h-11 items-center rounded-sm">
               <img src="./brand/zacess-lockup-light.svg" alt="" width={176} height={51} className="dark-hide h-9 w-auto sm:h-[51px]" />
               <img src="./brand/zacess-lockup-dark.svg" alt="" width={176} height={51} className="dark-show h-9 w-auto sm:h-[51px]" />
             </a>
@@ -256,10 +264,8 @@ export default function App() {
               href={SITE}
               className="inline-flex min-h-11 items-center px-2 font-bold underline decoration-2 underline-offset-4 hover:decoration-4"
             >
-              {/* one inline run, so the space before "Zacess" survives the flex layout */}
-              <span>
-                About <span className="max-sm:sr-only">Zacess</span>
-              </span>
+              <span className="max-sm:sr-only">{t("about")}</span>
+              <span aria-hidden="true" className="sm:hidden">{t("aboutShort")}</span>
             </a>
             <ThemeSwitcher value={theme} onChange={setTheme} />
           </div>
@@ -279,10 +285,10 @@ export default function App() {
               onClick={togglePanel}
             >
               {collapsed ? <PanelLeftOpen aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}
-              {collapsed ? "Show panel" : "Hide panel"}
+              {collapsed ? t("showPanel") : t("hidePanel")}
             </Button>
             {collapsed ? (
-              <span className="text-sm text-muted">Opening, reading settings, read aloud and export are hidden.</span>
+              <span className="text-sm text-muted">{t("panelHidden")}</span>
             ) : null}
           </div>
         ) : null}
@@ -295,16 +301,36 @@ export default function App() {
         >
           <div className={cn("grid min-w-0 gap-6", !collapsed && "md:col-start-1 md:row-start-1")}>
             <div id={OPEN_PANEL} hidden={collapsed}>
-              <OpenPanel busy={busy} onFile={(f) => void open(f)} onPaste={paste} />
+              {Object.keys(locales).length > 1 && (
+                <div className="mb-4 grid gap-2">
+                  <label className="font-bold" htmlFor="interface-language">{t("interfaceLanguage")}</label>
+                  <NativeSelect id="interface-language" value={language} onChange={(e) => setLanguage(chooseLocale(e.target.value))}>
+                    {Object.entries(locales).map(([code, item]) => (
+                      <option key={code} value={code}>{code} · {t(item.name)}</option>
+                    ))}
+                  </NativeSelect>
+                </div>
+              )}
+              <OpenPanel
+                busy={busy}
+                language={documentLanguage}
+                onLanguage={(next) => {
+                  stopReading();
+                  setDocumentLanguage(next);
+                  save("documentLanguage", next);
+                }}
+                onFile={(f) => void open(f)}
+                onPaste={paste}
+              />
             </div>
             {/* progress and errors stay outside the panel, so they are seen and announced while it is hidden */}
             <div className="grid gap-2 empty:-mt-6" aria-live="polite">
               {progress ? (
                 <>
-                  <p className="m-0">{progress.message}</p>
+                  <p className="m-0">{progress.message()}</p>
                   {progress.fraction !== 1 && !error ? (
                     <progress
-                      aria-label="Progress"
+                      aria-label={t("progress")}
                       className="h-3 w-full"
                       max={1}
                       value={progress.fraction ?? undefined}
@@ -312,7 +338,7 @@ export default function App() {
                   ) : null}
                 </>
               ) : null}
-              {opened?.notes.map((note) => (
+              {opened?.notes.map((format) => format()).map((note) => (
                 <p key={note} className="m-0">
                   {note}
                 </p>
@@ -320,7 +346,7 @@ export default function App() {
             </div>
             {error ? (
               <p role="alert" className="m-0 rounded-md border-2 border-danger p-3 font-bold text-danger">
-                {error}
+                {error.name ? t("failed", { name: error.name, reason: reason(error.cause) }) : reason(error.cause)}
               </p>
             ) : null}
           </div>
@@ -333,7 +359,7 @@ export default function App() {
                 hidden={collapsed}
               />
             ) : null}
-            <ReadingView ref={view} html={html} css={css} profile={profile} title={document_?.title ?? null} summary={summary} />
+            <ReadingView language={documentLanguage} ref={view} html={html} css={css} profile={profile} title={document_?.title ?? null} summary={summary} />
           </div>
           <div id={SETTINGS_PANEL} hidden={collapsed} className="grid min-w-0 gap-8 md:col-start-1 md:row-start-2">
             <ProfilePanel
@@ -346,7 +372,11 @@ export default function App() {
               onChange={changeProfile}
             />
             <ReadAloudPanel reader={reader} />
-            <ExportPanel disabled={!document_} onExport={exportAs} message={exported} />
+            <ExportPanel
+              disabled={!document_}
+              onExport={exportAs}
+              message={exported ? (exported.name ? t("saved", { name: exported.name }) : t("exportFailed")) : ""}
+            />
           </div>
         </div>
       </main>
@@ -355,23 +385,23 @@ export default function App() {
         <div className="zc-gutter zc-safe-bottom mx-auto flex max-w-[96rem] flex-wrap items-start justify-between gap-x-10 gap-y-4 pt-5 text-sm">
           <div className="grid max-w-[46rem] gap-1">
             <p className="m-0">
-              Your files and settings stay in this browser: nothing is uploaded and nothing is tracked.
+              {t(reader.allowOnline ? "onlinePrivacy" : "privacyNotice")}
             </p>
             <p className="m-0">
-              Copyright {copyrightYears(COPYRIGHT_FROM)} Zacess. Zacess is free software under the{" "}
-              <a className="underline underline-offset-2" href={`${REPO}/blob/main/LICENSE`} rel="noreferrer">
-                GNU Affero General Public License v3.0
+              {t("copyright", { years: copyrightYears(COPYRIGHT_FROM) })}{" "}
+              <a className="inline-flex min-h-11 items-center underline underline-offset-2" href={`${REPO}/blob/main/LICENSE`} rel="noreferrer">
+                {t("licenceName")}
               </a>
               .
             </p>
           </div>
-          <nav aria-label="Footer">
+          <nav aria-label={t("footer")}>
             <ul className="m-0 flex list-none flex-wrap gap-x-5 p-0">
               {footerLinks.map(([label, href]) => (
                 <li key={href}>
                   {/* a short label such as "Docs" is narrower than a touch target, so the link box has a minimum width as well as height */}
                   <a className="inline-flex min-h-11 min-w-11 items-center font-bold underline underline-offset-2" href={href} rel="noreferrer">
-                    {label}
+                    {t(label)}
                   </a>
                 </li>
               ))}
@@ -379,6 +409,6 @@ export default function App() {
           </nav>
         </div>
       </footer>
-    </>
+    </Direction.Provider>
   );
 }

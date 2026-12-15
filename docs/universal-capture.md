@@ -130,7 +130,7 @@ why.
 
 **Files** go through the [importer](import.md) for their type. Saved web pages (`.html`, `.htm`,
 `.xhtml`) and text files (`.txt`, `.md`) are read as above. Any other type the importer cannot read
-is refused by name, for example "docx files cannot be imported yet". A file in another encoding is
+is refused by name, for example "ppt files cannot be imported yet". A file in another encoding is
 read with unreadable bytes marked rather than dropped.
 
 ## Where it came from

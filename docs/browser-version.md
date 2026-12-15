@@ -8,8 +8,8 @@ lives in `apps/web` and the core reaches the browser through `crates/zacess-wasm
 The slice is done when all of these hold. Testing with screen readers and with disabled students is
 the one item that cannot be checked here.
 
-1. A PDF, an image, a Word file (.docx), a web page (.html), a text or Markdown file or pasted text
-   or web page HTML opens into a Zacess document, entirely on the device. A PDF page with no text
+1. PDFs, images, DOCX, PPTX, ODT, ODP, RTF, plain EPUB, XLS, XLSX, ODS, CSV, TSV, HTML,
+   Markdown, plain text and pasted text or HTML open on the device. A PDF page with no text
    layer and an image go through OCR. Doubtful words are marked exactly as the core marks them.
 2. Opening shows its progress in a polite live region and any failure as an alert that says what
    happened and what can be opened.
@@ -19,8 +19,7 @@ the one item that cannot be checked here.
    column width and colour theme change the reading view at once, are fully keyboard operable and
    are kept in this browser. The text reflows at every size and the page never scrolls sideways.
 5. A reading ruler follows the pointer, the keyboard focus and the sentence being read.
-6. Read aloud uses only voices that run on the device unless online voices are switched on by a
-   clearly labelled setting. It has play, pause, stop, previous and next sentence and a speed
+6. Read aloud prefers a matching voice on the device. It has play, pause, stop, previous and next sentence and a speed
    control, highlights the sentence being read and starts from the paragraph last clicked or
    selected.
 7. Accessible HTML and EPUB 3 downloads come from the core, in the current reading profile.
@@ -42,8 +41,8 @@ the one item that cannot be checked here.
 | --- | --- |
 | Header | The Zacess lockup, which links to [zacess.com](https://zacess.com) as "Zacess home", an "About Zacess" text link to the same site and the colour mode control, on one row from 320 pixels wide. Below 640 pixels the lockup is smaller and the link reads "About" (still named "About Zacess" for screen readers); below 375 pixels the colour mode button shows only its icon and keeps its spoken name |
 | Colour mode | One button naming the current mode (System, Light or Dark) with its icon and a chevron. It opens a menu of the three modes with their icons. The chosen one carries a tick and is announced as checked. System is the default. The menu is a Radix dropdown with radio items: the arrow keys, Home and End move through it, Enter or Space chooses, Escape closes it and the focus returns to the button. The choice is kept under `zacess.theme` |
-| Panel | Open a document, reading settings, read aloud and export. From 768 pixels wide (an iPad in portrait) it sits beside the document; on phones it comes before and after it |
-| Read aloud bar | With a document open, Play (Pause or Resume once reading), Stop, Previous sentence, Next sentence, Speed and the status line sit in one bar above the document that stays at the top of the viewport while the document is on screen, so they are reachable without scrolling. Every button is at least 44 pixels square and named; below 640 pixels the button names are for screen readers only so the five buttons fit one row at 320 pixels wide. The bar comes before the document in the tab order. The focus stays on the button pressed (Play becomes Pause in place). The page scrolls only when the sentence being read leaves the viewport, by the least distance that brings it back below the bar. It never scrolls when the sentence is already in view. Scrolling is instant so it follows the reduced motion setting. The bar hides with the panel. Voice, online voices and web addresses stay in the panel |
+| Panel | Interface language, document language, opening a document, reading settings, read aloud and export. From 768 pixels wide (an iPad in portrait) it sits beside the document; on phones it comes before and after it |
+| Read aloud bar | With a document open, Play (Pause or Resume once reading), Stop, Previous sentence, Next sentence, Speed and the status line sit in one bar above the document that stays at the top of the viewport while the document is on screen, so they are reachable without scrolling. Every button is at least 44 pixels square and named; below 640 pixels the button names are for screen readers only so the five buttons fit one row at 320 pixels wide. The bar comes before the document in the tab order. The focus stays on the button pressed (Play becomes Pause in place). The page scrolls only when the sentence being read leaves the viewport, by the least distance that brings it back below the bar. It never scrolls when the sentence is already in view. Scrolling is instant so it follows the reduced motion setting. The bar hides with the panel. The local voice and web address controls stay in the panel |
 | Hide panel | Once a document is open, a "Hide panel" button above the layout hides the whole panel so the document takes the full width. "Show panel" brings it back. The button carries `aria-expanded` and `aria-controls`, keeps the focus when pressed and works the same on phones. The choice is kept under `zacess.panel`. With no document open the panel is always shown. Progress messages and errors stay visible and announced while the panel is hidden. Nothing animates |
 | Footer | The one statement of how files are handled, then the copyright line and the licence. A footer navigation links, in this order, to Docs, Privacy, Accessibility, Security and Contact on [zacess.com](https://zacess.com) and to the source code and the issue forms on GitHub. Every footer link leaves the app, carries `rel="noreferrer"` and is at least 44 pixels tall and wide |
 
@@ -64,6 +63,7 @@ flowchart LR
 | Part | What it does |
 | --- | --- |
 | `crates/zacess-wasm` | Plain functions over strings and bytes (`lib.rs`, `links.rs`), tested natively, plus thin `wasm-bindgen` bindings (`bindings.rs`) built only for `wasm32` |
+| `crates/zacess-readers` | Loads the WebAssembly reader for the selected document, spreadsheet or code when needed |
 | pdf.js | Reads each page's text layer as positioned text and its link annotations. Pages with no text are drawn to a canvas for OCR |
 | tesseract.js | Recognises images and scanned pages in a worker, with a confidence for every word |
 | mammoth | Turns a Word file into HTML, which the core reads with the universal capture HTML reader |
@@ -120,23 +120,32 @@ npx wrangler deploy --autoconfig=false
 - The built page carries a Content Security Policy that allows scripts, styles, fonts, workers and
   requests from its own origin only (`connect-src 'self'`). The browser check records every request
   and fails if one leaves the origin.
-- The OCR worker, its WebAssembly engines and the English language data, the pdf.js worker,
+- The OCR worker, its WebAssembly engines and the language data, the pdf.js worker,
   character maps, standard fonts and image decoders and the Atkinson Hyperlegible fonts are all
   served by the app itself. Nothing is loaded from a third-party CDN.
 - tesseract.js keeps the language data in the browser's IndexedDB after the first use, so OCR
   works offline afterwards.
-- Online voices are off by default. The setting that turns them on says that the text is sent to
-  the company that provides the voice.
+- Show online voices is off by default. An online voice sends the text it reads to its
+  provider. We save the preference and only offer voices matching the document language.
+  On-device voices come first.
 - Settings (the reading profile, the app colours, whether the panel is hidden, the voice, speed and
   link reading) are kept in `localStorage`. Every read and write is guarded so the app still works when storage is blocked.
 
-### More OCR languages
+### Document language
 
-Only English is bundled (`eng.traineddata.gz`, the 4.0.0 `best_int` model, about 3 MB). Other
-languages will be served from Cloudflare R2 under the app's own domain, since Workers static assets
-cap a single file at 25 MiB. The app will offer a language list, download a language only when the person chooses
-it and keep it in IndexedDB like English. The `langPath` the worker uses and the Content Security
-Policy's `connect-src` will then name that R2 domain and nothing else.
+The 14 document languages are English, Polish, Romanian, Panjabi, Urdu, Portuguese, Spanish,
+Arabic, Bengali, Gujarati, Italian, French, German and Simplified Chinese. The public interface
+is in English. Accented and right-to-left test interfaces only appear in development and tests.
+
+Choose the document language before opening a scan or photo. The first image or PDF page without
+text requests just that language model from the app. Tesseract caches it in IndexedDB if the browser
+allows storage. Clearing site data removes the cache. A change of language affects read aloud and
+the reading direction immediately. Reopen a scan to run recognition again.
+
+We list the language tags, directions and Tesseract codes in `apps/web/src/open/languages.json`.
+The asset script copies the `4.0.0_best_int` models from the matching `@tesseract.js-data` packages.
+Adding a model also needs a package dependency and a translated name in the web catalogue.
+The interface language is independent.
 
 ## Links
 
@@ -180,8 +189,8 @@ The app is laid out and operated for touch as well as for a mouse and keyboard.
 - The voice list draws its own chevron, because Safari ignores a minimum height on a select it
   draws itself. Every text field and the select are at least 16 pixels, so Safari does not zoom in
   on focus.
-- The file button accepts PDFs, Word files, images, web pages, Markdown and text by media type as
-  well as by extension, which the iPhone and Android pickers need. On a touch screen a "Take a
+- The file button lists the [supported formats](#done-when) by media type and extension
+  so iPhone and Android pickers can offer them. On a touch screen a "Take a
   photo" button opens the rear camera (`accept="image/*"` with `capture="environment"`) and the
   picture goes through text recognition like any image. A photo keeps the turn stored in its file
   and is drawn no larger than 12 million pixels, under the limit Safari puts on a canvas.
@@ -243,11 +252,11 @@ Measured on the first build, before compression on the server.
 | mammoth | 301 KB | 92 KB | On the first Word file |
 | tesseract.js and its worker | 17 KB and 109 KB | | On the first OCR |
 | One tesseract engine (of three copied, chosen by the browser's SIMD support) | 3.9 MB | | On the first OCR |
-| English OCR data | 3 MB (already compressed) | | On the first OCR, then cached |
+| OCR data | About 0.7 to 3 MB per language (compressed) | | On the first OCR, then cached |
 
 ## Known limits
 
-- PowerPoint import, machine translation, braille export and the capture apps are not in this
+- Machine translation, braille export and the capture apps are not in this
   slice. Braille needs liblouis built for WebAssembly.
 - A PDF with no text layer is recognised at about 144 dots per inch, lower than the desktop's 300,
   to keep memory use in the browser modest.
@@ -260,3 +269,14 @@ Measured on the first build, before compression on the server.
 - Nothing is kept between visits apart from settings: the library comes to the browser later.
 - The Content Security Policy for workers is set by the `_headers` file on the host; a server
   without it relies on the policy in the page.
+
+## Other files and codes
+
+We load four WebAssembly readers on demand. PPTX, ODT, ODP and plain EPUB share an archive
+reader. EPUB follows the spine and PowerPoint follows the presentation order. RTF opens as
+text. XLS, XLSX, ODS, CSV and TSV open as tables. Each sheet has a caption and its first row
+supplies the column headers. We use stored values and never run macros or calculate formulae.
+
+We look for QR codes and linear barcodes in pictures, rendered PDF pages and embedded pictures
+in presentations, Word documents and OpenDocument text. We show decoded content without following it.
+Legacy binary PowerPoint, encrypted books and exact slide layouts are outside this reader.

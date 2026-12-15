@@ -18,7 +18,10 @@ and keeps them as study material on every device, offline first.
 
 ## What we are building first (v0)
 
-- Import PDF, PowerPoint, Word and images, with OCR where a document has no text layer
+- Open PDFs, images, Word (DOCX), PowerPoint (PPTX), OpenDocument text and slides (ODT and ODP), RTF, plain EPUB, HTML, Markdown and plain text
+- Read XLS, XLSX, ODS, CSV and TSV files as tables with column headers
+- Read chart data in PPTX, DOCX, XLSX, ODT, ODP and ODS as captioned tables
+- Recognise text in 14 document languages and read QR codes and barcodes on the device
 - OCR confidence highlighting, so a misread number or symbol is flagged for checking
 - Reading profiles with presets for low vision, dyslexia, reduced visual clutter, screen readers and a
   gentle warm reading view
@@ -39,16 +42,32 @@ flowchart LR
 
 ## Browser version
 
-The first usable slice runs in a web browser at [app.zacess.com](https://app.zacess.com), entirely on the
-device: open a PDF, an image, a Word file, a web page or pasted text, read it in a reading profile,
-listen to it and export accessible HTML or EPUB. How it is built, what it keeps private and how it is
-checked are in [Browser version](docs/browser-version.md).
+In the [browser version](https://app.zacess.com), open a PDF, image, Word or OpenDocument
+file, slide deck, spreadsheet, RTF file, plain EPUB, saved web page, Markdown or text file.
+You can also paste text or part of a web page. Choose a reading profile, listen in the
+document language and export accessible HTML or EPUB. Files are read on your device.
+If you enable an online voice, its provider receives the text it reads.
+See [the browser guide](docs/browser-version.md) for supported formats and languages.
+
+## Check a PDF before sharing it
+
+Run `zacess check file.pdf` with the local binary. Add `--json` for a structured report.
+From the source tree try the following example. It exits 1 because the scan needs attention.
+
+```sh
+cargo run -q -p zacess-cli -- check tests/fixtures/handout-scan.pdf
+```
+
+The [PDF checker](docs/check.md) gives authors page numbers and fixes for Word,
+PowerPoint and LaTeX. Files stay on the device.
 
 ## Planned layout
 
 | Path | What lives there |
 | --- | --- |
 | `crates/zacess-core` | The Rust engine: document model, reading profiles, import, export |
+| `crates/zacess-readers` | Shared Rust and WebAssembly readers for documents, spreadsheets and codes |
+| `crates/zacess-cli` | The local PDF checker for authors |
 | `crates/zacess-quality` | The scorer for the document quality test suite |
 | `crates/zacess-wasm` | The core compiled to WebAssembly for the browser version |
 | `apps/web` | The browser version: React, shadcn/ui and the core as WebAssembly. See [Browser version](docs/browser-version.md) |

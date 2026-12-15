@@ -1,3 +1,6 @@
+import { codes } from "./codes";
+import type { Language } from "./languages";
+import { t, UserError } from "@/i18n";
 import type { PageInput } from "@/core";
 import { recognise } from "./ocr";
 import type { ProgressListener } from "./progress";
@@ -6,8 +9,8 @@ import { limitScale } from "./canvas";
 /** Small images are enlarged before OCR, which reads text best at about 30 pixels a line. */
 const MIN_WIDTH = 1600;
 
-export async function readImage(file: Blob, onProgress: ProgressListener): Promise<PageInput> {
-  onProgress({ message: "Preparing the image" });
+export async function readImage(file: Blob, onProgress: ProgressListener, language: Language): Promise<PageInput> {
+  onProgress({ message: () => t("prepareImage") });
   // a phone photo is stored as the sensor saw it, with its turn kept in the file, so the turn is applied
   const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
   try {
@@ -17,12 +20,16 @@ export async function readImage(file: Blob, onProgress: ProgressListener): Promi
     canvas.width = Math.round(bitmap.width * scale);
     canvas.height = Math.round(bitmap.height * scale);
     const context = canvas.getContext("2d");
-    if (!context) throw new Error("This browser cannot draw the image for recognition.");
+    if (!context) throw new UserError("canvasFailed");
     context.fillStyle = "#ffffff";
     context.fillRect(0, 0, canvas.width, canvas.height);
     context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const ocr = await recognise(canvas, "Image", onProgress);
-    return { number: 1, width: canvas.width, height: canvas.height, ocr };
+    const values = await codes(canvas);
+    const ocr = await recognise(canvas, () => t("image"), onProgress, language).catch((error) => {
+      if (!values.length) throw error;
+      return undefined;
+    });
+    return { number: 1, width: canvas.width, height: canvas.height, codes: values, ocr };
   } finally {
     bitmap.close();
   }

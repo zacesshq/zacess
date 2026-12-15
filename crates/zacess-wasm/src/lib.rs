@@ -145,6 +145,8 @@ pub fn document_from_html(
 ) -> Result<String> {
     let format = match format {
         "docx" => SourceFormat::Docx,
+        "pptx" => SourceFormat::Pptx,
+        "other" => SourceFormat::Other,
         "html" => SourceFormat::Html,
         other => return Err(format!("{other} is not a format read as HTML.")),
     };
@@ -220,6 +222,8 @@ pub struct PageInput {
     #[serde(default)]
     pub items: Vec<TextItem>,
     #[serde(default)]
+    pub codes: Vec<String>,
+    #[serde(default)]
     pub ocr: Option<OcrInput>,
     /// Link areas on the page, from its link annotations.
     #[serde(default)]
@@ -234,6 +238,8 @@ pub struct PagesInput {
     pub title: String,
     /// `pdf` or `image`.
     pub format: String,
+    #[serde(default)]
+    pub rtl: bool,
     pub pages: Vec<PageInput>,
 }
 
@@ -271,15 +277,34 @@ impl LineInput {
                 .words
                 .into_iter()
                 .filter(|w| !w.text.trim().is_empty())
-                .map(|w| OcrWord {
-                    text: w.text.trim().to_string(),
-                    left: w.left,
-                    top: w.top,
-                    width: w.width,
-                    height: w.height,
-                    confidence: Confidence::new(w.confidence / 100.0),
+                .map(|w| {
+                    OcrWord::tesseract(
+                        w.text.trim().to_string(),
+                        w.confidence,
+                        [w.left, w.top, w.width, w.height],
+                    )
                 })
                 .collect(),
+        }
+    }
+}
+
+fn rtl_scan(scan: &mut OcrPage) {
+    for line in scan.paragraphs.iter_mut().flat_map(|p| &mut p.lines) {
+        line.left = scan.width - line.left - line.width;
+        line.words.sort_by(|a, b| b.left.total_cmp(&a.left));
+        let count = line.words.len();
+        let mut right = scan.width;
+        for (i, word) in line.words.iter_mut().enumerate() {
+            // some Urdu boxes extend over preceding words. Clip the overlap so the
+            // layout engine does not mistake adjacent words for separate columns
+            word.width = word.width.min((right - word.left).max(0.0));
+            right = word.left;
+            word.left = scan.width - word.left - word.width;
+            // the recogniser already identified this boundary even if the boxes touch
+            if i + 1 < count {
+                word.text.push(' ');
+            }
         }
     }
 }
@@ -305,7 +330,9 @@ pub fn document_from_pages(json: &str) -> Result<String> {
     let mut fragments: Vec<Fragment> = Vec::new();
     let mut recognised = Vec::new();
     let mut all_links = Vec::new();
-    for page in input.pages {
+    let mut codes = Vec::new();
+    for mut page in input.pages {
+        codes.push((page.number, page.codes));
         if !usable(page.width) || !usable(page.height) {
             return Err(format!("Page {} has no size.", page.number));
         }
@@ -315,6 +342,16 @@ pub fn document_from_pages(json: &str) -> Result<String> {
             height: page.height,
             unit,
         });
+        // the layout engine orders columns and words from the smallest x. For RTL pages
+        // measure from the right edge before splitting link areas, leaving text intact
+        if input.rtl {
+            for item in &mut page.items {
+                item.x = page.width - item.x - item.width;
+            }
+            for link in &mut page.links {
+                link.x = page.width - link.x - link.width;
+            }
+        }
         let page_links: Vec<links::LinkInput> = page
             .links
             .into_iter()
@@ -357,7 +394,11 @@ pub fn document_from_pages(json: &str) -> Result<String> {
             } else {
                 1.0
             };
-            fragments.extend(ocr::fragments(&found.into_page(), page.number, scale));
+            let mut scan = found.into_page();
+            if input.rtl {
+                rtl_scan(&mut scan);
+            }
+            fragments.extend(ocr::fragments(&scan, page.number, scale));
             recognised.push(page.number);
         }
     }
@@ -376,6 +417,30 @@ pub fn document_from_pages(json: &str) -> Result<String> {
     .into_imported();
     imported.document.source.format = format;
     links::attach_links(&mut imported.document, &all_links);
+    if input.rtl {
+        // source regions always refer to the original page, including after a link split
+        let widths: std::collections::HashMap<_, _> = imported
+            .document
+            .pages
+            .iter()
+            .map(|p| (p.number, p.width))
+            .collect();
+        let restore = |origin: &mut zacess_core::model::Origin| {
+            let region = &mut origin.region;
+            region.x = widths[&origin.page] - region.x - region.width;
+        };
+        for block in &mut imported.document.blocks {
+            restore(&mut block.origin);
+            for run in block.runs_mut() {
+                if let Some(origin) = &mut run.origin {
+                    restore(origin);
+                }
+            }
+        }
+    }
+    for (number, values) in codes {
+        zacess_core::import::add_codes(&mut imported, number, values);
+    }
     // addresses typed into the text link the same way as pasted text; runs a link area covered keep theirs
     links::link_bare_addresses(&mut imported.document);
     // a page OCR ran on is finished even when it was blank

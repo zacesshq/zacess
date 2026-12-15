@@ -16,7 +16,7 @@ The engine for native builds is **Tesseract 5**.
 | Open source | Apache-2.0, maintained since 2006, packaged for Windows, macOS and Linux |
 | Native or WebAssembly | Native through the `tesseract` command or `libtesseract`. In the browser the same engine runs as WebAssembly through tesseract.js, with the same models and the same word-level confidences, so the web app can share the thresholds and the layout code below |
 | Confidence per word | The TSV output carries a confidence for every word, which is what the model needs |
-| Languages | Over 100 trained languages |
+| Languages | Tesseract supports over 100 languages. The browser offers [14 document languages](browser-version.md#document-language) with data loaded on demand. |
 
 Alternatives considered:
 

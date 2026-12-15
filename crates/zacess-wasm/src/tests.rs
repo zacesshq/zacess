@@ -99,7 +99,12 @@ fn a_word_file_fragment_is_kept_whole_and_marked_as_docx() {
         &b.kind,
         BlockKind::Image { alt_text: Some(alt), .. } if alt == "A sine wave"
     )));
-    assert!(document_from_html(html, "x.docx", "pptx", true).is_err());
+    let slides = document_from_html(html, "x.pptx", "pptx", true).unwrap();
+    assert_eq!(
+        Document::from_json(&slides).unwrap().source.format,
+        SourceFormat::Pptx
+    );
+    assert!(document_from_html(html, "x.pdf", "pdf", true).is_err());
 }
 
 fn item(x: f32, baseline: f32, size: f32, bold: bool, text: &str) -> Value {
@@ -420,4 +425,73 @@ fn email_and_mailto_addresses_are_found_without_trailing_punctuation() {
     assert_eq!(spans, ["a@b.org", "mailto:c@d.io"]);
     assert_eq!(links::address_link("a@b.org"), "mailto:a@b.org");
     assert_eq!(links::address_link("mailto:c@d.io"), "mailto:c@d.io");
+}
+
+#[test]
+fn rtl_layout_keeps_the_source_positions_of_scans_and_pdf_links() {
+    let input = serde_json::json!({
+        "file_name": "book.pdf", "format": "pdf", "rtl": true,
+        "pages": [{
+            "number": 1, "width": 600.0, "height": 400.0,
+            "ocr": {
+                "width": 1200.0, "height": 800.0,
+                "paragraphs": [{ "lines": [{
+                    "left": 100.0, "top": 100.0, "width": 220.0, "height": 30.0,
+                    "words": [word("کتاب", 100.0, 99.0), word("ایک", 180.0, 96.0), word("یہ", 260.0, 99.0)]
+                }]}]
+            }
+        }, {
+            "number": 2, "width": 600.0, "height": 400.0,
+            "items": [
+                { "x": 72.0, "baseline": 100.0, "width": 40.0, "size": 12.0, "text": "كتاب" },
+                { "x": 120.0, "baseline": 100.0, "width": 40.0, "size": 12.0, "text": "هذا" }
+            ],
+            "links": [{ "url": "https://example.org/book", "x": 72.0, "y": 88.0, "width": 40.0, "height": 15.0 }]
+        }]
+    });
+    let out = json(&document_from_pages(&input.to_string()).unwrap());
+    let doc = Document::from_json(&out["document"].to_string()).unwrap();
+    assert!(
+        doc.plain_text().contains("یہ ایک کتاب"),
+        "{}",
+        doc.plain_text()
+    );
+    assert!(doc.plain_text().contains("هذا كتاب"));
+    let block = &doc.blocks[0];
+    assert_eq!(block.origin.region.x, 50.0);
+    assert_eq!(block.runs()[0].origin.unwrap().region.x, 130.0);
+    assert_eq!(
+        links_in(&doc),
+        vec![("كتاب".to_string(), "https://example.org/book".to_string())]
+    );
+}
+
+#[test]
+fn overlapping_urdu_word_boxes_do_not_split_a_line() {
+    // the recogniser can return a box spanning the two words before it as well
+    let words = [
+        ("یہ", 1333, 69),
+        ("ایک", 1199, 106),
+        ("کتاب", 1017, 383),
+        ("ہے", 924, 73),
+    ]
+    .map(|(text, left, width)| {
+        serde_json::json!({
+            "text": text, "left": left, "width": width, "top": 89, "height": 154, "confidence": 95
+        })
+    });
+    let input = serde_json::json!({
+        "file_name": "book.png", "format": "image", "rtl": true,
+        "pages": [{
+            "number": 1, "width": 1600, "height": 320,
+            "ocr": { "width": 1600, "height": 320,
+                "paragraphs": [{ "lines": [{
+                    "left": 924, "top": 135, "width": 476, "height": 82, "words": words
+                }]}]
+            }
+        }]
+    });
+    let out = json(&document_from_pages(&input.to_string()).unwrap());
+    let doc = Document::from_json(&out["document"].to_string()).unwrap();
+    assert_eq!(doc.plain_text().trim(), "یہ ایک کتاب ہے");
 }

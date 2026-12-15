@@ -8,10 +8,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ### Added
 
+- Check a PDF locally for tags, title, language, selectable text, heading levels and reading order. The command gives page references and repair steps in plain text or JSON.
+- Read chart values in Office and OpenDocument files as labelled tables with read aloud support.
+- The browser interface is ready for translation. English is the only public interface language. Development builds include accented and right-to-left test languages.
+- Choose one of 14 document languages for text recognition and read aloud. We download only the recognition data you use and cache it on the device. Matching voices on the device come first. Online voices remain off by default.
+- Open PowerPoint slides (PPTX), OpenDocument text and slides (ODT and ODP), rich text (RTF) and plain EPUB books. Excel and OpenDocument spreadsheets (XLS, XLSX and ODS) and CSV and TSV files open as tables with captions and column headers.
+- Read QR codes and barcodes in images, PDFs and pictures in slides and handouts. We show the contents without following the address.
 - The document quality suite has the same short write-up at single, 1.5 times and double line spacing, all scored against one answer. The baseline covers all three. A test checks that the three come out as the same heading and paragraphs, so loose leading can never again split a paragraph into its printed lines unnoticed.
 
 ### Fixed
 
+- We enlarged the footer link target. The read aloud bar scrolls with the document when it would cover more than a third of the screen.
+- The capture version test now uses fixed text so differences between Tesseract versions cannot change the result. The quality suite still checks real text recognition.
 - The number and symbol score counted the article "A" as amps. A unit written as letters now counts only straight after a number. The spacing fixtures hold no numbers, so they are no longer scored on them. The baseline is updated to match.
 - The fixtures README has a row for `notes-technical.pdf`, which it had left out.
 

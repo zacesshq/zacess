@@ -15,7 +15,7 @@ export function Switch({ className, ...props }: React.ComponentProps<typeof Swit
         aria-hidden="true"
         className="inline-flex h-8 w-14 items-center rounded-full border-2 border-fg bg-bg group-data-[state=checked]:bg-fg"
       >
-        <SwitchPrimitive.Thumb className="pointer-events-none block size-5 translate-x-1 rounded-full border-2 border-fg bg-bg data-[state=checked]:translate-x-7 data-[state=checked]:border-bg data-[state=checked]:bg-highlight" />
+        <SwitchPrimitive.Thumb className="pointer-events-none block size-5 translate-x-1 rtl:-translate-x-1 rtl:data-[state=checked]:-translate-x-7 rounded-full border-2 border-fg bg-bg data-[state=checked]:translate-x-7 data-[state=checked]:border-bg data-[state=checked]:bg-highlight" />
       </span>
     </SwitchPrimitive.Root>
   );

@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 
@@ -14,5 +15,5 @@ export function fileStem(title: string): string {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 60);
-  return stem || "document";
+  return stem || t("filename");
 }

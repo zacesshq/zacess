@@ -1,3 +1,6 @@
+import { languages, languageName, readLanguage, type Language } from "@/open/languages";
+import { NativeSelect } from "@/components/ui/native-select";
+import { t } from "@/i18n";
 import { useId, useRef, useState, type ChangeEvent, type ClipboardEvent, type DragEvent } from "react";
 import { Camera, ClipboardPaste, FileUp } from "lucide-react";
 import { ACCEPT, CAMERA_ACCEPT } from "@/open";
@@ -8,12 +11,14 @@ import { useCoarsePointer } from "@/lib/pointer";
 import { Section } from "./Section";
 
 interface Props {
+  language: Language;
+  onLanguage: (value: Language) => void;
   busy: boolean;
   onFile: (file: File) => void;
   onPaste: (text: string, html: string | null) => void;
 }
 
-export function OpenPanel({ busy, onFile, onPaste }: Props) {
+export function OpenPanel({ language, onLanguage, busy, onFile, onPaste }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
   const touch = useCoarsePointer();
@@ -21,6 +26,8 @@ export function OpenPanel({ busy, onFile, onPaste }: Props) {
   const [text, setText] = useState("");
   // the HTML of a copied web page, kept while the box still holds exactly what was pasted
   const [html, setHtml] = useState<{ html: string; text: string } | null>(null);
+  const languageId = useId();
+  const hintId = useId();
   const pasteId = useId();
   const pasteHint = useId();
   const dropHint = useId();
@@ -51,7 +58,22 @@ export function OpenPanel({ busy, onFile, onPaste }: Props) {
   const keptHtml = html && html.text.trim() === text.trim() ? html.html : null;
 
   return (
-    <Section title="Open a document">
+    <Section title={t("openADocument")}>
+      <div className="grid gap-2">
+        <Label htmlFor={languageId}>{t("documentLanguage")}</Label>
+        <NativeSelect
+          id={languageId}
+          aria-describedby={hintId}
+          disabled={busy}
+          value={language}
+          onChange={(event) => onLanguage(readLanguage(event.target.value))}
+        >
+          {Object.keys(languages).map((code) => (
+            <option key={code} value={code}>{languageName(readLanguage(code))}</option>
+          ))}
+        </NativeSelect>
+        <p id={hintId} className="text-sm text-muted">{t("languageHint")}</p>
+      </div>
       <div
         onDragEnter={(e) => {
           e.preventDefault();
@@ -69,24 +91,24 @@ export function OpenPanel({ busy, onFile, onPaste }: Props) {
       >
         <p id={dropHint}>
           {dragging ? (
-            <strong>Drop the file to open it.</strong>
+            <strong>{t("dropNow")}</strong>
           ) : (
             <>
-              Drop a file here or choose one. PDF, Word (.docx), images, web pages (.html), text and Markdown.
+              {t("dropHint")}
             </>
           )}
         </p>
         <div className="flex flex-wrap gap-2">
           <Button variant="primary" onClick={() => input.current?.click()} disabled={busy} aria-describedby={dropHint}>
             <FileUp aria-hidden="true" />
-            Choose a file
+            {t("chooseAFile")}
           </Button>
           {/* on a phone or tablet the camera opens straight away; the picture is read like any other
               image, through text recognition */}
           {touch ? (
             <Button onClick={() => camera.current?.click()} disabled={busy}>
               <Camera aria-hidden="true" />
-              Take a photo
+              {t("takeAPhoto")}
             </Button>
           ) : null}
         </div>
@@ -112,11 +134,13 @@ export function OpenPanel({ busy, onFile, onPaste }: Props) {
       </div>
 
       <div className="grid gap-2">
-        <Label htmlFor={pasteId}>Paste text or a copied web page</Label>
+        <Label htmlFor={pasteId}>{t("pasteLabel")}</Label>
         <p id={pasteHint} className="text-sm text-muted">
-          Copied web pages keep their headings, lists and tables.
+          {t("pasteHint")}
         </p>
         <textarea
+          lang={language}
+          dir={languages[language].dir}
           id={pasteId}
           aria-describedby={pasteHint}
           value={text}
@@ -128,7 +152,7 @@ export function OpenPanel({ busy, onFile, onPaste }: Props) {
         <div>
           <Button onClick={() => onPaste(text, keptHtml)} disabled={busy || !text.trim()}>
             <ClipboardPaste aria-hidden="true" />
-            Read pasted text
+            {t("readPastedText")}
           </Button>
         </div>
       </div>

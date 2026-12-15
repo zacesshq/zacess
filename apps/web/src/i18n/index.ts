@@ -1,0 +1,70 @@
+import { load, save } from "@/lib/storage";
+import english from "./en-GB.json";
+import { pseudo } from "./pseudo";
+
+export type MessageKey = keyof typeof english;
+type Plurals = Partial<Record<Intl.LDMLPluralRule, string>> & { other: string };
+type Catalogue = Partial<Record<MessageKey, string | Plurals>>;
+type Values = Record<string, string | number>;
+
+export const locales: Record<string, { dir: "ltr" | "rtl"; name: MessageKey; messages: Catalogue }> = {
+  "en-GB": { dir: "ltr", name: "english", messages: english },
+  ...(import.meta.env.DEV ? {
+    "en-XA": { dir: "ltr", name: "english", messages: pseudo(english, false) },
+    "ar-XB": { dir: "rtl", name: "english", messages: pseudo(english, true) },
+  } as const : {}),
+} as const;
+export type Locale = keyof typeof locales;
+
+function valid(value: unknown): value is Locale {
+  return typeof value === "string" && Object.hasOwn(locales, value);
+}
+
+export let locale = load<Locale>("locale", "en-GB", (v) => valid(v) ? v : "en-GB");
+
+export function chooseLocale(value: string): Locale {
+  if (valid(value)) {
+    locale = value;
+    save("locale", value);
+  }
+  return locale;
+}
+
+export function t(key: MessageKey, values: Values = {}): string {
+  const messages: Catalogue = locales[locale].messages;
+  const message = messages[key] ?? english[key];
+  // a fallback sentence still needs English grammar even when its numbers use another script
+  const plural = () => new Intl.PluralRules(messages[key] ? locale : "en-GB").select(Number(values.count));
+  const template = typeof message === "string" ? message : (message as Plurals)[plural()] ?? message.other;
+  return template.replace(/\{(\w+)\}/g, (_, name: string) => {
+    const value = values[name];
+    return typeof value === "number" ? new Intl.NumberFormat(locale).format(value) : value;
+  });
+}
+
+export function decimal(value: number, digits: number) {
+  return new Intl.NumberFormat(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value);
+}
+
+export function percent(value: number) {
+  return new Intl.NumberFormat(locale, { style: "percent" }).format(value);
+}
+
+export function year(value: number) {
+  return new Intl.DateTimeFormat(locale, { year: "numeric" }).format(new Date(value, 0, 1));
+}
+
+export function list(values: string[]) {
+  return new Intl.ListFormat(locale, { type: "unit" }).format(values);
+}
+
+// storing the key lets a pending error follow a language change without exposing library diagnostics
+export class UserError extends Error {
+  constructor(readonly key: MessageKey, readonly values?: Values) {
+    super(key);
+  }
+}
+
+export function reason(error: unknown) {
+  return error instanceof UserError ? t(error.key, error.values) : t("readError");
+}

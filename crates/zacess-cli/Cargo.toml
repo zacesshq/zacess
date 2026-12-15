@@ -1,0 +1,21 @@
+[package]
+name = "zacess-cli"
+description = "Local PDF checks for authors"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "zacess"
+path = "src/main.rs"
+
+[dependencies]
+zacess-core = { path = "../zacess-core", default-features = false }
+serde_json = "1"
+
+[dev-dependencies]
+zacess-quality = { path = "../zacess-quality" }
+lopdf = { version = "0.47", default-features = false }
+tempfile = "3"

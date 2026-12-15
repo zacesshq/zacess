@@ -1,5 +1,5 @@
 // Copies the files the app loads at run time from its own origin into public/, so nothing is
-// fetched from a third-party CDN: the tesseract.js worker, its WebAssembly cores, the English OCR
+// fetched from a third-party CDN: the tesseract.js worker, its WebAssembly cores, the OCR
 // data and the pdf.js character maps, standard fonts, colour profiles and image decoders. The copies are generated and never
 // committed.
 import { cpSync, existsSync, mkdirSync, rmSync } from "node:fs";
@@ -19,7 +19,7 @@ function packageDir(name, from) {
 const tesseract = packageDir("tesseract.js");
 // tesseract.js loads the core version it was built against, which npm may nest under it
 const core = packageDir("tesseract.js-core", tesseract);
-const english = packageDir("@tesseract.js-data/eng");
+const languages = require("../src/open/languages.json");
 const pdfjs = packageDir("pdfjs-dist");
 
 const ocr = join(pub, "ocr");
@@ -36,7 +36,10 @@ for (const file of [
   const from = join(core, file);
   if (existsSync(from)) cpSync(from, join(ocr, "core", file));
 }
-cpSync(join(english, "4.0.0_best_int", "eng.traineddata.gz"), join(ocr, "lang", "eng.traineddata.gz"));
+for (const { model } of Object.values(languages)) {
+  const file = `${model}.traineddata.gz`;
+  cpSync(join(packageDir(`@tesseract.js-data/${model}`), "4.0.0_best_int", file), join(ocr, "lang", file));
+}
 
 const pdf = join(pub, "pdfjs");
 rmSync(pdf, { recursive: true, force: true });

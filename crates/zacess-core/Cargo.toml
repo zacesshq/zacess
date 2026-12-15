@@ -8,6 +8,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+zacess-confidence = { path = "../../vendor/zacess-confidence" }
 lopdf = { version = "0.47", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -16,6 +17,10 @@ tempfile = "3"
 rusqlite = { version = "0.43", features = ["bundled"], optional = true }
 hound = "3.5"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+roxmltree = "0.21"
+zacess-readers = { path = "../zacess-readers" }
 
 [features]
 default = ["library"]

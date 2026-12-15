@@ -1,3 +1,5 @@
+import { languageName, type Language } from "@/open/languages";
+import { type MessageKey, t } from "@/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { availableVoices, indexFrom, pickVoice, sentencesOf, type Sentence } from "./speech";
 import { load, save } from "./storage";
@@ -24,14 +26,12 @@ function speech(): SpeechSynthesis | null {
 export interface ReadAloud {
   supported: boolean;
   state: ReadState;
-  /** Every voice the browser offers, before filtering. */
-  allVoices: SpeechSynthesisVoice[];
-  /** The voices offered: on-device only unless online voices were allowed. */
+  allowOnline: boolean;
+  setAllowOnline: (allow: boolean) => void;
+  voiceNotice: string | null;
   voices: SpeechSynthesisVoice[];
   voice: SpeechSynthesisVoice | null;
   setVoice: (uri: string) => void;
-  allowOnline: boolean;
-  setAllowOnline: (allow: boolean) => void;
   rate: number;
   setRate: (rate: number) => void;
   /** Say each link's address after its text, which is off by default. */
@@ -54,19 +54,20 @@ export interface ReadAloud {
 export function useReadAloud(
   root: React.RefObject<HTMLElement | null>,
   position: React.RefObject<Element | null>,
-  language: string,
+  language: Language,
   onSentence?: (sentence: Sentence | null) => void,
 ): ReadAloud {
   const synth = speech();
   const [allVoices, setAllVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [allowOnline, setAllowOnlineState] = useState(() => load<boolean>("voices.online", false, (v) => v === true));
+  const [loaded, setLoaded] = useState(false);
   const [voiceUri, setVoiceUri] = useState<string | null>(() => load<string | null>("voices.voice", null, (v) => (typeof v === "string" ? v : null)));
   const [readAddresses, setReadAddressesState] = useState(() => load<boolean>("voices.addresses", false, (v) => v === true));
   const [rate, setRateState] = useState(() => load<number>("voices.rate", 1, (v) => (typeof v === "number" && v >= 0.5 && v <= 2 ? v : 1)));
   const [state, setState] = useState<ReadState>("idle");
   const [current, setCurrent] = useState(0);
   const [total, setTotal] = useState(0);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<MessageKey | null>(null);
 
   const sentences = useRef<Sentence[]>([]);
   const index = useRef(0);
@@ -79,6 +80,7 @@ export function useReadAloud(
     if (!synth) return;
     const update = () => setAllVoices(synth.getVoices());
     update();
+    const ready = setTimeout(() => setLoaded(true), 3000);
     synth.addEventListener?.("voiceschanged", update);
     // the voices load after the page. Some WebKit builds fill the list without firing
     // voiceschanged, so it is looked at again for a few seconds until it has voices
@@ -87,16 +89,20 @@ export function useReadAloud(
       tries++;
       const found = synth.getVoices();
       if (found.length) setAllVoices(found);
-      if (found.length || tries >= 20) clearInterval(timer);
+      if (tries >= 20) clearInterval(timer);
     }, 250);
     return () => {
+      clearTimeout(ready);
       clearInterval(timer);
       synth.removeEventListener?.("voiceschanged", update);
     };
   }, [synth]);
 
-  const voices = availableVoices(allVoices, allowOnline);
-  const voice = pickVoice(voices, voiceUri, language);
+  const voices = availableVoices(allVoices, language, allowOnline);
+  const voiceNotice = voices.length ? null : loaded || allVoices.length
+    ? t(allowOnline ? "noVoice" : "noLocalVoice", { language: languageName(language) })
+    : t("loadingVoices");
+  const voice = pickVoice(voices, voiceUri, language, allowOnline);
   const voiceRef = useRef(voice);
   voiceRef.current = voice;
   const rateRef = useRef(rate);
@@ -138,12 +144,15 @@ export function useReadAloud(
       const sentence = list[i];
       mark(sentence);
       const utterance = new SpeechSynthesisUtterance(sentence.spoken);
-      if (voiceRef.current) {
-        utterance.voice = voiceRef.current;
-        utterance.lang = voiceRef.current.lang;
-      } else {
-        utterance.lang = language;
+      // an unspecified voice can fall back to remote speech in the browser
+      const selected = voiceRef.current;
+      if (!selected) {
+        clearMark();
+        setState("idle");
+        return;
       }
+      utterance.voice = selected;
+      utterance.lang = selected.lang;
       utterance.rate = rateRef.current;
       utterance.onend = () => {
         if (token === run.current) speakFrom(i + 1);
@@ -153,7 +162,7 @@ export function useReadAloud(
         run.current++;
         setState("idle");
         clearMark();
-        setError("The voice stopped with an error. Try another voice.");
+        setError("voiceError");
       };
       speaking.current = utterance;
       synth.speak(utterance);
@@ -162,7 +171,7 @@ export function useReadAloud(
   );
 
   const play = useCallback(() => {
-    if (!synth || !root.current) return;
+    if (!synth || !root.current || !voiceRef.current) return;
     setError(null);
     if (state === "paused" && sentences.current.length) {
       setState("playing");
@@ -172,7 +181,7 @@ export function useReadAloud(
     sentences.current = sentencesOf(root.current, language, { readAddresses });
     setTotal(sentences.current.length);
     if (sentences.current.length === 0) {
-      setError("There is nothing to read yet. Open a document first.");
+      setError("nothingToRead");
       return;
     }
     // Safari can drop a sentence spoken straight after a cancel, so nothing is cancelled when nothing is
@@ -226,17 +235,18 @@ export function useReadAloud(
   return {
     supported: Boolean(synth),
     state,
-    allVoices,
+    allowOnline,
+    setAllowOnline: (allow) => {
+      if (!allow && !voiceRef.current?.localService) stop();
+      setAllowOnlineState(allow);
+      save("voices.online", allow);
+    },
+    voiceNotice,
     voices,
     voice,
     setVoice: (uri) => {
       setVoiceUri(uri);
       save("voices.voice", uri);
-    },
-    allowOnline,
-    setAllowOnline: (allow) => {
-      setAllowOnlineState(allow);
-      save("voices.online", allow);
     },
     readAddresses,
     setReadAddresses: (read) => {
@@ -250,7 +260,7 @@ export function useReadAloud(
     },
     current,
     total,
-    error,
+    error: error ? t(error) : null,
     play,
     pause,
     stop,

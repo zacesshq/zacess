@@ -1,14 +1,32 @@
 {
   "overall": {
-    "character_accuracy": 0.9919,
-    "number_symbol_accuracy": 0.89,
+    "character_accuracy": 0.9962,
+    "number_symbol_accuracy": 0.9577,
     "reading_order": 1.0,
     "heading_detection": 1.0
   },
   "categories": {
+    "barcode": {
+      "character_accuracy": 1.0,
+      "number_symbol_accuracy": 1.0,
+      "reading_order": 1.0,
+      "heading_detection": 1.0
+    },
+    "documents": {
+      "character_accuracy": 1.0,
+      "number_symbol_accuracy": 1.0,
+      "reading_order": 1.0,
+      "heading_detection": 1.0
+    },
     "numbers": {
       "character_accuracy": 0.9731,
       "number_symbol_accuracy": 0.8167,
+      "reading_order": 1.0,
+      "heading_detection": 1.0
+    },
+    "qr": {
+      "character_accuracy": 1.0,
+      "number_symbol_accuracy": 1.0,
       "reading_order": 1.0,
       "heading_detection": 1.0
     },
@@ -17,6 +35,12 @@
       "number_symbol_accuracy": null,
       "reading_order": 1.0,
       "heading_detection": 1.0
+    },
+    "sheets": {
+      "character_accuracy": 1.0,
+      "number_symbol_accuracy": 1.0,
+      "reading_order": 1.0,
+      "heading_detection": null
     },
     "slides": {
       "character_accuracy": 1.0,
@@ -35,6 +59,12 @@
       "number_symbol_accuracy": 1.0,
       "reading_order": 1.0,
       "heading_detection": 1.0
+    },
+    "charts": {
+      "character_accuracy": 1.0,
+      "number_symbol_accuracy": 1.0,
+      "reading_order": 1.0,
+      "heading_detection": null
     }
   },
   "fixtures": {
@@ -83,6 +113,105 @@
         "heading_detection": 1.0
       }
     },
+    "reader-chapter-epub": {
+      "category": "documents",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": null,
+        "reading_order": 1.0,
+        "heading_detection": 1.0
+      }
+    },
+    "reader-course-rtf": {
+      "category": "documents",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": 1.0,
+        "reading_order": 1.0,
+        "heading_detection": null
+      }
+    },
+    "reader-lesson-pptx": {
+      "category": "qr",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": 1.0,
+        "reading_order": 1.0,
+        "heading_detection": 1.0
+      }
+    },
+    "reader-modules-csv": {
+      "category": "sheets",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": 1.0,
+        "reading_order": 1.0,
+        "heading_detection": null
+      }
+    },
+    "reader-modules-ods": {
+      "category": "sheets",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": 1.0,
+        "reading_order": 1.0,
+        "heading_detection": null
+      }
+    },
+    "reader-modules-tsv": {
+      "category": "sheets",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": 1.0,
+        "reading_order": 1.0,
+        "heading_detection": null
+      }
+    },
+    "reader-modules-xls": {
+      "category": "sheets",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": 1.0,
+        "reading_order": 1.0,
+        "heading_detection": null
+      }
+    },
+    "reader-modules-xlsx": {
+      "category": "sheets",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": 1.0,
+        "reading_order": 1.0,
+        "heading_detection": null
+      }
+    },
+    "reader-room-pptx": {
+      "category": "barcode",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": 1.0,
+        "reading_order": 1.0,
+        "heading_detection": 1.0
+      }
+    },
+    "reader-signal-odp": {
+      "category": "documents",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": null,
+        "reading_order": 1.0,
+        "heading_detection": null
+      }
+    },
+    "reader-volts-odt": {
+      "category": "documents",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": null,
+        "reading_order": 1.0,
+        "heading_detection": 1.0
+      }
+    },
     "slides-signals": {
       "category": "slides",
       "scores": {
@@ -126,6 +255,60 @@
         "number_symbol_accuracy": 1.0,
         "reading_order": 1.0,
         "heading_detection": 1.0
+      }
+    },
+    "visits-docx": {
+      "category": "charts",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": 1.0,
+        "reading_order": 1.0,
+        "heading_detection": null
+      }
+    },
+    "visits-odp": {
+      "category": "charts",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": 1.0,
+        "reading_order": 1.0,
+        "heading_detection": null
+      }
+    },
+    "visits-ods": {
+      "category": "charts",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": 1.0,
+        "reading_order": 1.0,
+        "heading_detection": null
+      }
+    },
+    "visits-odt": {
+      "category": "charts",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": 1.0,
+        "reading_order": 1.0,
+        "heading_detection": null
+      }
+    },
+    "visits-pptx": {
+      "category": "charts",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": 1.0,
+        "reading_order": 1.0,
+        "heading_detection": null
+      }
+    },
+    "visits-xlsx": {
+      "category": "charts",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": 1.0,
+        "reading_order": 1.0,
+        "heading_detection": null
       }
     }
   }

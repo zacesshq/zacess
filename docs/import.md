@@ -10,6 +10,30 @@ flowchart LR
     Scan["Page with no text layer"] --> OCR["Handed to OCR"]
 ```
 
+## Documents, tables and codes
+
+The native importer and the browser share `crates/zacess-readers`. PPTX uses slide order.
+ODT and ODP use the text in the package. Plain EPUB follows the spine. RTF opens as text.
+We read XLS, XLSX, ODS, CSV and TSV as tables with the first row as column headers.
+We read DOCX paragraphs and charts in the native importer. The browser keeps Word formatting
+through Mammoth. It also accepts HTML, plain text, Markdown and pasted content.
+
+### Charts with stored data
+
+We follow internal chart relationships in DOCX, PPTX and XLSX. For ordinary series we
+pair the category or x coordinate with the stored value or y coordinate. Each series has
+its own captioned table. Missing point indices keep their places. An XLSX series without
+cached values can use a single row or column of cells in its workbook.
+
+OpenDocument charts in ODT, ODP and ODS use their embedded data tables. We also read
+simple ODS series references to the current workbook. We never follow an external link
+or estimate values from a picture. A chart with no available values has no data table.
+Tables pass through the same document model as spreadsheet cells, including spoken
+captions and column headers. Existing XLS imports cover sheet cells only.
+
+We decode QR codes and barcodes in pictures and on rendered PDF pages. The native PDF
+reader uses Poppler for this step. Decoding an address never opens it.
+
 ## PDF with a text layer
 
 `import::pdf` walks the content stream of every page with the graphics state tracked well enough to

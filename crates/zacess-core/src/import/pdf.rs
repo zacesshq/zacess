@@ -13,6 +13,9 @@ use lopdf::{Dictionary, Object, ObjectId};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod check;
+
 /// Form XObjects can nest, but not without end.
 const MAX_FORM_DEPTH: usize = 8;
 
@@ -58,6 +61,20 @@ pub fn import_pdf_with(path: &Path, tools: &Tools<'_>) -> Result<Imported, Impor
         .pages_needing_ocr
         .retain(|p| !recognised.contains(p));
     imported.pages_recognised = recognised;
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(renderer) = tools.rasteriser
+        && let Ok(dir) = tempfile::tempdir()
+    {
+        let mut reader = renderer.clone();
+        reader.dpi = 144;
+        for page in imported.document.pages.clone() {
+            if let Ok(path) = reader.render_page(path, page.number, dir.path())
+                && let Ok(bytes) = std::fs::read(path)
+            {
+                super::add_codes(&mut imported, page.number, super::documents::codes(&bytes));
+            }
+        }
+    }
     Ok(imported)
 }
 
@@ -105,6 +122,15 @@ impl PdfText {
 /// Walks every page's content stream and collects its positioned text.
 pub fn extract_text(bytes: &[u8], file_name: &str) -> Result<PdfText, ImportError> {
     let doc = lopdf::Document::load_mem(bytes).map_err(|e| ImportError::Pdf(e.to_string()))?;
+    extract_document(&doc, file_name, None)
+}
+
+// the checker needs the marked content for each fragment before layout reorders it
+fn extract_document(
+    doc: &lopdf::Document,
+    file_name: &str,
+    mut marks: Option<&mut Vec<Option<i64>>>,
+) -> Result<PdfText, ImportError> {
     if doc.is_encrypted() {
         return Err(ImportError::Encrypted);
     }
@@ -128,7 +154,7 @@ pub fn extract_text(bytes: &[u8], file_name: &str) -> Result<PdfText, ImportErro
         let page_dict = doc
             .get_dictionary(page_id)
             .map_err(|e| ImportError::Pdf(e.to_string()))?;
-        let media_box = media_box(&doc, page_dict).unwrap_or([0.0, 0.0, 612.0, 792.0]);
+        let media_box = media_box(doc, page_dict).unwrap_or([0.0, 0.0, 612.0, 792.0]);
         let (width, height) = (media_box[2] - media_box[0], media_box[3] - media_box[1]);
         pages.push(Page {
             number,
@@ -142,7 +168,8 @@ pub fn extract_text(bytes: &[u8], file_name: &str) -> Result<PdfText, ImportErro
             .map_err(|e| ImportError::Pdf(e.to_string()))?;
         let content = doc.get_page_content(page_id);
         let mut walker = Walker {
-            doc: &doc,
+            doc,
+            marks: marks.as_deref_mut(),
             fonts: &mut fonts,
             page: number,
             media_box,
@@ -325,6 +352,7 @@ struct Walker<'a> {
     page: u32,
     media_box: [f32; 4],
     fragments: &'a mut Vec<Fragment>,
+    marks: Option<&'a mut Vec<Option<i64>>>,
     visited_forms: HashSet<ObjectId>,
 }
 
@@ -345,9 +373,27 @@ impl Walker<'_> {
         let mut tm = Matrix::IDENTITY;
         let mut tlm = Matrix::IDENTITY;
 
+        let mut marked = Vec::new();
         for op in &content.operations {
             let ops = &op.operands;
             match op.operator.as_str() {
+                "BDC" | "BMC" if self.marks.is_some() => {
+                    let props = ops.get(1).and_then(|o| match o {
+                        Object::Name(name) => resources?
+                            .get_deref(b"Properties", self.doc)
+                            .ok()?
+                            .as_dict()
+                            .ok()?
+                            .get_deref(name, self.doc)
+                            .ok(),
+                        obj => Some(obj),
+                    });
+                    let id = props.and_then(|o| o.as_dict().ok()?.get(b"MCID").ok()?.as_i64().ok());
+                    marked.push(id.or_else(|| marked.last().copied().flatten()));
+                }
+                "EMC" => {
+                    marked.pop();
+                }
                 "q" => stack.push((ctm, ts.clone())),
                 "Q" => {
                     if let Some((m, t)) = stack.pop() {
@@ -444,6 +490,15 @@ impl Walker<'_> {
                     }
                 }
                 _ => {}
+            }
+            if let Some(ids) = self.marks.as_mut() {
+                // form identifiers belong to a different stream and need manual review
+                let id = if depth == 0 {
+                    marked.last().copied().flatten()
+                } else {
+                    None
+                };
+                ids.resize(self.fragments.len(), id);
             }
         }
     }

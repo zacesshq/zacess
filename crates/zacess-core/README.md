@@ -1,7 +1,8 @@
 # zacess-core
 
-The Rust engine behind Zacess. It holds the document model, reading profiles, import from PDF,
-images, Word files, web pages and text with OCR where a page has no text, maths, the accessible
+The Rust engine behind Zacess. It holds the document model, reading profiles, import from PDFs,
+images, PPTX, ODT, ODP, RTF, plain EPUB and spreadsheets, text recognition and code reading.
+The browser also passes Word files, web pages and text to the core. The engine handles maths, the accessible
 HTML, EPUB and braille exports, read aloud and speech, bilingual reading, recordings and timelines, the local library,
 study decks and plans, universal capture and the local-first sync engine. The apps and the browser
 version are thin interfaces over it.

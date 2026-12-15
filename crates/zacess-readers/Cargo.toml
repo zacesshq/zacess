@@ -1,0 +1,28 @@
+[package]
+name = "zacess-readers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["package", "rich", "sheet", "codes"]
+package = ["dep:zip", "dep:roxmltree"]
+rich = ["dep:rtf-parser-tt"]
+sheet = ["dep:roxmltree", "dep:calamine", "dep:csv", "dep:zip"]
+codes = ["dep:rxing"]
+
+[dependencies]
+calamine = { version = "0.40", optional = true }
+csv = { version = "1.4", optional = true }
+rtf-parser-tt = { version = "0.7", optional = true }
+roxmltree = { version = "0.21", optional = true }
+zip = { version = "9.1", default-features = false, features = ["deflate"], optional = true }
+rxing = { version = "0.9.4", default-features = false, features = ["decoders", "qrcode", "oned", "multi_barcode_readers", "encoding_rs", "wasm_support"], optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"

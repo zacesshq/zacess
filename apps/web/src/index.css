@@ -228,8 +228,8 @@ body {
 :where(.zc-view .zc-doc) li > ol { margin: 0.25em 0; }
 :where(.zc-view .zc-doc) li { margin: 0 0 0.25em; }
 :where(.zc-view .zc-doc) a { text-decoration: underline; }
-:where(.zc-view .zc-doc) caption { font-weight: 700; text-align: left; padding: 0 0 0.25em; }
-:where(.zc-view .zc-doc) th { font-weight: 700; text-align: left; }
+:where(.zc-view .zc-doc) caption { font-weight: 700; text-align: start; padding: 0 0 0.25em; }
+:where(.zc-view .zc-doc) th { font-weight: 700; text-align: start; }
 :where(.zc-view .zc-doc) blockquote { border-left: 4px solid currentColor; padding-left: min(1em, 1rem); margin: 0 0 1em; }
 :where(.zc-view .zc-doc) strong { font-weight: 700; }
 :where(.zc-view .zc-doc) em { font-style: italic; }

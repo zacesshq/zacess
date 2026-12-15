@@ -3,6 +3,8 @@
 //! Every importer ends in the same place: positioned text goes through [`layout`] and comes out as
 //! a [`Document`]. Which engine recognises text in an image is behind [`ocr::OcrEngine`].
 
+#[cfg(not(target_arch = "wasm32"))]
+mod documents;
 pub mod image;
 pub mod layout;
 pub mod ocr;
@@ -20,6 +22,8 @@ use std::path::Path;
 pub enum ImportError {
     #[error("{0} files cannot be imported yet")]
     Unsupported(String),
+    #[error("reading the document: {0}")]
+    Document(String),
     #[error("reading the file: {0}")]
     Io(#[from] std::io::Error),
     #[error("reading the PDF: {0}")]
@@ -89,10 +93,19 @@ pub fn import_file_with(path: &Path, tools: &Tools<'_>) -> Result<Imported, Impo
         .map(str::to_ascii_lowercase)
         .unwrap_or_default();
     match extension.as_str() {
+        #[cfg(not(target_arch = "wasm32"))]
+        "docx" | "pptx" | "odt" | "odp" | "epub" | "rtf" | "csv" | "tsv" | "xlsx" | "xls"
+        | "ods" => documents::read(path, &extension).map_err(ImportError::Document),
         "pdf" => pdf::import_pdf_with(path, tools),
         ext if image::IMAGE_EXTENSIONS.contains(&ext) => {
-            let engine = tools.ocr.ok_or(ImportError::NoOcrEngine)?;
-            image::import_image(path, engine)
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                documents::picture(path, tools)
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                image::import_image(path, tools.ocr.ok_or(ImportError::NoOcrEngine)?)
+            }
         }
         "" => Err(ImportError::Unsupported("extensionless".into())),
         other => Err(ImportError::Unsupported(other.to_string())),
@@ -127,5 +140,20 @@ pub(crate) fn compose(
         document,
         pages_needing_ocr,
         pages_recognised: Vec::new(),
+    }
+}
+
+pub fn add_codes(imported: &mut Imported, number: u32, codes: Vec<String>) {
+    use crate::model::Run;
+    for value in codes {
+        let origin = Origin::new(number, Rect::default());
+        let kind = BlockKind::paragraph(vec![Run::native(value, origin)]);
+        let doc = &mut imported.document;
+        if let Some(index) = doc.blocks.iter().position(|b| b.origin.page > number) {
+            doc.insert(index, kind, origin).expect("existing block");
+        } else {
+            doc.push(kind, origin);
+        }
+        imported.pages_needing_ocr.retain(|&n| n != number);
     }
 }

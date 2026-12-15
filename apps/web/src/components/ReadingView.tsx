@@ -1,4 +1,8 @@
-import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
+import { languages, type Language } from "@/open/languages";
+import { list, locale, t } from "@/i18n";
+import "@/vendor/confidence.js";
+import type { ZacessConfidence } from "@/vendor/confidence.js";
+import { createElement, forwardRef, useCallback, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import type { ReadingProfile, Summary } from "@/core";
 import { Button } from "@/components/ui/button";
@@ -18,6 +22,7 @@ export interface ReadingViewHandle {
 }
 
 interface Props {
+  language: Language;
   html: string | null;
   css: string;
   profile: ReadingProfile;
@@ -29,9 +34,10 @@ interface Props {
 const PX_PER_PT = 96 / 72;
 
 export const ReadingView = forwardRef<ReadingViewHandle, Props>(function ReadingView(
-  { html, css, profile, title, summary },
+  { language, html, css, profile, title, summary },
   ref,
 ) {
+  const overlay = useRef<ZacessConfidence>(null);
   const view = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const position = useRef<Element | null>(null);
@@ -90,18 +96,45 @@ export const ReadingView = forwardRef<ReadingViewHandle, Props>(function Reading
       return;
     }
     setLinks(prepareLinks(root));
-    root.querySelectorAll("table").forEach((table, i) => {
+    root.querySelectorAll("table").forEach((table) => {
       if (table.parentElement?.classList.contains("zc-table-scroll")) return;
       const wrap = document.createElement("div");
       wrap.className = "zc-table-scroll";
       wrap.tabIndex = 0;
       wrap.setAttribute("role", "region");
-      const caption = table.querySelector("caption")?.textContent?.trim();
-      wrap.setAttribute("aria-label", caption ? `Table: ${caption}` : `Table ${i + 1}`);
       table.replaceWith(wrap);
       wrap.appendChild(table);
     });
   }, [html]);
+
+  // refresh the spoken labels in place so a language change keeps focus and the reading position
+  useEffect(() => {
+    const root = content.current;
+    if (!root || !html) return;
+    root.querySelectorAll(".zc-table-scroll").forEach((wrap, i) => {
+      const caption = wrap.querySelector("caption")?.textContent?.trim();
+      wrap.setAttribute("aria-label", caption ? t("tableCaption", { caption }) : t("tableNumber", { number: i + 1 }));
+    });
+    root.querySelectorAll<HTMLElement>(".zc-link .zc-sr").forEach((hint) => {
+      hint.lang = locale;
+      hint.textContent = t("newTab");
+    });
+    if (summary?.uncertain) {
+      overlay.current?.bindDocument(root, {
+        locale,
+        prefix: t("unclear"),
+        summary: t("uncertain", { count: summary.uncertain }),
+        hint: t("uncertainHint"),
+      });
+    }
+    root.querySelectorAll<HTMLElement>(".zc-page-break").forEach((marker) => {
+      const number = marker.dataset.page ?? marker.getAttribute("aria-label")?.match(/\d+$/)?.[0];
+      if (number) {
+        marker.dataset.page = number;
+        marker.setAttribute("aria-label", t("pageMarker", { number: Number(number) }));
+      }
+    });
+  }, [html, locale, summary?.uncertain]);
 
   const showTip = (target: EventTarget | null) => {
     const link = target instanceof Element ? target.closest("a.zc-link") : null;
@@ -135,28 +168,19 @@ export const ReadingView = forwardRef<ReadingViewHandle, Props>(function Reading
     <section
       id="document"
       tabIndex={-1}
-      aria-label={title ? `Document: ${title}` : "Document"}
+      aria-label={title ? t("documentTitle", { title }) : t("document")}
       className="grid min-w-0 gap-3"
     >
       {summary ? (
         <div className="grid gap-1 text-sm">
           <p>
-            {summary.blocks} {summary.blocks === 1 ? "block" : "blocks"}
-            {summary.pages > 0 ? `, ${summary.pages} ${summary.pages === 1 ? "page" : "pages"}` : ""}
-            {summary.images_without_alt > 0
-              ? `, ${summary.images_without_alt} ${summary.images_without_alt === 1 ? "image" : "images"} still needing a description`
-              : ""}
-            .
+            {list([
+              t("blocks", { count: summary.blocks }),
+              ...(summary.pages ? [t("pages", { count: summary.pages })] : []),
+              ...(summary.images_without_alt ? [t("missingAlt", { count: summary.images_without_alt })] : []),
+            ])}.
           </p>
-          {summary.uncertain > 0 ? (
-            <p>
-              <strong>
-                {summary.uncertain} {summary.uncertain === 1 ? "piece" : "pieces"} of text to check.
-              </strong>{" "}
-              The recogniser was unsure of them, so they are highlighted with a dotted underline and a screen reader says
-              &ldquo;unclear&rdquo; first.
-            </p>
-          ) : null}
+          {summary.uncertain > 0 ? createElement("zacess-confidence", { ref: overlay }) : null}
         </div>
       ) : null}
       {links.length > 0 ? (
@@ -169,16 +193,16 @@ export const ReadingView = forwardRef<ReadingViewHandle, Props>(function Reading
               onClick={() => setLinksOpen((open) => !open)}
             >
               {linksOpen ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
-              Links in this document ({links.length})
+              {t("listLinks", { count: links.length })}
             </Button>
           </div>
-          <ol id={listId} hidden={!linksOpen} className="m-0 grid list-none gap-2 p-0" aria-label="Links in this document">
+          <ol id={listId} hidden={!linksOpen} className="m-0 grid list-none gap-2 p-0" aria-label={t("linksInThisDocument")}>
             {links.map((link) => (
               <li key={link.id}>
                 <button
                   type="button"
                   onClick={() => goToLink(link.id)}
-                  className="grid w-full min-h-11 gap-0.5 rounded-md border-2 border-border bg-bg px-3 py-2 text-left text-fg hover:border-fg"
+                  className="grid w-full min-h-11 gap-0.5 rounded-md border-2 border-border bg-bg px-3 py-2 text-start text-fg hover:border-fg"
                 >
                   <span className="font-bold underline">{link.text}</span>
                   <span className="text-sm break-all text-muted">{shownAddress(link.href)}</span>
@@ -190,6 +214,8 @@ export const ReadingView = forwardRef<ReadingViewHandle, Props>(function Reading
       ) : null}
       <div
         ref={view}
+        lang={html ? language : undefined}
+        dir={html ? languages[language].dir : undefined}
         className="zc-view min-w-0 rounded-md border-2 border-fg"
         style={style}
         onPointerMove={(e) => {
@@ -221,7 +247,7 @@ export const ReadingView = forwardRef<ReadingViewHandle, Props>(function Reading
           <div ref={content} dangerouslySetInnerHTML={{ __html: html }} />
         ) : (
           <div ref={content} className="zc-doc">
-            <p>Open a file or paste some text and it appears here, in your reading settings.</p>
+            <p>{t("emptyDocument")}</p>
           </div>
         )}
         {tip ? (

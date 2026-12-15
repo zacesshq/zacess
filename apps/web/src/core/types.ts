@@ -97,6 +97,7 @@ export interface LinkInput {
 }
 
 export interface PageInput {
+  codes?: string[];
   number: number;
   width: number;
   height: number;
@@ -106,6 +107,7 @@ export interface PageInput {
 }
 
 export interface PagesInput {
+  rtl?: boolean;
   file_name: string;
   title?: string;
   format: "pdf" | "image";

@@ -48,5 +48,90 @@
     "name": "handout-scan-pdf",
     "category": "scanned",
     "file": "handout-scan.pdf"
+  },
+  {
+    "name": "reader-lesson-pptx",
+    "category": "qr",
+    "file": "lesson.pptx"
+  },
+  {
+    "name": "reader-room-pptx",
+    "category": "barcode",
+    "file": "room.pptx"
+  },
+  {
+    "name": "reader-volts-odt",
+    "category": "documents",
+    "file": "volts.odt"
+  },
+  {
+    "name": "reader-signal-odp",
+    "category": "documents",
+    "file": "signal.odp"
+  },
+  {
+    "name": "reader-course-rtf",
+    "category": "documents",
+    "file": "course.rtf"
+  },
+  {
+    "name": "reader-chapter-epub",
+    "category": "documents",
+    "file": "chapter.epub"
+  },
+  {
+    "name": "reader-modules-xlsx",
+    "category": "sheets",
+    "file": "modules.xlsx"
+  },
+  {
+    "name": "reader-modules-xls",
+    "category": "sheets",
+    "file": "modules.xls"
+  },
+  {
+    "name": "reader-modules-ods",
+    "category": "sheets",
+    "file": "modules.ods"
+  },
+  {
+    "name": "reader-modules-csv",
+    "category": "sheets",
+    "file": "modules.csv"
+  },
+  {
+    "name": "reader-modules-tsv",
+    "category": "sheets",
+    "file": "modules.tsv"
+  },
+  {
+    "name": "visits-pptx",
+    "category": "charts",
+    "file": "visits.pptx"
+  },
+  {
+    "name": "visits-docx",
+    "category": "charts",
+    "file": "visits.docx"
+  },
+  {
+    "name": "visits-xlsx",
+    "category": "charts",
+    "file": "visits.xlsx"
+  },
+  {
+    "name": "visits-odt",
+    "category": "charts",
+    "file": "visits.odt"
+  },
+  {
+    "name": "visits-odp",
+    "category": "charts",
+    "file": "visits.odp"
+  },
+  {
+    "name": "visits-ods",
+    "category": "charts",
+    "file": "visits.ods"
   }
 ]

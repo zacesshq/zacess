@@ -23,6 +23,8 @@ function touchScreen(coarse: boolean) {
 describe("phones and tablets", () => {
   it("offers PDFs, Word files, images, web pages, Markdown and text by type as well as by extension", () => {
     for (const type of [
+      ".pptx", ".odt", ".odp", ".rtf", ".epub", ".xlsx", ".xls", ".ods", ".csv", ".tsv",
+      "application/epub+zip", "application/rtf", "text/csv", "application/vnd.oasis.opendocument.text",
       ".pdf",
       "application/pdf",
       ".docx",

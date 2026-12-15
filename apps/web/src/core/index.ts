@@ -25,12 +25,6 @@ export function loadCoreSync(bytes: BufferSource): void {
   ready = Promise.resolve();
 }
 
-/** The message a core error carries, so the app can show it as written. */
-export function errorMessage(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  return String(error);
-}
-
 export function defaultProfile(): ReadingProfile {
   return JSON.parse(wasm.defaultProfile()) as ReadingProfile;
 }
@@ -55,7 +49,7 @@ export function documentFromText(text: string, fileName: string): Document {
 export function documentFromHtml(
   html: string,
   fileName: string,
-  format: "html" | "docx",
+  format: "html" | "docx" | "pptx" | "other",
   fragment: boolean,
 ): Document {
   return JSON.parse(wasm.documentFromHtml(html, fileName, format, fragment)) as Document;

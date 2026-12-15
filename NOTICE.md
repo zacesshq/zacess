@@ -6,12 +6,21 @@ Anyone can use, study, modify and self-host Zacess. Anyone who runs a modified v
 
 ## Third-party components
 
-Zacess depends on open-source packages that are pulled in at build time and are not vendored into this repository, apart from the font listed below. Each is distributed under its own licence by its own authors. The main ones are:
+Zacess depends on open-source packages that are pulled in at build time and are not vendored into this repository, apart from the font and the local confidence component listed below. Each is distributed under its own licence by its own authors. The main ones are:
+
+### Recognised words
+
+We include the Apache-2.0 Zacess Checks word converter in vendor/zacess-confidence
+and its web component in apps/web/src/vendor. Both use the [included licence](vendor/zacess-confidence/LICENSE).
 
 ### The core (Rust)
 
 | Package | Used for | Licence |
 | --- | --- | --- |
+| zip, roxmltree | Document containers and XML | MIT |
+| calamine, csv | Workbooks and delimited text | MIT |
+| rtf-parser-tt | Rich text | MIT |
+| rxing | QR codes and barcodes | Apache-2.0 |
 | lopdf | Reading PDFs | MIT |
 | image | Decoding JPEG and PNG | MIT or Apache-2.0 |
 | hound | Reading and writing WAV audio | Apache-2.0 |
@@ -26,7 +35,7 @@ Zacess depends on open-source packages that are pulled in at build time and are 
 | --- | --- | --- |
 | pdf.js (`pdfjs-dist`) | Reading PDF text layers and links, drawing pages for OCR | Apache-2.0 |
 | tesseract.js and tesseract.js-core | OCR in the browser | Apache-2.0 |
-| `@tesseract.js-data/eng` | The English OCR model from Tesseract's `tessdata_best` | MIT (package), Apache-2.0 (model data) |
+| `@tesseract.js-data` packages listed in `apps/web/src/open/languages.json` | OCR models from Tesseract's `tessdata_best` | MIT (package), Apache-2.0 (model data) |
 | mammoth | Turning Word files into HTML | BSD-2-Clause |
 | React, React DOM | The interface | MIT |
 | Radix UI (`radix-ui`), shadcn/ui patterns | Accessible interface parts | MIT |

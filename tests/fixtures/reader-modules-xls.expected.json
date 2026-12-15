@@ -1,0 +1,14 @@
+{
+  "name": "reader-modules-xls",
+  "category": "sheets",
+  "file": "modules.xls",
+  "has_text_layer": true,
+  "pages": 1,
+  "blocks": [
+    {
+      "page": 1,
+      "type": "paragraph",
+      "text": "Study\nModule\tCredits\nComputing\t20\nPhysics\t10"
+    }
+  ]
+}

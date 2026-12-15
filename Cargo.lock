@@ -1337,7 +1337,7 @@ dependencies = [
 
 [[package]]
 name = "zacess-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "lopdf",
  "serde_json",
@@ -1357,7 +1357,7 @@ dependencies = [
 
 [[package]]
 name = "zacess-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "hound",
  "image",
@@ -1374,7 +1374,7 @@ dependencies = [
 
 [[package]]
 name = "zacess-quality"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1383,7 +1383,7 @@ dependencies = [
 
 [[package]]
 name = "zacess-readers"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "calamine",
  "csv",
@@ -1396,7 +1396,7 @@ dependencies = [
 
 [[package]]
 name = "zacess-wasm"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "getrandom",
  "serde",

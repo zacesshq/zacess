@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-15
+
 ### Added
 
 - Check a PDF locally for tags, title, language, selectable text, heading levels and reading order. The command gives page references and repair steps in plain text or JSON.
@@ -22,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - The capture version test now uses fixed text so differences between Tesseract versions cannot change the result. The quality suite still checks real text recognition.
 - The number and symbol score counted the article "A" as amps. A unit written as letters now counts only straight after a number. The spacing fixtures hold no numbers, so they are no longer scored on them. The baseline is updated to match.
 - The fixtures README has a row for `notes-technical.pdf`, which it had left out.
+- Routine tidy-up.
 
 ## [0.2.0] - 2026-11-08
 

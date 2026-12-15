@@ -1,0 +1,21 @@
+{
+  "name": "reader-chapter-epub",
+  "category": "documents",
+  "file": "chapter.epub",
+  "has_text_layer": true,
+  "pages": 1,
+  "blocks": [
+    {
+      "page": 1,
+      "type": "heading",
+      "level": 1,
+      "text": "Plan"
+    },
+    {
+      "page": 1,
+      "type": "heading",
+      "level": 1,
+      "text": "Review"
+    }
+  ]
+}

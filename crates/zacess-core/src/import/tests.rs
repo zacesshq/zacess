@@ -167,3 +167,72 @@ fn a_scanned_pdf_is_recognised_when_the_tools_are_installed() {
     let text_pdf = import_file_with(&fixture("slides-signals.pdf"), &tools).unwrap();
     assert!(text_pdf.pages_recognised.is_empty());
 }
+
+#[test]
+fn codes_can_be_read_without_an_ocr_engine() {
+    for (file, expected) in [
+        ("lesson.png", "https://example.org/lesson"),
+        ("room.png", "ROOM42"),
+    ] {
+        let result = import_file_with(&fixture(file), &Tools::default()).unwrap();
+        assert_eq!(result.document.plain_text().trim(), expected);
+    }
+}
+
+#[test]
+fn spreadsheet_headers_survive_import() {
+    for ext in ["csv", "tsv", "xls", "xlsx", "ods"] {
+        let result =
+            import_file_with(&fixture(&format!("modules.{ext}")), &Tools::default()).unwrap();
+        let crate::model::BlockKind::Table { rows, caption } = &result.document.blocks[0].kind
+        else {
+            panic!("missing table")
+        };
+        assert!(!caption.is_empty());
+        assert_eq!(rows.len(), 3);
+        assert!(rows[0].cells.iter().all(|cell| cell.header));
+        assert!(rows[1].cells.iter().all(|cell| !cell.header));
+    }
+}
+
+#[test]
+fn untitled_documents_get_a_navigation_title() {
+    for file in [
+        "course.rtf",
+        "signal.odp",
+        "modules.csv",
+        "modules.tsv",
+        "modules.xls",
+        "modules.xlsx",
+        "modules.ods",
+    ] {
+        let imported = import_file_with(&fixture(file), &Tools::default()).unwrap();
+        assert_eq!(imported.document.title, file.split('.').next().unwrap());
+    }
+}
+
+#[test]
+fn chart_data_is_a_captioned_table_in_reading_order() {
+    for ext in ["pptx", "docx", "xlsx", "odt", "odp", "ods"] {
+        let doc = import_file_with(&fixture(&format!("visits.{ext}")), &Tools::default())
+            .unwrap()
+            .document;
+        assert_eq!(
+            doc.blocks.len(),
+            if matches!(ext, "ods" | "xlsx") { 2 } else { 1 },
+            "{ext}"
+        );
+        let b = doc.blocks.last().expect("chart");
+        let BlockKind::Table { rows, caption } = &b.kind else {
+            panic!("missing chart {ext}")
+        };
+        assert!(!caption.is_empty());
+        assert_eq!(rows.len(), 3, "{ext}");
+        assert!(rows[0].cells.iter().all(|c| c.header));
+        assert_eq!(
+            b.text(),
+            "Weekly visits\nCategory\tVisits\nNorth\t24\nSouth\t37",
+            "{ext}"
+        );
+    }
+}

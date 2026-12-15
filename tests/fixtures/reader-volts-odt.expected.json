@@ -1,0 +1,20 @@
+{
+  "name": "reader-volts-odt",
+  "category": "documents",
+  "file": "volts.odt",
+  "has_text_layer": true,
+  "pages": 1,
+  "blocks": [
+    {
+      "page": 1,
+      "type": "heading",
+      "level": 1,
+      "text": "Circuit notes"
+    },
+    {
+      "page": 1,
+      "type": "paragraph",
+      "text": "Measure the voltage"
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "name": "reader-modules-csv",
+  "category": "sheets",
+  "file": "modules.csv",
+  "has_text_layer": true,
+  "pages": 1,
+  "blocks": [
+    {
+      "page": 1,
+      "type": "paragraph",
+      "text": "modules.csv\nModule\tCredits\nComputing\t20\nPhysics\t10"
+    }
+  ]
+}

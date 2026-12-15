@@ -7,9 +7,9 @@
 use crate::model::{BlockId, Document, Run};
 
 /// An ordinary word below this confidence is flagged for checking.
-pub const WORD_THRESHOLD: f32 = 0.80;
+pub const WORD_THRESHOLD: f32 = zacess_confidence::PROSE;
 /// A number, operator, unit or symbol below this confidence is flagged for checking.
-pub const NUMERIC_THRESHOLD: f32 = 0.95;
+pub const NUMERIC_THRESHOLD: f32 = zacess_confidence::NUMERIC;
 
 const SYMBOLS: &[char] = &[
     '+', '\u{2212}', '\u{00d7}', '\u{00f7}', '=', '<', '>', '\u{00b1}', '%', '\u{00b0}',

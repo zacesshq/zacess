@@ -21,3 +21,9 @@ limitations and test results will be published with the first release.
 
 An accessibility problem is a bug. Please open an issue describing what you were trying to do, the
 assistive technology you use and what went wrong.
+
+## PDF reports
+
+The [checker](docs/check.md) writes one finding at a time with a status word and
+a document or page reference. It uses no colour or animation. A review result means
+we need a person to check the page. A pass covers only the stated check.

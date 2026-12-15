@@ -1,6 +1,6 @@
 /** What an import is doing, for the progress bar and the spoken status. */
 export interface Progress {
-  message: string;
+  message: () => string;
   /** From 0 to 1 when the share done is known. */
   fraction?: number;
 }

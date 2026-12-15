@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import { useId } from "react";
 import type { ReadAloud } from "@/lib/useReadAloud";
 import { Label } from "@/components/ui/label";
@@ -14,16 +15,16 @@ export function ReadAloudPanel({ reader }: { reader: ReadAloud }) {
 
   if (!reader.supported) {
     return (
-      <Section title="Read aloud">
-        <p>This browser has no speech voices, so read aloud is not available here.</p>
+      <Section title={t("readAloud")}>
+        <p>{t("speechUnavailable")}</p>
       </Section>
     );
   }
 
   return (
-    <Section title="Read aloud">
+    <Section title={t("readAloud")}>
       <div className="grid gap-2">
-        {reader.voices.length > 0 ? <Label htmlFor={voiceId}>Voice</Label> : <span className="font-bold">Voice</span>}
+        {reader.voices.length > 0 ? <Label htmlFor={voiceId}>{t("voice")}</Label> : <span className="font-bold">{t("voice")}</span>}
         {reader.voices.length > 0 ? (
           <NativeSelect
             id={voiceId}
@@ -32,22 +33,18 @@ export function ReadAloudPanel({ reader }: { reader: ReadAloud }) {
           >
             {reader.voices.map((v) => (
               <option key={v.voiceURI} value={v.voiceURI}>
-                {v.name} ({v.lang}){v.localService ? "" : ", online"}
+                {t(v.localService ? "localVoice" : "remoteVoice", { name: v.name, lang: v.lang })}
               </option>
             ))}
           </NativeSelect>
         ) : (
-          <p>
-            {reader.allVoices.length > 0
-              ? "No built-in voices were found. Online voices are available below."
-              : "No voices have loaded yet."}
-          </p>
+          <p role="status">{reader.voiceNotice}</p>
         )}
       </div>
 
       <div className="grid gap-1">
         <div className="flex items-center justify-between gap-3">
-          <Label htmlFor={onlineId}>Show online voices</Label>
+          <Label htmlFor={onlineId}>{t("online")}</Label>
           <Switch
             id={onlineId}
             aria-describedby={onlineHint}
@@ -56,13 +53,13 @@ export function ReadAloudPanel({ reader }: { reader: ReadAloud }) {
           />
         </div>
         <p id={onlineHint} className="text-sm text-muted">
-          Off by default. An online voice sends the text it reads to the company that provides the voice.
+          {t("onlineHint")}
         </p>
       </div>
 
       <div className="grid gap-1">
         <div className="flex items-center justify-between gap-3">
-          <Label htmlFor={addressesId}>Read web addresses aloud</Label>
+          <Label htmlFor={addressesId}>{t("readWebAddressesAloud")}</Label>
           <Switch
             id={addressesId}
             aria-describedby={addressesHint}
@@ -71,13 +68,12 @@ export function ReadAloudPanel({ reader }: { reader: ReadAloud }) {
           />
         </div>
         <p id={addressesHint} className="text-sm text-muted">
-          Off by default: a link is read as its text followed by &ldquo;link&rdquo;.
+          {t("addressesHint")}
         </p>
       </div>
 
       <p className="text-sm text-muted">
-        Play, Pause, Stop, the sentence buttons and Speed sit in a bar above the document and stay in view while you
-        read. Reading starts from the paragraph you last clicked or selected. With none, it starts at the top.
+        {t("playbackHint")}
       </p>
       {reader.error ? (
         <p role="alert" className="font-bold text-danger">

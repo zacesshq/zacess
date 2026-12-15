@@ -1,0 +1,14 @@
+{
+  "name": "visits-pptx",
+  "category": "charts",
+  "file": "visits.pptx",
+  "has_text_layer": true,
+  "pages": 1,
+  "blocks": [
+    {
+      "page": 1,
+      "type": "paragraph",
+      "text": "Weekly visits\nCategory\tVisits\nNorth\t24\nSouth\t37"
+    }
+  ]
+}

@@ -1,3 +1,6 @@
+import { codes } from "./codes";
+import type { Language } from "./languages";
+import { t } from "@/i18n";
 // PDFs are read with pdf.js: its text layer gives positioned text, which the core lays out the same
 // way the desktop build lays out its own PDF reader's output. A page with no text is drawn to a
 // canvas and recognised on the device.
@@ -51,7 +54,7 @@ async function linksOf(
   return links;
 }
 
-export async function readPdf(data: ArrayBuffer, onProgress: ProgressListener): Promise<ReadPdf> {
+export async function readPdf(data: ArrayBuffer, onProgress: ProgressListener, language: Language): Promise<ReadPdf> {
   const lib = await pdfjs();
   const task = lib.getDocument({
     data: new Uint8Array(data),
@@ -69,7 +72,7 @@ export async function readPdf(data: ArrayBuffer, onProgress: ProgressListener): 
     const title = typeof info.Title === "string" ? info.Title.trim() : "";
     const pages: PageInput[] = [];
     for (let number = 1; number <= pdf.numPages; number++) {
-      onProgress({ message: `Reading page ${number} of ${pdf.numPages}`, fraction: (number - 1) / pdf.numPages });
+      onProgress({ message: () => t("readPage", { number, total: pdf.numPages }), fraction: (number - 1) / pdf.numPages });
       const page = await pdf.getPage(number);
       const viewport = page.getViewport({ scale: 1 });
       const content = await page.getTextContent();
@@ -99,13 +102,20 @@ export async function readPdf(data: ArrayBuffer, onProgress: ProgressListener): 
         });
       }
       const entry: PageInput = { number, width: viewport.width, height: viewport.height, items, links: await linksOf(page, viewport) };
-      if (items.length === 0) {
+      {
         const canvas = document.createElement("canvas");
         const scaled = page.getViewport({ scale: limitScale(viewport.width, viewport.height, OCR_SCALE) });
         canvas.width = Math.ceil(scaled.width);
         canvas.height = Math.ceil(scaled.height);
         await page.render({ canvas, viewport: scaled }).promise;
-        entry.ocr = await recognise(canvas, `Page ${number} of ${pdf.numPages}`, onProgress);
+        entry.codes = await codes(canvas);
+        if (!items.length) {
+          try {
+            entry.ocr = await recognise(canvas, () => t("page", { number, total: pdf.numPages }), onProgress, language);
+          } catch (error) {
+            if (!entry.codes.length) throw error;
+          }
+        }
         canvas.width = 0;
         canvas.height = 0;
       }

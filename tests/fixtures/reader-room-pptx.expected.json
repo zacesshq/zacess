@@ -1,0 +1,26 @@
+{
+  "name": "reader-room-pptx",
+  "category": "barcode",
+  "file": "room.pptx",
+  "has_text_layer": true,
+  "pages": 1,
+  "blocks": [
+    {
+      "page": 1,
+      "type": "heading",
+      "level": 1,
+      "text": "Signals"
+    },
+    {
+      "page": 1,
+      "type": "heading",
+      "level": 1,
+      "text": "Sampling"
+    },
+    {
+      "page": 1,
+      "type": "paragraph",
+      "text": "ROOM42"
+    }
+  ]
+}

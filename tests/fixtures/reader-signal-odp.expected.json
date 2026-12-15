@@ -1,0 +1,14 @@
+{
+  "name": "reader-signal-odp",
+  "category": "documents",
+  "file": "signal.odp",
+  "has_text_layer": true,
+  "pages": 1,
+  "blocks": [
+    {
+      "page": 1,
+      "type": "paragraph",
+      "text": "Signal processing"
+    }
+  ]
+}

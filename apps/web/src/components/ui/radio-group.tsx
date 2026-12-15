@@ -16,7 +16,7 @@ export function RadioGroupCard({
     <RadioGroupPrimitive.Item
       data-slot="radio-group-item"
       className={cn(
-        "group flex min-h-11 w-full items-center gap-3 rounded-md border-2 border-border bg-bg px-3 py-2 text-left text-base text-fg data-[state=checked]:border-fg data-[state=checked]:shadow-[inset_0_0_0_2px_var(--fg)]",
+        "group flex min-h-11 w-full items-center gap-3 rounded-md border-2 border-border bg-bg px-3 py-2 text-start text-base text-fg data-[state=checked]:border-fg data-[state=checked]:shadow-[inset_0_0_0_2px_var(--fg)]",
         className,
       )}
       {...props}

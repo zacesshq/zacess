@@ -683,7 +683,7 @@ pub(crate) fn title_for(document: &Document, kind: CaptureKind, number: u32) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::import::ocr::{OcrPage, Tesseract};
+    use crate::import::ocr::{OcrLine, OcrPage, OcrParagraph, OcrWord};
 
     fn fixture(name: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -732,12 +732,56 @@ mod tests {
         }
     }
 
-    fn tesseract() -> Option<Tesseract> {
-        let found = Tesseract::detect();
-        if found.is_none() {
-            eprintln!("skipped: tesseract is not installed");
+    // the mask decides which versions survive. Fixed text keeps engine-specific
+    // misread digits out of the separate assertions about changes between versions
+    struct FixtureOcr<'a>(&'a Expected);
+
+    impl OcrEngine for FixtureOcr<'_> {
+        fn name(&self) -> String {
+            "fixture".into()
         }
-        found
+
+        fn recognise(&self, image: &Path) -> Result<OcrPage, ImportError> {
+            assert_eq!(image.file_name().unwrap(), self.0.file.as_str());
+            let notes = self.0.board == "notes";
+            let (width, height, left, first, step, size) = if notes {
+                (900.0, 1200.0, 130.0, 84.0, 60.0, 36.0)
+            } else {
+                (1200.0, 800.0, 76.0, 78.0, 120.0, 45.0)
+            };
+            let paragraphs = self
+                .0
+                .text
+                .iter()
+                .enumerate()
+                .map(|(i, text)| {
+                    let top = first + i as f32 * step;
+                    let width = width - left - 20.0;
+                    let word = OcrWord {
+                        text: text.split_whitespace().collect::<Vec<_>>().join(" "),
+                        left,
+                        top,
+                        width,
+                        height: size,
+                        confidence: crate::model::Confidence::CERTAIN,
+                    };
+                    OcrParagraph {
+                        lines: vec![OcrLine {
+                            left,
+                            top,
+                            width,
+                            height: size,
+                            words: vec![word],
+                        }],
+                    }
+                })
+                .collect();
+            Ok(OcrPage {
+                width,
+                height,
+                paragraphs,
+            })
+        }
     }
 
     #[test]
@@ -1020,7 +1064,6 @@ mod tests {
 
     #[test]
     fn kept_captures_become_searchable_notes_with_versions() {
-        let Some(ocr) = tesseract() else { return };
         let meta = sidecar();
         let mut session = CaptureSession::new();
         let config = CaptureConfig::default();
@@ -1032,7 +1075,7 @@ mod tests {
                         &fixture(&expected.file),
                         kind_of(&expected.file),
                         i as i64 * 60,
-                        &ocr,
+                        &FixtureOcr(expected),
                         &config,
                     )
                     .unwrap(),

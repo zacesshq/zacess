@@ -661,18 +661,18 @@ fn images_go_through_ocr_and_unknown_types_are_refused() {
 #[test]
 fn files_import_by_type_and_unsupported_types_say_so() {
     let dir = tempfile::tempdir().unwrap();
-    let docx = dir.path().join("Essay.docx");
-    std::fs::write(&docx, b"PK\x03\x04").unwrap();
+    let legacy = dir.path().join("Essay.doc");
+    std::fs::write(&legacy, b"PK\x03\x04").unwrap();
     let err = convert(
-        &request(CaptureContent::File { path: docx }, 1),
+        &request(CaptureContent::File { path: legacy }, 1),
         &Tools::default(),
     )
     .unwrap_err();
     assert!(
-        matches!(err, ClipError::Import(ImportError::Unsupported(ref e)) if e == "docx"),
+        matches!(err, ClipError::Import(ImportError::Unsupported(ref e)) if e == "doc"),
         "{err}"
     );
-    assert_eq!(err.to_string(), "docx files cannot be imported yet");
+    assert_eq!(err.to_string(), "doc files cannot be imported yet");
 
     let missing = convert(
         &request(

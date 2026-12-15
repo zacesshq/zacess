@@ -10,10 +10,12 @@ import { installSpeech, LOCAL, LOCAL_2, ONLINE, removeSpeech } from "./speech-mo
 afterEach(() => removeSpeech());
 
 describe("voices", () => {
-  it("offers only on-device voices unless online voices are allowed", () => {
-    expect(availableVoices([ONLINE, LOCAL, LOCAL_2], false)).toEqual([LOCAL_2, LOCAL]);
-    expect(availableVoices([ONLINE, LOCAL], true).map((v) => v.voiceURI)).toEqual(["local-daniel", "online-english"]);
-    expect(availableVoices([ONLINE], false)).toEqual([]);
+  it("rejects online voices and saved voices in another language", () => {
+    const arabic = { ...LOCAL, lang: "ar-EG", voiceURI: "ar" };
+    expect(availableVoices([ONLINE, LOCAL, LOCAL_2], "en-GB")).toEqual([LOCAL_2, LOCAL]);
+    expect(pickVoice([LOCAL, arabic], LOCAL.voiceURI, "ar")).toBe(arabic);
+    expect(pickVoice([ONLINE], ONLINE.voiceURI, "en-GB")).toBeNull();
+    expect(pickVoice([LOCAL], null, "ur")).toBeNull();
   });
 
   it("keeps the saved voice and otherwise matches the language", () => {
@@ -22,17 +24,60 @@ describe("voices", () => {
     expect(pickVoice([], null, "en-GB")).toBeNull();
   });
 
-  it("lists on-device voices by default and online ones only after the labelled opt-in", async () => {
-    installSpeech();
+  it("offers matching voices, local first and online only with consent", async () => {
+    const { spoken, synth } = installSpeech([ONLINE, LOCAL, { ...ONLINE, lang: "ar" }]);
     const user = userEvent.setup();
     render(<App />);
-    const select = screen.getByRole("combobox", { name: "Voice" });
-    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["Karen (en-AU)", "Daniel (en-GB)"]);
-    const online = screen.getByRole("switch", { name: "Show online voices" });
-    expect(online).not.toBeChecked();
-    expect(online).toHaveAccessibleDescription(/sends the text it reads/);
-    await user.click(online);
-    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toContain("Cloud English (en-GB), online");
+    await openFixture(user, "notes.md");
+    const toggle = screen.getByRole("switch", { name: "Show online voices" });
+    expect(toggle).not.toBeChecked();
+    expect(toggle).toHaveAccessibleDescription("Off by default. An online voice sends the text it reads to the company that provides the voice.");
+    const picker = screen.getByRole("combobox", { name: "Voice" });
+    expect(within(picker).getAllByRole("option")).toHaveLength(1);
+    await user.click(toggle);
+    expect(within(picker).getAllByRole("option").map((item) => item.textContent)).toEqual(["Daniel (en-GB)", "Cloud English (en-GB), online"]);
+    await user.selectOptions(picker, ONLINE.voiceURI);
+    await user.click(screen.getByRole("button", { name: "Play" }));
+    expect(spoken[0].voice).toBe(ONLINE);
+    await user.click(toggle);
+    expect(synth.cancel).toHaveBeenCalled();
+    expect(picker).toHaveValue(LOCAL.voiceURI);
+    expect(localStorage.getItem("zacess.voices.online")).toBe("false");
+  });
+
+  it("points to the switch when off and remembers the choice", async () => {
+    installSpeech([ONLINE]);
+    const user = userEvent.setup();
+    const view = render(<App />);
+    expect(screen.getByText(/turn on Show online voices/i)).toBeVisible();
+    await user.click(screen.getByRole("switch", { name: "Show online voices" }));
+    view.unmount();
+    render(<App />);
+    expect(screen.getByRole("switch", { name: "Show online voices" })).toBeChecked();
+    expect(screen.getByRole("combobox", { name: "Voice" })).toHaveValue(ONLINE.voiceURI);
+    await user.selectOptions(screen.getByLabelText("Document language"), "ur");
+    expect(screen.getByText(/No matching voice for Urdu/)).toBeVisible();
+    expect(screen.queryByText(/turn on Show online voices/i)).toBeNull();
+  });
+
+  it("keeps the document direction and local voice independent of the interface", async () => {
+    const arabic = { ...LOCAL, lang: "ar-SA", voiceURI: "ar" };
+    const { spoken, synth } = installSpeech([LOCAL, arabic]);
+    const user = userEvent.setup();
+    render(<App />);
+    const choice = screen.getByLabelText("Document language");
+    await user.selectOptions(choice, "ar");
+    await openFixture(user, "notes.md");
+    expect(document.documentElement.lang).toBe("en-GB");
+    expect(reading()).toHaveAttribute("lang", "ar");
+    expect(reading()).toHaveAttribute("dir", "rtl");
+    await user.click(screen.getByRole("button", { name: "Play" }));
+    expect(spoken[0].voice).toBe(arabic);
+    await user.selectOptions(choice, "ur");
+    expect(synth.cancel).toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Play" })).toBeDisabled();
+    expect(reading()).toHaveAttribute("lang", "ur");
+    expect(reading()).toHaveAttribute("dir", "rtl");
   });
 });
 

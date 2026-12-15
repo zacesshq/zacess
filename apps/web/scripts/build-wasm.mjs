@@ -31,6 +31,11 @@ run(process.env.CARGO ?? "cargo", ["build", "-p", "zacess-wasm", "--target", tar
 const wasm = join(root, "target", target, profile, "zacess_wasm.wasm");
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
+// each reader has a separate entry point so opening a book never fetches a spreadsheet engine
+for (const feature of ["package", "sheet", "rich", "codes"]) {
+  run(process.env.CARGO ?? "cargo", ["build", "-p", "zacess-readers", "--no-default-features", "--features", feature, "--target", target, "--profile", profile]);
+  run(process.env.WASM_BINDGEN ?? "wasm-bindgen", ["--target", "web", "--out-dir", out, "--out-name", feature + "_reader", join(root, "target", target, profile, "zacess_readers.wasm")]);
+}
 run(process.env.WASM_BINDGEN ?? "wasm-bindgen", ["--target", "web", "--out-dir", out, wasm]);
 
 const bindgenOutput = join(out, "zacess_wasm_bg.wasm");

@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 // Links in the reading view. Only web and mail addresses are ever shown as links; the address is
 // never fetched, prefetched or previewed. A link only opens when the person follows it.
 
@@ -70,7 +71,7 @@ export function prepareLinks(root: Element): DocumentLink[] {
     a.dataset.address = shownAddress(href);
     const hint = doc.createElement("span");
     hint.className = "zc-sr";
-    hint.textContent = " (opens in a new tab)";
+    hint.textContent = t("newTab");
     a.append(externalIcon(doc), hint);
     found.push({ id, text, href: href.trim() });
   }

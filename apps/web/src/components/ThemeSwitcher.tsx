@@ -1,11 +1,12 @@
+import { t } from "@/i18n";
 import { Check, ChevronDown, Monitor, Moon, Sun, type LucideIcon } from "lucide-react";
 import { DropdownMenu as Menu } from "radix-ui";
 import type { ThemeChoice } from "@/lib/theme";
 
-const CHOICES: { value: ThemeChoice; label: string; icon: LucideIcon }[] = [
-  { value: "system", label: "System", icon: Monitor },
-  { value: "light", label: "Light", icon: Sun },
-  { value: "dark", label: "Dark", icon: Moon },
+const CHOICES: { value: ThemeChoice; icon: LucideIcon }[] = [
+  { value: "system", icon: Monitor },
+  { value: "light", icon: Sun },
+  { value: "dark", icon: Moon },
 ];
 
 /**
@@ -22,11 +23,11 @@ export function ThemeSwitcher({ value, onChange }: { value: ThemeChoice; onChang
         data-mode={current.value}
         className="inline-flex min-h-11 min-w-11 touch-manipulation items-center justify-center gap-2 rounded-md border-2 border-border bg-bg px-3 text-base font-bold text-fg hover:border-fg data-[state=open]:border-fg data-[state=open]:shadow-[inset_0_0_0_1px_var(--fg)] [&_svg]:size-5 [&_svg]:shrink-0"
       >
-        <span className="sr-only">Colour mode: </span>
+        <span className="sr-only">{t("colourMode")} </span>
         <Icon aria-hidden="true" />
         {/* the narrowest phones show the icon only; the name is still read out */}
-        <span className="max-[374px]:sr-only">{current.label}</span>
-        <ChevronDown aria-hidden="true" className="-ml-0.5 !size-4" />
+        <span className="max-[374px]:sr-only">{t(current.value)}</span>
+        <ChevronDown aria-hidden="true" className="-ms-0.5 !size-4" />
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Content
@@ -44,9 +45,9 @@ export function ThemeSwitcher({ value, onChange }: { value: ThemeChoice; onChang
                 className="flex min-h-11 cursor-pointer items-center gap-2 rounded-sm px-2.5 text-base font-bold select-none data-[highlighted]:bg-surface data-[highlighted]:underline data-[highlighted]:decoration-2 data-[highlighted]:underline-offset-4 [&_svg]:size-5 [&_svg]:shrink-0"
               >
                 <c.icon aria-hidden="true" />
-                <span>{c.label}</span>
+                <span>{t(c.value)}</span>
                 {/* the chosen mode shows a tick as well as being announced as checked */}
-                <Menu.ItemIndicator className="ml-auto pl-3">
+                <Menu.ItemIndicator className="ms-auto ps-3">
                   <Check aria-hidden="true" />
                 </Menu.ItemIndicator>
               </Menu.RadioItem>

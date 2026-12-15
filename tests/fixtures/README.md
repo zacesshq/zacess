@@ -108,3 +108,23 @@ a newsletter box and a footer, with links, images, a quotation, code and hidden 
 article. `table-list.html` has a data table with header cells and nested lists inside `main`.
 `no-main.html` has no `main` or `article` element, so its content has to be found by its text. The
 tests check what each page keeps and what it leaves out. Nothing in them was copied from a real site.
+
+## Other readers
+
+The reader fixtures use synthetic material. The PowerPoint decks contain the same two titles
+with either a QR code or a Code 128 barcode. The PNG originals and PDF handouts exercise the
+same payloads independently. The book puts its two chapters in reverse filename order. The
+OpenDocument and RTF samples cover slides, headings and paragraphs. The five versions of the
+module list share two columns. The browser checks the actual column header markup as well as
+the text scored here.
+
+## Chart data
+
+The six visits fixtures use the same synthetic chart with North at 24 and South at 37.
+Word and PowerPoint store cached points. Excel and OpenDocument spreadsheets refer to
+worksheet cells. OpenDocument text and slides hold a local table. Each chart must appear
+once even when its values also appear on a sheet. The browser checks spoken order,
+column headers and captions.
+
+Run `python tests/fixtures/generate_charts.py` with python-pptx, python-docx and openpyxl
+installed to recreate the chart samples and their expected answers.

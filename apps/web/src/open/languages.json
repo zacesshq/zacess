@@ -1,0 +1,58 @@
+{
+  "en-GB": {
+    "model": "eng",
+    "dir": "ltr"
+  },
+  "pl": {
+    "model": "pol",
+    "dir": "ltr"
+  },
+  "ro": {
+    "model": "ron",
+    "dir": "ltr"
+  },
+  "pa": {
+    "model": "pan",
+    "dir": "ltr"
+  },
+  "ur": {
+    "model": "urd",
+    "dir": "rtl"
+  },
+  "pt": {
+    "model": "por",
+    "dir": "ltr"
+  },
+  "es": {
+    "model": "spa",
+    "dir": "ltr"
+  },
+  "ar": {
+    "model": "ara",
+    "dir": "rtl"
+  },
+  "bn": {
+    "model": "ben",
+    "dir": "ltr"
+  },
+  "gu": {
+    "model": "guj",
+    "dir": "ltr"
+  },
+  "it": {
+    "model": "ita",
+    "dir": "ltr"
+  },
+  "fr": {
+    "model": "fra",
+    "dir": "ltr"
+  },
+  "de": {
+    "model": "deu",
+    "dir": "ltr"
+  },
+  "zh-Hans": {
+    "model": "chi_sim",
+    "dir": "ltr"
+  }
+}

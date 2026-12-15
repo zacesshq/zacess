@@ -1,6 +1,5 @@
-// Read aloud with the browser's own speech synthesis. Only voices that run on the device are
-// offered unless the person chooses otherwise, because an online voice sends the text it reads to
-// whoever provides the voice.
+import { t } from "@/i18n";
+import { shownAddress } from "./links";
 
 export interface VoiceLike {
   name: string;
@@ -10,29 +9,31 @@ export interface VoiceLike {
   default?: boolean;
 }
 
-/** The voices to offer: on-device ones only, unless online voices were explicitly allowed. */
-export function availableVoices<T extends VoiceLike>(voices: readonly T[], allowOnline: boolean): T[] {
-  return voices
-    .filter((v) => allowOnline || v.localService)
-    .slice()
+function matches(voice: VoiceLike, language: string) {
+  try {
+    const tag = new Intl.Locale(voice.lang.replaceAll("_", "-")).maximize();
+    const expected = new Intl.Locale(language).maximize();
+    return tag.language === expected.language && tag.script === expected.script;
+  } catch {
+    return false;
+  }
+}
+
+export function availableVoices<T extends VoiceLike>(voices: readonly T[], language: string, allowOnline = false): T[] {
+  return voices.filter((v) => (v.localService || allowOnline) && matches(v, language))
     .sort((a, b) => Number(b.localService) - Number(a.localService) || a.lang.localeCompare(b.lang) || a.name.localeCompare(b.name));
 }
 
-/** The voice to start with: the saved one when it is still offered, else the best English match. */
-export function pickVoice<T extends VoiceLike>(voices: readonly T[], saved: string | null, language: string): T | null {
-  if (voices.length === 0) return null;
-  const kept = saved ? voices.find((v) => v.voiceURI === saved) : undefined;
-  if (kept) return kept;
-  const lang = language.toLowerCase();
-  return (
-    voices.find((v) => v.lang.toLowerCase() === lang) ??
-    voices.find((v) => v.lang.toLowerCase().startsWith(lang.split("-")[0])) ??
-    voices.find((v) => v.default) ??
-    voices[0]
-  );
+export function pickVoice<T extends VoiceLike>(voices: readonly T[], saved: string | null, language: string, allowOnline = false): T | null {
+  const choices = availableVoices(voices, language, allowOnline);
+  const local = choices.filter((v) => v.localService);
+  const preferred = local.length ? local : choices;
+  return choices.find((v) => v.voiceURI === saved)
+    ?? preferred.find((v) => v.lang.toLowerCase().replace("_", "-") === language.toLowerCase())
+    ?? preferred.find((v) => v.default)
+    ?? preferred[0]
+    ?? null;
 }
-
-import { shownAddress } from "./links";
 
 /** One sentence of the reading view, with where it sits so it can be highlighted. */
 export interface Sentence {
@@ -76,7 +77,7 @@ function segment(text: string, language: string): { start: number; end: number }
     }
     return out;
   }
-  const pattern = /[^.!?]+[.!?]*\s*/g;
+  const pattern = /[^.!?؟۔]+[.!?؟۔]*\s*/g;
   for (let m = pattern.exec(text); m; m = pattern.exec(text)) out.push({ start: m.index, end: m.index + m[0].length });
   return out;
 }
@@ -109,11 +110,11 @@ function isAddressText(text: string, href: string): boolean {
 export function speakLink(text: string, href: string, options: SpeechOptions = {}): string {
   const mail = /^mailto:/i.test(href);
   if (isAddressText(text, href)) {
-    if (!options.readAddresses) return mail ? "an email address (link)" : "a web link";
-    return `${shownAddress(href)} (link)`;
+    if (!options.readAddresses) return mail ? t("mailLink") : t("webLink");
+    return t("link", { text: shownAddress(href) });
   }
-  if (!options.readAddresses) return `${text} (link)`;
-  return `${text} (${mail ? "email link to" : "link to"} ${shownAddress(href)})`;
+  if (!options.readAddresses) return t("link", { text });
+  return t(mail ? "mailTo" : "linkTo", { text, address: shownAddress(href) });
 }
 
 /** Splits the reading view into sentences, in reading order. Images are read by their description. */
@@ -123,7 +124,7 @@ export function sentencesOf(root: Element, language = "en", options: SpeechOptio
   for (const element of elements) {
     if (element.tagName === "IMG") {
       const alt = element.getAttribute("alt")?.trim();
-      if (alt) sentences.push({ text: `Image: ${alt}`, spoken: `Image: ${alt}`, block: element.closest("figure") ?? element, range: null });
+      if (alt) sentences.push({ text: t("imageAlt", { alt }), spoken: t("imageAlt", { alt }), block: element.closest("figure") ?? element, range: null });
       continue;
     }
     const nodes = ownTextNodes(element);

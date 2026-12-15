@@ -42,6 +42,16 @@ describe("export", () => {
     expect(screen.getByText("Saved fourier-series.html to your downloads.")).toBeInTheDocument();
   });
 
+  it("uses the selected document language for HTML exports", async () => {
+    const user = userEvent.setup();
+    const { blobs } = captureDownloads();
+    render(<App />);
+    await user.selectOptions(screen.getByLabelText("Document language"), "ur");
+    await openFixture(user, "notes.md");
+    await user.click(screen.getByRole("button", { name: "Download HTML" }));
+    expect(await blobs[0].text()).toContain('lang="ur"');
+  });
+
   it("saves an EPUB 3 book", async () => {
     const user = userEvent.setup();
     const { blobs, names } = captureDownloads();

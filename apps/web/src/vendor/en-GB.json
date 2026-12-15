@@ -1,0 +1,10 @@
+{
+  "list": "Expected a list of words",
+  "invalid": "Check the word, confidence and position",
+  "words": "Words (%)",
+  "numeric": "Numbers and units (%)",
+  "next": "Next uncertain word",
+  "one": "1 word to check",
+  "other": "{count} words to check",
+  "prefix": "uncertain: "
+}

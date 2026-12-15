@@ -13,12 +13,12 @@ export function NativeSelect({ className, ...props }: React.ComponentProps<"sele
       <select
         data-slot="native-select"
         className={cn(
-          "min-h-11 w-full appearance-none truncate rounded-md border-2 border-border bg-bg py-2 pr-10 pl-3 text-base text-fg",
+          "min-h-11 w-full appearance-none truncate rounded-md border-2 border-border bg-bg py-2 pe-10 ps-3 text-base text-fg",
           className,
         )}
         {...props}
       />
-      <ChevronDown aria-hidden="true" className="pointer-events-none absolute top-1/2 right-3 size-5 -translate-y-1/2 text-fg" />
+      <ChevronDown aria-hidden="true" className="pointer-events-none absolute top-1/2 end-3 size-5 -translate-y-1/2 text-fg" />
     </div>
   );
 }

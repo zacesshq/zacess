@@ -23,6 +23,21 @@ pub struct OcrWord {
     pub confidence: Confidence,
 }
 
+impl OcrWord {
+    // native and browser imports must agree on both pixel positions and score units
+    pub fn tesseract(text: String, percent: f32, bounds: [f32; 4]) -> Self {
+        let word = zacess_confidence::Word::tesseract(text, percent, bounds);
+        Self {
+            text: word.text,
+            left: word.left,
+            top: word.top,
+            width: word.width,
+            height: word.height,
+            confidence: Confidence::new(word.confidence),
+        }
+    }
+}
+
 /// A line of words as the engine grouped them.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct OcrLine {
@@ -174,18 +189,14 @@ pub fn parse_tsv(tsv: &str) -> Result<OcrPage, ImportError> {
                 if word.is_empty() {
                     continue;
                 }
-                let confidence = Confidence::new(num(conf) / 100.0);
                 let Some(line) = page.paragraphs.last_mut().and_then(|p| p.lines.last_mut()) else {
                     continue;
                 };
-                line.words.push(OcrWord {
-                    text: word.to_string(),
-                    left: l,
-                    top: t,
-                    width: w,
-                    height: h,
-                    confidence,
-                });
+                line.words.push(OcrWord::tesseract(
+                    word.to_string(),
+                    num(conf),
+                    [l, t, w, h],
+                ));
             }
             _ => {}
         }

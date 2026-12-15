@@ -1,43 +1,31 @@
-// Text recognition with tesseract.js, run in a worker on the device. The worker, the engine and
-// the English language data are all served from the app's own origin (see scripts/copy-assets.mjs),
-// so recognising a page never contacts anyone else.
+import { percent, t, UserError } from "@/i18n";
+import { languages, type Language } from "./languages";
 import type { OcrInput } from "@/core";
 import { ownAsset, type ProgressListener } from "./progress";
 
 type Worker = import("tesseract.js").Worker;
 
-let worker: Promise<Worker> | null = null;
-let listener: ProgressListener | null = null;
-let label = "";
+let active: { language: Language; worker: Worker } | undefined;
+let queue = Promise.resolve();
+let progress: ((status: string, fraction: number) => void) | undefined;
 
-async function startWorker(): Promise<Worker> {
+async function startWorker(language: Language): Promise<Worker> {
   const { createWorker, OEM } = await import("tesseract.js");
-  return createWorker("eng", OEM.LSTM_ONLY, {
-    workerPath: ownAsset("ocr/worker.min.js"),
-    corePath: ownAsset("ocr/core/"),
-    langPath: ownAsset("ocr/lang"),
-    gzip: true,
-    // a blob worker would need a looser security policy; the file is served from this origin
-    workerBlobURL: false,
-    logger: (m: { status: string; progress: number }) => {
-      if (!listener) return;
-      if (m.status === "recognizing text") {
-        listener({ message: `${label}: ${Math.round(m.progress * 100)}% recognised`, fraction: m.progress });
-      } else if (m.status.startsWith("loading")) {
-        listener({ message: "Loading the text recogniser" });
-      }
-    },
+  // the Italian model names an optional word list that its package does not supply
+  const config = language === "it" ? "user_words_suffix \n" : undefined;
+  // language download failures reach errorHandler before createWorker resolves
+  return new Promise<Worker>((resolve, reject) => {
+    createWorker(languages[language].model, OEM.LSTM_ONLY, {
+      workerPath: ownAsset("ocr/worker.min.js"),
+      corePath: ownAsset("ocr/core/"),
+      langPath: ownAsset("ocr/lang"),
+      gzip: true,
+      cacheMethod: "write",
+      workerBlobURL: false,
+      errorHandler: reject,
+      logger: ({ status, progress: fraction }) => progress?.(status, fraction),
+    }, config).then(resolve, reject);
   });
-}
-
-function getWorker(): Promise<Worker> {
-  if (!worker) {
-    worker = startWorker();
-    worker.catch(() => {
-      worker = null;
-    });
-  }
-  return worker;
 }
 
 interface Box {
@@ -82,16 +70,35 @@ export function toOcrInput(blocks: TesseractBlocks[] | null | undefined, width: 
 /** Recognises the text on a canvas holding one page or image. */
 export async function recognise(
   canvas: HTMLCanvasElement,
-  what: string,
+  what: () => string,
   onProgress: ProgressListener,
+  language: Language,
 ): Promise<OcrInput> {
-  const ready = await getWorker();
-  listener = onProgress;
-  label = what;
-  try {
-    const { data } = await ready.recognize(canvas, {}, { blocks: true, text: false });
-    return toOcrInput(data.blocks as unknown as TesseractBlocks[], canvas.width, canvas.height);
-  } finally {
-    listener = null;
-  }
+  // a dropped file can arrive mid-page. Only one job may use or replace the worker at a time
+  const result = queue.then(async () => {
+    progress = (status, fraction) => {
+      if (status === "recognizing text") {
+        onProgress({ message: () => t("ocrProgress", { label: what(), percent: percent(fraction) }), fraction });
+      }
+    };
+    try {
+      if (active?.language !== language) {
+        await active?.worker.terminate();
+        active = undefined;
+        onProgress({ message: () => t("loadingOcr") });
+        active = { language, worker: await startWorker(language) };
+      }
+      const { data } = await active.worker.recognize(canvas, {}, { blocks: true, text: false });
+      return toOcrInput(data.blocks as unknown as TesseractBlocks[], canvas.width, canvas.height);
+    } catch {
+      const failed = active;
+      active = undefined;
+      await failed?.worker.terminate();
+      throw new UserError(failed ? "ocrReadingFailed" : "ocrFailed");
+    } finally {
+      progress = undefined;
+    }
+  });
+  queue = result.then(() => undefined, () => undefined);
+  return result;
 }

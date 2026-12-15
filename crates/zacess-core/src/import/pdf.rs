@@ -228,7 +228,8 @@ fn media_box(doc: &lopdf::Document, page: &Dictionary) -> Option<[f32; 4]> {
 fn number(obj: &Object) -> Option<f32> {
     match obj {
         Object::Integer(i) => Some(*i as f32),
-        Object::Real(r) => Some(*r),
+        // lopdf reads reals as f64 and page geometry only needs f32 precision
+        Object::Real(r) => Some(*r as f32),
         _ => None,
     }
 }

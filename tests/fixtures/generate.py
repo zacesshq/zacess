@@ -134,8 +134,8 @@ def table(rows):
     return {"type": "table", "text": "\n".join("\t".join(row) for row in rows), "rows": rows}
 
 
-def eq(text):
-    return {"type": "equation", "text": text}
+def eq(text, latex):
+    return {"type": "equation", "text": text, "equations": [latex]}
 
 
 TECHNICAL_TABLE = [
@@ -150,8 +150,8 @@ TECHNICAL = [
     p("Values measured on the bench after soldering."),
     table(TECHNICAL_TABLE),
     p("The output follows from the divider rule and the power from Ohm's law."),
-    eq("Vout = Vin × R2 / (R1 + R2)"),
-    eq("P = I2 R"),
+    eq("Vout = Vin × R2 / (R1 + R2)", r"V_{out} = V_{in} \times R_2 / (R_1 + R_2)"),
+    eq("P = I2 R", "P = I^2 R"),
 ]
 
 SPACING = [

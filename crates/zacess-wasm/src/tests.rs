@@ -495,3 +495,71 @@ fn overlapping_urdu_word_boxes_do_not_split_a_line() {
     let doc = Document::from_json(&out["document"].to_string()).unwrap();
     assert_eq!(doc.plain_text().trim(), "یہ ایک کتاب ہے");
 }
+
+#[test]
+fn page_and_selection_keep_their_source() {
+    for selection in [false, true] {
+        let request = serde_json::json!({"version":1,"via":"extension","captured_at":7,
+        "content":{"kind":"web_clip","url":"https://example.org/","title":"Guide","selection_only":selection,
+        "html":"<article><h1>Guide</h1><p>Chapter one</p><script>secret()</script></article>"}});
+        let result = clip::capture(&request.to_string(), "", false).unwrap();
+        assert!(result.contains("Chapter one") && !result.contains("secret"));
+        let doc = read_document(&result).unwrap();
+        let source = doc.clip.unwrap();
+        assert_eq!(source.url.as_deref(), Some("https://example.org/"));
+        assert_eq!(source.selection_only, selection);
+    }
+}
+
+#[test]
+fn paste_keeps_text_and_formatted_fragments() {
+    let plain = clip::capture(r#"{"version":1,"via":"clipboard","captured_at":9,"content":{"kind":"text","text":"Study notes"}}"#,"",false).unwrap();
+    for result in [plain, clip::fragment("<h2>Study notes</h2>", 9).unwrap()] {
+        assert!(result.contains("Study notes"));
+        assert_eq!(read_document(&result).unwrap().clip.unwrap().captured_at, 9);
+    }
+}
+
+#[test]
+fn captured_image_uses_the_browser_reading() {
+    let request = r#"{"version":1,"via":"clipboard","captured_at":7,"content":{"kind":"image","data_base64":"iVBORw0KGgo=","name":"Notes.png"}}"#;
+    let page = r#"{"number":1,"width":200,"height":80,"codes":["Room 42"]}"#;
+    let result = clip::capture(request, page, false).unwrap();
+    assert!(result.contains("Room 42"));
+    assert_eq!(
+        read_document(&result)
+            .unwrap()
+            .clip
+            .unwrap()
+            .file_name
+            .as_deref(),
+        Some("Notes.png")
+    );
+    assert!(clip::capture(&request.replace("iVBORw0KGgo=", "YWJj"), page, false).is_err());
+}
+
+#[test]
+fn refuse_unknown_versions_and_local_paths() {
+    for input in [
+        r#"{"version":2}"#,
+        r#"{"version":1,"via":"clipboard","captured_at":1,"content":{"kind":"file","path":"x.pdf"}}"#,
+    ] {
+        assert!(clip::capture(input, "", false).is_err());
+    }
+}
+
+#[test]
+fn pdf_reports_are_the_same_as_the_command_line() {
+    for bytes in [
+        &include_bytes!("../../../tests/fixtures/slides-signals.pdf")[..],
+        &include_bytes!("../../../tests/fixtures/handout-scan.pdf")[..],
+        &include_bytes!("../../../tests/fixtures/textbook-two-column.pdf")[..],
+    ] {
+        let report = zacess_core::import::pdf::check::check_pdf(bytes).unwrap();
+        assert_eq!(
+            check_pdf(bytes).unwrap(),
+            serde_json::to_string(&report).unwrap()
+        );
+    }
+    assert!(check_pdf(b"not a PDF").is_err());
+}

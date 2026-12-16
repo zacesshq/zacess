@@ -8,6 +8,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+roxmltree = "0.21"
 zacess-confidence = { path = "../../vendor/zacess-confidence" }
 lopdf = { version = "0.48", default-features = false }
 serde = { version = "1", features = ["derive"] }
@@ -19,7 +20,6 @@ hound = "3.5"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-roxmltree = "0.21"
 zacess-readers = { path = "../zacess-readers" }
 
 [features]

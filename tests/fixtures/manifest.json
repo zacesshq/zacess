@@ -133,5 +133,25 @@
     "name": "visits-ods",
     "category": "charts",
     "file": "visits.ods"
+  },
+  {
+    "name": "equations-docx",
+    "category": "equations",
+    "file": "equations.docx"
+  },
+  {
+    "name": "equations-pptx",
+    "category": "equations",
+    "file": "equations.pptx"
+  },
+  {
+    "name": "equations-odt",
+    "category": "equations",
+    "file": "equations.odt"
+  },
+  {
+    "name": "equations-epub",
+    "category": "equations",
+    "file": "equations.epub"
   }
 ]

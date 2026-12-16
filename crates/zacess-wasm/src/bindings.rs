@@ -77,3 +77,28 @@ pub fn export_epub(
     };
     crate::export_epub(document, profile, language, seconds).map_err(|e| JsError::new(&e))
 }
+
+#[wasm_bindgen]
+pub fn capture(json: &str, page: &str, rtl: bool) -> Result<String, JsError> {
+    js(crate::clip::capture(json, page, rtl))
+}
+
+#[wasm_bindgen(js_name = captureFragment)]
+pub fn capture_fragment(html: &str, at: u32) -> Result<String, JsError> {
+    js(crate::clip::fragment(html, at.into()))
+}
+
+#[wasm_bindgen]
+pub fn study(document: &str, request: &str) -> Result<String, JsError> {
+    js(crate::study::study(document, request))
+}
+
+#[wasm_bindgen]
+pub fn bilingual(document: &str, to: &str, request: &str) -> Result<String, JsError> {
+    js(crate::bilingual::bilingual(document, to, request))
+}
+
+#[wasm_bindgen]
+pub fn equation(source: &str, path: &str, to: &str) -> Result<String, JsError> {
+    js(crate::equation::equation(source, path, to))
+}

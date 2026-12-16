@@ -6,6 +6,7 @@
 
 use super::mathml::to_mathml;
 use super::{ExportOptions, escape};
+use crate::bilingual::{self, BilingualError};
 use crate::confidence::flags_for;
 use crate::model::{Block, BlockKind, Document, ListItem, Run, TableRow, TextRole};
 use crate::profile::{ReadingProfile, profile_css};
@@ -39,7 +40,10 @@ pub fn stylesheet(profile: &ReadingProfile) -> String {
         ".zc-doc figure { margin: 0 0 1em; }\n\
          .zc-doc figcaption { font-style: italic; }\n\
          .zc-equation { overflow-x: auto; margin: 0 0 1em; }\n\
-         .zc-doc math { font-size: 1.1em; }\n\
+         .zc-doc math { font-size: 1.1em; font-family: \"STIX Two Math\", \"Cambria Math\", math; letter-spacing: normal; word-spacing: normal; }\n\
+         .zc-doc mtd { padding: 0.2em 0.4em; }\n\
+         .zc-keep { white-space: nowrap; }\n\
+         .zc-wide { display: inline-block; max-width: 100%; overflow-x: auto; overflow-y: hidden; padding: 0.2em 0; vertical-align: middle; }\n\
          .zc-page-break { border: 0; height: 0; margin: 0; padding: 0; }\n\
          .zc-ai { border-left: 3px solid currentColor; padding: 0.25em 0 0.25em 0.75em; margin: 0 0 1em; }\n",
     );
@@ -105,7 +109,82 @@ pub fn render_body(document: &Document, options: &ExportOptions<'_>, xhtml: bool
         }
     }
     out.push_str("</main>\n");
+    // an equation can sit inside a sentence, a list or a table, so the finished page is asked. Text
+    // is always escaped, so only a real element matches
+    outline.has_mathml = out.contains("<math ");
     Rendered { body: out, outline }
+}
+
+/// A body that shows the translation into `to`, alone or with `beside` next to the original. Every
+/// block carries the language its words are in, so a screen reader and read aloud change voice with
+/// it. A block without a translation shows its original words.
+///
+/// The ids of the original stay as they are. Beside it the translation's ids start with `t-`.
+pub fn render_translation(
+    document: &Document,
+    to: &str,
+    beside: bool,
+    options: &ExportOptions<'_>,
+) -> Result<String, BilingualError> {
+    let view = bilingual::find(document, None, to)?;
+    let other = bilingual::translated(document, to)?;
+    let side = |tag: &str| {
+        let dir = match bilingual::direction(tag) {
+            bilingual::Direction::Ltr => "ltr",
+            bilingual::Direction::Rtl => "rtl",
+        };
+        format!("lang=\"{}\" dir=\"{dir}\"", escape(tag))
+    };
+    let (from, to) = (side(&view.from), side(to));
+    let mut outline = Outline::default();
+    let mut levels = [0u8; 2];
+    let mut out = String::from(if beside {
+        "<main class=\"zc-doc zc-sides\">\n"
+    } else {
+        "<main class=\"zc-doc\">\n"
+    });
+    if let Some(first) = document.pages.first() {
+        page_marker(&mut out, &mut outline, first.number, false);
+    }
+    for (block, translated) in document.blocks.iter().zip(&other.blocks) {
+        if matches!(block.kind, BlockKind::PageBreak) {
+            page_marker(&mut out, &mut outline, block.origin.page, false);
+            continue;
+        }
+        let mut draw = |block: &Block, level: usize| {
+            let mut html = String::new();
+            render_block(
+                &mut html,
+                &mut outline,
+                &mut levels[level],
+                block,
+                options,
+                false,
+            );
+            html
+        };
+        let original = draw(block, 0);
+        let words = draw(translated, 1);
+        let has = view.blocks.contains_key(&block.id);
+        if matches!(block.kind, BlockKind::Equation { .. }) {
+            // an equation reads the same in every language, so it is shown once
+            let _ = write!(out, "<div {from}>{original}</div>");
+        } else if beside {
+            let id = format!("id=\"b{}\"", block.id);
+            let words = words.replacen(&id, &format!("id=\"t-b{}\"", block.id), 1);
+            let tag = if has { &to } else { &from };
+            let _ = writeln!(
+                out,
+                "<div class=\"zc-pair\"><div data-side=\"original\" {from}>{original}</div><div data-side=\"translation\" {tag}>{words}</div></div>"
+            );
+        } else if has {
+            let _ = write!(out, "<div {to}>{words}</div>");
+        } else {
+            let _ = write!(out, "<div {from}>{original}</div>");
+        }
+    }
+    out.push_str("</main>\n");
+    Ok(out)
 }
 
 fn page_marker(out: &mut String, outline: &mut Outline, page: u32, xhtml: bool) {
@@ -220,37 +299,19 @@ fn render_block(
             mathml,
             display,
         } => {
-            outline.has_mathml = true;
-            let inner = match mathml {
-                Some(m)
-                    if m.trim_start().starts_with("<m") && !m.trim_start().starts_with("<math") =>
-                {
-                    m.clone()
-                }
-                Some(m) if m.trim_start().starts_with("<math") => strip_math_wrapper(m),
-                _ => {
-                    let source = latex.clone().unwrap_or_else(|| runs_text(runs));
-                    format!(
-                        "<semantics>{}<annotation encoding=\"application/x-tex\">{}</annotation></semantics>",
-                        to_mathml(&source),
-                        escape(&source)
-                    )
-                }
-            };
-            // alttext carries the natural reading for assistive technology without MathML support
-            let spoken = match mathml {
-                Some(_) => None,
-                None => Some(crate::maths::speech::speak(
-                    &latex.clone().unwrap_or_else(|| runs_text(runs)),
-                )),
-            };
-            let math = format!(
-                "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"{}{}>{inner}</math>",
-                if *display { " display=\"block\"" } else { "" },
-                spoken
-                    .map(|t| format!(" alttext=\"{}\"", escape(&t)))
-                    .unwrap_or_default()
-            );
+            let source = latex.clone().unwrap_or_else(|| runs_text(runs));
+            let given = mathml
+                .as_deref()
+                .map(str::trim_start)
+                .filter(|m| m.starts_with("<m") && only_mathml(m))
+                .map(|m| {
+                    if m.starts_with("<math") {
+                        strip_math_wrapper(m)
+                    } else {
+                        m.to_string()
+                    }
+                });
+            let math = math_element(&source, given, *display);
             let flagged = flags_for(&runs.iter().collect::<Vec<_>>())
                 .iter()
                 .any(|f| *f);
@@ -271,6 +332,93 @@ fn render_block(
         }
         BlockKind::PageBreak => page_marker(out, outline, block.origin.page, xhtml),
     }
+}
+
+/// An equation as a `math` element. `alttext` carries the natural reading for assistive technology
+/// without MathML support and for our own read aloud.
+fn math_element(source: &str, given: Option<String>, display: bool) -> String {
+    let drawn = match given {
+        // the copy may carry its own note of the source. The one written here is what the words come
+        // from, so a person always steps through the equation they can hear
+        Some(given) => format!("<mrow>{given}</mrow>"),
+        None => to_mathml(source),
+    };
+    let inner = format!(
+        "<semantics>{drawn}<annotation encoding=\"application/x-tex\">{}</annotation></semantics>",
+        escape(source)
+    );
+    format!(
+        "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"{} alttext=\"{}\">{inner}</math>",
+        if display { " display=\"block\"" } else { "" },
+        escape(&crate::maths::speech::speak(source))
+    )
+}
+
+/// Whether markup kept in a document is MathML and nothing else. A document can come from a file
+/// someone was sent and this goes into a page as it is, so anything that could run or load is refused
+/// and the equation is drawn from its source instead.
+fn only_mathml(markup: &str) -> bool {
+    const TAGS: [&str; 28] = [
+        "math",
+        "semantics",
+        "annotation",
+        "mrow",
+        "mi",
+        "mn",
+        "mo",
+        "ms",
+        "mtext",
+        "mspace",
+        "mfrac",
+        "msqrt",
+        "mroot",
+        "mstyle",
+        "mpadded",
+        "mphantom",
+        "menclose",
+        "merror",
+        "msub",
+        "msup",
+        "msubsup",
+        "munder",
+        "mover",
+        "munderover",
+        "mmultiscripts",
+        "mtable",
+        "mtr",
+        "mtd",
+    ];
+    const REFUSED: [&str; 5] = ["href", "src", "style", "class", "id"];
+    let mut rest = markup;
+    while let Some(open) = rest.find('<') {
+        let tag = &rest[open + 1..];
+        // an attribute value holding `>` is cut short here, which leaves its quotes unpaired below
+        let Some(close) = tag.find('>') else {
+            return false;
+        };
+        let inside = tag[..close].trim_start_matches('/').trim_end_matches('/');
+        let (name, mut attributes) = inside
+            .split_once(char::is_whitespace)
+            .unwrap_or((inside, ""));
+        if !TAGS.contains(&name) {
+            return false;
+        }
+        while !attributes.trim().is_empty() {
+            let Some((key, value)) = attributes.trim_start().split_once("=\"") else {
+                return false;
+            };
+            let Some((_, after)) = value.split_once('"') else {
+                return false;
+            };
+            let plain = key.chars().all(|c| c.is_ascii_lowercase() || c == ':');
+            if !plain || key.starts_with("on") || key.contains("link") || REFUSED.contains(&key) {
+                return false;
+            }
+            attributes = after;
+        }
+        rest = &tag[close + 1..];
+    }
+    true
 }
 
 fn strip_math_wrapper(markup: &str) -> String {
@@ -343,11 +491,16 @@ fn render_row(out: &mut String, row: &TableRow, header_scope: &str) {
     out.push_str("</tr>\n");
 }
 
+/// How many characters of an equation fit on the narrowest phone with the largest text.
+const SHORT_EQUATION: usize = 10;
+
 /// Runs as inline markup. A run that needs checking is wrapped so it is both seen and announced.
 pub fn render_runs(runs: &[Run]) -> String {
     let refs: Vec<&Run> = runs.iter().collect();
     let flags = flags_for(&refs);
     let mut out = String::new();
+    // where an equation that the next punctuation mark must stay beside starts
+    let mut equation_at: Option<usize> = None;
     for (run, flagged) in runs.iter().zip(flags) {
         let needs_space = !out.is_empty()
             && !out.ends_with(char::is_whitespace)
@@ -366,7 +519,33 @@ pub fn render_runs(runs: &[Run]) -> String {
                 out.push(' ');
             }
         }
-        let text = escape(run.text.trim_end());
+        let mut words = run.text.trim_end();
+        if let Some(start) = equation_at.take()
+            && run.latex.is_none()
+            && !flagged
+            && run.link.is_none()
+        {
+            let end = words
+                .find(|c| !crate::model::closes_text(c))
+                .unwrap_or(words.len());
+            if end > 0 {
+                // a line may break after an equation, which would leave a full stop on its own
+                out.insert_str(start, "<span class=\"zc-keep\">");
+                let _ = write!(out, "{}</span>", escape(&words[..end]));
+                words = &words[end..];
+            }
+        }
+        let start = out.len();
+        let text = match &run.latex {
+            // a long equation scrolls by itself on a narrow screen. Safari cannot scroll the `math`
+            // element, so a wrapper does it
+            Some(latex) if run.text.chars().count() > SHORT_EQUATION => format!(
+                "<span class=\"zc-wide\">{}</span>",
+                math_element(latex, None, false)
+            ),
+            Some(latex) => math_element(latex, None, false),
+            None => escape(words),
+        };
         let text = match run.script {
             Some(crate::model::Script::Subscript) => format!("<sub>{text}</sub>"),
             Some(crate::model::Script::Superscript) => format!("<sup>{text}</sup>"),
@@ -382,6 +561,8 @@ pub fn render_runs(runs: &[Run]) -> String {
         } else {
             out.push_str(&text);
         }
+        let short = run.text.chars().count() <= SHORT_EQUATION;
+        equation_at = (run.latex.is_some() && short && trailing == 0).then_some(start);
         if trailing > 0 {
             out.push(' ');
         }
@@ -617,5 +798,23 @@ mod tests {
         assert!(
             html.contains("not part of the original:</strong> The period is 2.6 ms.</p></aside>")
         );
+    }
+
+    #[test]
+    fn kept_mathml_holds_nothing_that_runs_or_loads() {
+        assert!(only_mathml(
+            "<math display=\"block\"><mfrac linethickness=\"0\"><mi>a</mi><mspace width=\"1em\"/></mfrac></math>"
+        ));
+        for bad in [
+            "<mi>a</mi><img src=\"x\" onerror=\"go()\"/>",
+            "<mi onclick=\"go()\">a</mi>",
+            "<mi href=\"https://example.com\">a</mi>",
+            "<mi a=\"1\"onclick=go()>a</mi>",
+            "<mtext><script>go()</script></mtext>",
+            "<math><annotation-xml><b/></annotation-xml></math>",
+            "<mi",
+        ] {
+            assert!(!only_mathml(bad), "{bad}");
+        }
     }
 }

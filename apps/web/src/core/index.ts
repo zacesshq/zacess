@@ -1,7 +1,7 @@
 // The core, compiled from crates/zacess-wasm. Every document and profile crosses the boundary in
 // its documented JSON form (docs/document-model.md and docs/reading-profiles.md).
 import init, * as wasm from "./pkg/zacess_wasm.js";
-import type { Document, PagesInput, Preset, ReadingProfile, Summary } from "./types";
+import type { Document, PageInput, PagesInput, Preset, ReadingProfile, Summary } from "./types";
 
 export type * from "./types";
 
@@ -85,4 +85,36 @@ export function exportEpub(
   modified = new Date(),
 ): Uint8Array {
   return wasm.exportEpub(JSON.stringify(document), JSON.stringify(profile), language, Math.floor(modified.getTime() / 1000));
+}
+
+export function capture(request: string, page?: PageInput, rtl = false): Document {
+  return JSON.parse(wasm.capture(request, page ? JSON.stringify(page) : "", rtl)) as Document;
+}
+
+export function captureFragment(html: string, at: number): Document {
+  return JSON.parse(wasm.captureFragment(html, at)) as Document;
+}
+
+export interface PdfChecks {
+  checks: {
+    rule: "tags" | "title" | "language" | "text-layer" | "headings" | "reading-order";
+    page: number | null;
+    status: "pass" | "review" | "fail";
+    message: string;
+    fix: string | null;
+  }[];
+}
+
+export type EquationMove = "next" | "previous" | "enter" | "leave";
+
+/** One stop of a walk through an equation. `marked` is the whole equation with the stop in `.zc-part`. */
+export interface EquationStep {
+  path: number[];
+  position: { role: string; place: string | null; speech: string; index: number; of: number; depth: number; has_parts: boolean };
+  whole: string;
+  marked: string;
+}
+
+export function equationStep(source: string, path: number[] = [], to: EquationMove | null = null): EquationStep {
+  return JSON.parse(wasm.equation(source, JSON.stringify(path), JSON.stringify(to))) as EquationStep;
 }

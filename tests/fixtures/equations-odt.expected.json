@@ -1,0 +1,122 @@
+{
+  "name": "equations-odt",
+  "category": "equations",
+  "file": "equations.odt",
+  "has_text_layer": true,
+  "pages": 1,
+  "blocks": [
+    {
+      "page": 1,
+      "type": "paragraph",
+      "text": "Ten equations"
+    },
+    {
+      "page": 1,
+      "type": "paragraph",
+      "text": "Isaac Adjei"
+    },
+    {
+      "page": 1,
+      "type": "heading",
+      "level": 1,
+      "text": "Ten equations"
+    },
+    {
+      "page": 1,
+      "type": "equation",
+      "text": "x = (−b ± √(b^2 − 4ac))/(2a)",
+      "equations": [
+        "x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}"
+      ]
+    },
+    {
+      "page": 1,
+      "type": "equation",
+      "text": "∑_(i = 1)^n i^2 = (n(n + 1)(2n + 1))/6",
+      "equations": [
+        "\\sum_{i=1}^{n} i^2 = \\frac{n(n+1)(2n+1)}{6}"
+      ]
+    },
+    {
+      "page": 1,
+      "type": "equation",
+      "text": "∫_0^1 x^2 dx = 1/3",
+      "equations": [
+        "\\int_0^1 x^2 \\, dx = \\frac{1}{3}"
+      ]
+    },
+    {
+      "page": 1,
+      "type": "equation",
+      "text": "lim_(x → 0) (sin x)/x = 1",
+      "equations": [
+        "\\lim_{x \\to 0} \\frac{\\sin x}{x} = 1"
+      ]
+    },
+    {
+      "page": 1,
+      "type": "equation",
+      "text": "V_out = V_in R_2/(R_1 + R_2)",
+      "equations": [
+        "V_{\\mathrm{out}} = V_{\\mathrm{in}} \\frac{R_2}{R_1 + R_2}"
+      ]
+    },
+    {
+      "page": 1,
+      "type": "equation",
+      "text": "x̄ = 1/n ∑_(i = 1)^n x_i",
+      "equations": [
+        "\\bar{x} = \\frac{1}{n} \\sum_{i=1}^{n} x_i"
+      ]
+    },
+    {
+      "page": 1,
+      "type": "equation",
+      "text": "F⃗ = ma⃗",
+      "equations": [
+        "\\vec{F} = m \\vec{a}"
+      ]
+    },
+    {
+      "page": 1,
+      "type": "equation",
+      "text": "3√(x + 1) ≠ 3√x + 1",
+      "equations": [
+        "\\sqrt[3]{x + 1} \\neq \\sqrt[3]{x} + 1"
+      ]
+    },
+    {
+      "page": 1,
+      "type": "equation",
+      "text": "A = ([a, b; c, d])",
+      "equations": [
+        "A = ( \\begin{matrix} a & b \\\\ c & d \\end{matrix} )"
+      ]
+    },
+    {
+      "page": 1,
+      "type": "equation",
+      "text": "H(jω) = 1/(1 + jωRC)",
+      "equations": [
+        "H(j\\omega) = \\frac{1}{1 + j\\omega RC}"
+      ]
+    },
+    {
+      "page": 1,
+      "type": "paragraph",
+      "text": "The area is πr^2 and the energy is E = mc^2. Both hold equations in a sentence.",
+      "equations": [
+        "\\pi r^2",
+        "E = mc^2"
+      ]
+    },
+    {
+      "page": 1,
+      "type": "list_item",
+      "text": "A list item with 1/2 in it",
+      "equations": [
+        "\\frac{1}{2}"
+      ]
+    }
+  ]
+}

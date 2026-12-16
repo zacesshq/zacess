@@ -882,3 +882,144 @@ fn a_saved_entry_without_a_state_reads_as_new() {
     assert_eq!(entry.state, InboxState::New);
     assert!(!entry.source.selection_only);
 }
+
+/// The LaTeX of every equation in a document, with whether it stands on a line of its own.
+fn equations(doc: &Document) -> Vec<(bool, String)> {
+    doc.blocks
+        .iter()
+        .flat_map(|b| match &b.kind {
+            BlockKind::Equation { latex, .. } => vec![(true, latex.clone().unwrap())],
+            _ => b
+                .runs()
+                .iter()
+                .filter_map(|r| Some((false, r.latex.clone()?)))
+                .collect(),
+        })
+        .collect()
+}
+
+#[test]
+fn the_same_equations_come_out_of_every_format() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
+    let page = page("equations.html", "https://example.org/");
+    let wanted = [
+        (true, r"x = \frac{- b \pm \sqrt{b^{2} - 4 a c}}{2 a}"),
+        (
+            true,
+            r"\sum_{i = 1}^{n} i^{2} = \frac{n ( n + 1 ) ( 2 n + 1 )}{6}",
+        ),
+        (true, r"\int_{0}^{1} x^{2} \, d x = \frac{1}{3}"),
+        (true, r"\lim_{x \to 0} \frac{\sin x}{x} = 1"),
+        (true, r"V_{out} = V_{in} \frac{R_{2}}{R_{1} + R_{2}}"),
+        (true, r"\bar{x} = \frac{1}{n} \sum_{i = 1}^{n} x_{i}"),
+        (true, r"\vec{F} = m \vec{a}"),
+        (true, r"\sqrt[3]{x + 1} \neq \sqrt[3]{x} + 1"),
+        (true, r"A = ( \begin{matrix} a & b \\ c & d \end{matrix} )"),
+        (true, r"H ( j \omega ) = \frac{1}{1 + j \omega R C}"),
+        (false, r"\pi r^{2}"),
+        (false, r"E = m c^{2}"),
+        (false, r"\frac{1}{2}"),
+    ]
+    .map(|(own_line, latex)| (own_line, latex.to_string()));
+    assert_eq!(equations(&page), wanted);
+    for ext in ["docx", "pptx", "odt", "epub"] {
+        let doc = crate::import::import_file(&dir.join(format!("equations.{ext}")))
+            .unwrap()
+            .document;
+        assert_eq!(equations(&doc), wanted, "{ext}");
+    }
+}
+
+#[test]
+fn an_equation_in_a_sentence_keeps_its_place_and_its_reading() {
+    let html = "<p>The area is <math><mi>π</mi><msup><mi>r</mi><mn>2</mn></msup></math>, which <a href='https://example.org/'><math><mi>A</mi></math></a> holds.</p>";
+    let doc = html_to_document(html, &ClipOptions::default())
+        .unwrap()
+        .unwrap();
+    assert_eq!(doc.blocks[0].text(), "The area is πr^2, which A holds.");
+    let shown = crate::export::html::to_html(&doc, &Default::default());
+    assert!(
+        shown.contains("The area is <span class=\"zc-keep\"><math xmlns=\"http://www.w3.org/1998/Math/MathML\" alttext=\"pi r squared\">"),
+        "{shown}"
+    );
+    assert!(shown.contains("</math>,</span> which <a href=\"https://example.org/\"><math "));
+    let back = Document::from_json(&doc.to_json().unwrap()).unwrap();
+    assert_eq!(back, doc);
+    // one too long for a phone scrolls inside itself, so the page never moves sideways
+    let long = "<p>So <math><mi>a</mi><mo>+</mo><mi>b</mi><mo>+</mo><mi>c</mi><mo>+</mo><mi>d</mi></math> holds.</p>";
+    let doc = html_to_document(long, &ClipOptions::default())
+        .unwrap()
+        .unwrap();
+    let shown = crate::export::html::to_html(&doc, &Default::default());
+    assert!(shown.contains("So <span class=\"zc-wide\"><math "));
+    assert!(shown.contains("</math></span> holds."));
+}
+
+#[test]
+fn mathml_reads_the_same_however_it_is_written() {
+    let latex = |inner: &str| {
+        let html = format!("<p><math>{inner}</math></p>");
+        let doc = html_to_document(&html, &ClipOptions::default())
+            .unwrap()
+            .unwrap();
+        equations(&doc).remove(0).1
+    };
+    // a prefix as books write it. The letter is an italic one with a code of its own
+    assert_eq!(
+        latex("<mml:msup><mml:mi>\u{1d465}</mml:mi><mml:mn>2</mml:mn></mml:msup>"),
+        "x^{2}"
+    );
+    assert_eq!(
+        latex("<mfenced open='[' close=']' separators=';'><mi>a</mi><mi>b</mi></mfenced>"),
+        "[ a ; b ]"
+    );
+    assert_eq!(
+        latex("<mmultiscripts><mi>C</mi><mprescripts/><mn>6</mn><mn>14</mn></mmultiscripts>"),
+        "{}_{6}^{14} C"
+    );
+    assert_eq!(
+        latex("<mfrac linethickness='0'><mi>n</mi><mi>k</mi></mfrac>"),
+        "\\begin{matrix} n \\\\ k \\end{matrix}"
+    );
+    assert_eq!(
+        latex(
+            "<mtable columnalign='right left'><mtr><mtd><mi>a</mi></mtd><mtd><mo>=</mo><mi>b</mi></mtd></mtr></mtable>"
+        ),
+        "a = b"
+    );
+    // numbers split by a change of look are one number again. Two with a space between are not
+    assert_eq!(latex("<mn>0</mn><mo>.</mo><mn>15</mn>"), "0.15");
+    assert_eq!(latex("<mn>1</mn><mspace/><mn>2</mn>"), "1 \\, 2");
+    // the source beside the equation and an element we have never met
+    assert_eq!(
+        latex(
+            "<semantics><mi>x</mi><annotation encoding='application/x-tex'>y</annotation></semantics>"
+        ),
+        "x"
+    );
+    assert_eq!(
+        latex("<mnew><mi>x</mi><mo>+</mo><mn>1</mn></mnew>"),
+        "x + 1"
+    );
+}
+
+#[test]
+fn an_equation_hidden_behind_its_picture_is_kept() {
+    let html = "<p>Energy <span><span style='display: none;'><math alttext='E'><mi>E</mi></math></span><img src='e.svg' aria-hidden='true' alt='E'></span> is kept. <span style='display:none'>Tracking words</span></p>";
+    let doc = html_to_document(html, &ClipOptions::default())
+        .unwrap()
+        .unwrap();
+    assert_eq!(doc.blocks[0].text(), "Energy E is kept.");
+    assert_eq!(equations(&doc).len(), 1);
+}
+
+#[test]
+fn markup_inside_an_equation_stays_inert() {
+    let html = "<p><math><mtext>&lt;img src=x onerror=alert(1)&gt;</mtext><script>alert(2)</script><mi onclick='alert(3)'>x</mi></math></p>";
+    let doc = html_to_document(html, &ClipOptions::default())
+        .unwrap()
+        .unwrap();
+    let shown = crate::export::html::to_html(&doc, &Default::default());
+    assert!(!shown.contains("<img") && !shown.contains("onclick") && !shown.contains("<script"));
+    assert!(shown.contains("<mtext>&lt;img"));
+}

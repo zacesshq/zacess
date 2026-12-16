@@ -1,5 +1,5 @@
 import { t, decimal } from "@/i18n";
-import { forwardRef, useCallback } from "react";
+import { forwardRef, useCallback, type ReactNode } from "react";
 import { Pause, Play, SkipBack, SkipForward, Square } from "lucide-react";
 import type { ReadAloud } from "@/lib/useReadAloud";
 import { Button } from "@/components/ui/button";
@@ -10,8 +10,8 @@ import { SliderField } from "./SliderField";
  * document is on screen. Below 640 pixels the button names are for screen readers only, so all
  * five buttons fit one row at 320 pixels wide.
  */
-export const ReadAloudBar = forwardRef<HTMLDivElement, { reader: ReadAloud; hidden?: boolean; id?: string }>(
-  function ReadAloudBar({ reader, hidden, id }, ref) {
+export const ReadAloudBar = forwardRef<HTMLDivElement, { reader: ReadAloud; hidden?: boolean; id?: string; children?: ReactNode }>(
+  function ReadAloudBar({ reader, hidden, id, children }, ref) {
     const observeBar = useCallback((bar: HTMLDivElement | null) => {
       if (!bar) return;
       if (typeof ref === "function") ref(bar);
@@ -31,7 +31,9 @@ export const ReadAloudBar = forwardRef<HTMLDivElement, { reader: ReadAloud; hidd
         else if (ref) ref.current = null;
       };
     }, [ref]);
-    if (!reader.supported) return null;
+    // the language controls stay in reach when the panel is hidden or the browser has no speech
+    const speech = reader.supported && !hidden;
+    if (!speech && !children) return <div id={id} hidden />;
     const status =
       reader.state === "playing"
         ? t("readingSentence", { current: reader.current, total: reader.total })
@@ -42,11 +44,11 @@ export const ReadAloudBar = forwardRef<HTMLDivElement, { reader: ReadAloud; hidd
       <div
         ref={observeBar}
         id={id}
-        hidden={hidden}
         role="group"
-        aria-label={t("readAloudControls")}
+        aria-label={t(speech ? "readAloudControls" : "languageControls")}
         className="sticky data-[scroll]:static top-0 z-20 mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-2 border-fg bg-bg p-2"
       >
+        {speech ? <>
         <div className="flex gap-2">
           {reader.state === "playing" ? (
             <Button variant="primary" onClick={reader.pause} aria-label={t("pause")}>
@@ -81,7 +83,7 @@ export const ReadAloudBar = forwardRef<HTMLDivElement, { reader: ReadAloud; hidd
           onChange={(v) => reader.setRate(Number(v.toFixed(1)))}
         />
         </div>
-        <p className="m-0 w-full text-sm" role="status">
+        <p className="m-0 min-w-40 flex-1 text-sm" role="status">
           {reader.voiceNotice ?? status}
         </p>
         {reader.error ? (
@@ -89,6 +91,8 @@ export const ReadAloudBar = forwardRef<HTMLDivElement, { reader: ReadAloud; hidd
             {reader.error}
           </p>
         ) : null}
+        </> : null}
+        {children}
       </div>
     );
   },

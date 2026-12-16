@@ -117,6 +117,7 @@ A run is a piece of inline text.
 | `original_text` | string | The recognised text before a correction, so the original stays one step away |
 | `script` | string | `superscript` or `subscript` for raised or lowered text, such as an exponent or the `out` in `V_out`. Missing for ordinary text |
 | `link` | string | The address the text links to, as written on the page. It is never fetched. Missing for text that is not a link |
+| `latex` | string | The equation the run stands for, as simple LaTeX. `text` holds the same equation on one line, which is what older builds show. A correction to the text removes it. Missing for ordinary text |
 
 Runs carry their own spacing. When two runs would join two words together, views add a single space
 between them. No space is added before a run that starts with closing punctuation (`.`, `,`, `;`,

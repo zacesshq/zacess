@@ -8,6 +8,7 @@
 //! web pages are in `docs/universal-capture.md`.
 
 mod base64;
+mod equations;
 pub mod html;
 pub mod text;
 
@@ -425,6 +426,18 @@ fn file_size(path: &Path) -> Result<u64, ClipError> {
     Ok(metadata.len())
 }
 
+/// Validate the same bytes before native or browser recognition.
+pub fn image_data(data: &str) -> Result<(Vec<u8>, &'static str), ClipError> {
+    // base64 is four characters for every three bytes, so the text says the size first
+    check_size("image", data.len(), MAX_IMAGE_BYTES.div_ceil(3) * 4)?;
+    let bytes = base64::decode(data)
+        .ok_or_else(|| ClipError::Invalid("the image is not valid base64".into()))?;
+    check_size("image", bytes.len(), MAX_IMAGE_BYTES)?;
+    let extension =
+        image_type(&bytes).ok_or_else(|| ImportError::Unsupported("unrecognised image".into()))?;
+    Ok((bytes, extension))
+}
+
 fn image_to_document(
     path: Option<&Path>,
     data_base64: Option<&str>,
@@ -455,13 +468,7 @@ fn image_to_document(
             Ok((document, file_name_of(path)))
         }
         (None, Some(data)) => {
-            // base64 is four characters for every three bytes, so the text says the size first
-            check_size("image", data.len() / 4 * 3, MAX_IMAGE_BYTES)?;
-            let bytes = base64::decode(data)
-                .ok_or_else(|| ClipError::Invalid("the image is not valid base64".into()))?;
-            check_size("image", bytes.len(), MAX_IMAGE_BYTES)?;
-            let extension = image_type(&bytes)
-                .ok_or_else(|| ImportError::Unsupported("unrecognised image".into()))?;
+            let (bytes, extension) = image_data(data)?;
             let engine = tools.ocr.ok_or(ImportError::NoOcrEngine)?;
             let file = tempfile::Builder::new()
                 .suffix(&format!(".{extension}"))

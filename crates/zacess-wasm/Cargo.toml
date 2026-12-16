@@ -10,6 +10,9 @@ publish.workspace = true
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+pdf-check = []
+
 [dependencies]
 # the browser keeps nothing on disk yet, so the SQLite library store is left out
 zacess-core = { path = "../zacess-core", default-features = false }

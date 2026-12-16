@@ -1,13 +1,13 @@
 # Bilingual reading
 
 The original alongside its translation, with language switching that never loses the place. This
-is the core logic and data model; the reading view that shows it is built in the app. The code is
-in `crates/zacess-core/src/bilingual`.
+is the core logic and data model. The browser version shows it, as described under
+[In the browser](#in-the-browser). The code is in `crates/zacess-core/src/bilingual`.
 
 ## Done when
 
-The core of the issue is done when all of these hold. The reading view, read aloud in the chosen
-language and real translation engines are the items that belong to the app.
+The core of the issue is done when all of these hold. The reading view and read aloud in the chosen
+language are in the browser version. There is no translation engine yet.
 
 1. A translation is kept beside the original block by block, labelled with who made it, where it
    ran and when. The original is never replaced. Equations and page breaks are left as they are.
@@ -33,7 +33,7 @@ language and real translation engines are the items that belong to the app.
    the counts are reported.
 9. Each side of the view carries its language and which way it runs, so Arabic, Hebrew, Urdu and
    other right-to-left text can be laid out right to left.
-10. The reading view, read aloud and real translation engines are done in the app.
+10. The browser version reads and swaps both languages. Translation engines are still to be chosen.
 
 ## The data
 
@@ -93,11 +93,20 @@ differ are listed in the report. When the number of paragraphs and blocks differ
 refused with both counts and the document is left exactly as it was, because pairing them up
 regardless would put text beside the wrong block.
 
+`import_pairs` is for two files that do not line up by themselves. It takes the pairs a person has
+settled. A block left out has no translation and shows its original words.
+
 ## The view
 
 `pairs` gives the document as pairs of original and translation in reading order, with the missing,
 stale, checked and number flags, for a side-by-side view or a swapped one where the translation
 leads. A block with no translation shows its original in both places rather than a gap.
+
+`translated` gives the document with the translated words in it. Block ids stay the same, so a place in
+one language is a place in the other. A list or table keeps its shape when the translation has as many
+items or cells. Otherwise it becomes a flat list or a paragraph, so no words are lost.
+`render_translation` writes the reading view markup for one language or for both side by side and marks
+every block with its language and direction.
 
 `view` gives the same pairs for a named pair of languages along with each side's language and
 direction.
@@ -130,4 +139,50 @@ translations goes through the original: French to English, then English to Germa
 translation shows the original on both sides, so its offset is kept as it is, clamped to the text
 and snapped to a word start.
 
-The reading view, read aloud and real translation engines are done in the app.
+## In the browser
+
+Open a document, then open **Translation** in the panel. Choose the language and add the translated file
+or paste its text. Any file type we open can be used. Both files stay on the device.
+
+We lay the passages side by side by number and say how many each file has. When the counts differ the
+reader joins passages or moves them until each one sits under its original. **Use this translation**
+stays off while a passage has no original. An empty passage shows its original words. **Fix a
+passage** opens the same screen later and can show only the passages where a number differs or a
+translation is missing.
+
+| Control | What it does |
+| --- | --- |
+| Read in (language) | Swaps the language. The sentence being read, the passage last chosen or the first one in view stays at the same height on screen |
+| Show side by side | Puts each passage beside its translation. It is offered from 1,024 pixels wide. A narrower screen shows one language |
+
+Both controls sit in the bar that stays at the top and remain when the panel is hidden. Pressed with
+the keyboard or a screen reader, they move the focus to the passage. Reading aloud carries on from the
+same sentence with a voice for that language. We keep one voice choice for each language. Side by side,
+we read down the side the reader is on. With no voice for a language we say so and stop.
+
+When both languages have the same number of sentences in a passage we go to the matching sentence.
+Otherwise we go to the nearest one by length. The translation is saved with the document when the
+reader saves or updates it in the [library](browser-version.md#browser-library).
+
+Limits: one translation for each document. An equation inside a translated sentence is shown as plain text.
+HTML and EPUB downloads hold the original only.
+
+## Engines that could run on the device
+
+We have built none of these. Sizes are the published files on 16 December 2026. Sizes for the general
+models are the smallest usable encoder and decoder files, rounded.
+
+| Engine | Size | Languages | Licence | Quality |
+| --- | --- | --- | --- | --- |
+| [Firefox Translations](https://github.com/mozilla/translations) (Bergamot, WebAssembly) | 21 to 52 MB for each direction | From English to 12 of our 13 other document languages. Panjabi is missing. Other pairs go through English | MPL 2.0 on the model repository | Mozilla's COMET-22 scores on Flores from English: French 0.865, Gujarati 0.861, Arabic 0.859, Urdu 0.832 |
+| [OPUS-MT](https://huggingface.co/Helsinki-NLP/opus-mt-en-ar) | 111 MB for English to Arabic | One model for each pair | Apache 2.0 on this model. Others differ, so each needs a check | Not measured by us |
+| [M2M100 418M](https://huggingface.co/facebook/m2m100_418M) | 630 MB | One model for about 100 languages | MIT | Not measured by us |
+| [NLLB-200 600M](https://huggingface.co/facebook/nllb-200-distilled-600M) | 900 MB | One model for about 200 languages | CC BY-NC 4.0, which rules out commercial use | Not measured by us |
+| [MADLAD-400 3B](https://huggingface.co/google/madlad400-3b-mt) | 970 MB to 1.7 GB | One model for over 400 languages | Apache 2.0 | Not measured by us |
+| [Chrome's Translator API](https://developer.chrome.com/docs/ai/translate-on-device) | Held by the browser | Chosen by Google | Part of the browser | Not measured by us. Desktop Chrome and Edge only |
+
+Firefox Translations is the one to try first. It is small enough to download for one pair, runs in a
+browser without a graphics card and covers nearly all of our languages. The scores are Mozilla's own. Before
+we ship one we would test it on lecture notes with people who read both languages, with the number guard
+on. Its files are also larger than Cloudflare's 25 MiB limit for one static asset, so they would need to
+be split or hosted another way.

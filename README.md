@@ -44,8 +44,17 @@ flowchart LR
 
 In the [browser version](https://app.zacess.com), open a PDF, image, Word or OpenDocument
 file, slide deck, spreadsheet, RTF file, plain EPUB, saved web page, Markdown or text file.
-You can also paste text or part of a web page. Choose a reading profile, listen in the
+When you open a PDF, expand **Check results and how to fix them** under **PDF accessibility**
+for the same local report as `zacess check`.
+You can paste text, formatted content or an image. The [browser extension](apps/extension/README.md)
+opens a selection or a page in a new reader tab. Choose a reading profile, listen in the
 document language and export accessible HTML or EPUB. Files are read on your device.
+Choose **My library** to save a readable copy in this browser. Select a passage and
+update the copy to keep your place and profile. Export a backup before clearing site
+data or changing devices. Private windows may lose their library when closed.
+Make study cards from a passage and review them when they are due. Add a translation you already
+have and read it in place of the original or beside it. Step through an equation one part at a
+time. Record a lecture, with every few seconds saved as it goes.
 If you enable an online voice, its provider receives the text it reads.
 See [the browser guide](docs/browser-version.md) for supported formats and languages.
 

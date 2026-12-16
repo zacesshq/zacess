@@ -17,9 +17,10 @@ and fails if any score goes down.
 | `spacing-single.pdf` | Spacing | A short write-up of a heading and three wrapped paragraphs in 12.5 pt text on 14.4 pt leading |
 | `spacing-one-and-a-half.pdf` | Spacing | The same write-up at 1.5 times spacing, on 19 pt leading |
 | `spacing-double.pdf` | Spacing | The same write-up at double spacing, on 25 pt leading. All three share one answer, so a paragraph split into its printed lines lowers the reading order score |
+| `equations.docx`, `.pptx`, `.odt` and `.epub` | Equations | The same ten equations, two more in a sentence and one in a list item, written by pandoc. See [Equations](#equations) |
 
 Each fixture has a `<name>.expected.json` answer listing its blocks in reading order, with the page,
-type, heading level and text of each. `manifest.json` lists every fixture.
+type, heading level and text of each. A block that holds equations also lists them as LaTeX. `manifest.json` lists every fixture.
 
 ## Where the material comes from
 
@@ -48,6 +49,7 @@ The scorer is the `zacess-quality` crate.
 | Number and symbol accuracy | The share of expected tokens holding a digit or a maths symbol that appear exactly in the output. A unit written as letters, such as `mA`, counts only straight after a number, so a sentence that starts with the article "A" holds no unit. A hyphen read in place of a minus sign counts as wrong |
 | Reading order | The share of neighbouring expected blocks that come out in the same order |
 | Heading detection | The F1 score of detected headings against expected headings |
+| Equation structure | How much of each expected equation comes out with every sign in its place. Each sign is compared together with the way down to it, such as the top of a fraction and then a power, so a fraction flattened to one line scores low even when every letter survives. A missing equation counts as zero and so does one that was made up |
 
 Scores are reported for every fixture, every category and overall, rounded to four decimal places.
 
@@ -67,6 +69,14 @@ those fixtures score zero and `check` reports the drop.
   base branch's baseline, so lowering the baseline file does not get a drop through.
 - **A new fixture:** add its content to `generate.py`, regenerate, check the answer by hand and update
   the baseline.
+
+## Equations
+
+`equations.md` holds ten equations on lines of their own and three inside text. `generate_equations.py`
+turns it into `equations.docx`, `equations.pptx`, `equations.odt`, `equations.epub` and
+`clip/equations.html` with [pandoc](https://pandoc.org), so no file was shaped by our own code. The
+tests expect the same equations from all five. The quality suite scores the four office and book files. The web
+page goes through the capture code, which has tests of its own.
 
 ## Audio
 

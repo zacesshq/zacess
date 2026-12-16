@@ -9,7 +9,7 @@ The slice is done when all of these hold. Testing with screen readers and with d
 the one item that cannot be checked here.
 
 1. PDFs, images, DOCX, PPTX, ODT, ODP, RTF, plain EPUB, XLS, XLSX, ODS, CSV, TSV, HTML,
-   Markdown, plain text and pasted text or HTML open on the device. A PDF page with no text
+   Markdown, plain text and pasted text, HTML or images open on the device. A PDF page with no text
    layer and an image go through OCR. Doubtful words are marked exactly as the core marks them.
 2. Opening shows its progress in a polite live region and any failure as an alert that says what
    happened and what can be opened.
@@ -64,6 +64,8 @@ flowchart LR
 | --- | --- |
 | `crates/zacess-wasm` | Plain functions over strings and bytes (`lib.rs`, `links.rs`), tested natively, plus thin `wasm-bindgen` bindings (`bindings.rs`) built only for `wasm32` |
 | `crates/zacess-readers` | Loads the WebAssembly reader for the selected document, spreadsheet or code when needed |
+| PDF accessibility | A separate WebAssembly worker runs the same checks as the command line tool on the original PDF. We load it only for PDFs and keep the results separate from recognised text |
+| [Web clipper](../apps/extension/README.md) | Opens a selection or page in the bundled reader and keeps the source in the document |
 | pdf.js | Reads each page's text layer as positioned text and its link annotations. Pages with no text are drawn to a canvas for OCR |
 | tesseract.js | Recognises images and scanned pages in a worker, with a confidence for every word |
 | mammoth | Turns a Word file into HTML, which the core reads with the universal capture HTML reader |
@@ -78,8 +80,8 @@ lower. The profile's style sheet is scoped to the view.
 ### What the browser build leaves out
 
 `zacess-core` has a default `library` feature that brings in the SQLite library store
-(`rusqlite`). The browser build turns default features off, so it carries no SQLite and keeps
-nothing on disk yet. The native build and every existing test keep the feature on and are
+(`rusqlite`). The browser build turns default features off, so it uses IndexedDB for saved documents
+instead of SQLite. The native build and every existing test keep the feature on and are
 unchanged. The command line adapters (Tesseract, Poppler, liblouis, whisper.cpp) still compile for
 WebAssembly, where starting a process is unsupported, so their detection finds nothing; the browser
 build never calls them and the linker drops them.
@@ -114,6 +116,27 @@ npm run build
 npx wrangler deploy --autoconfig=false
 ```
 
+## Browser library
+
+Choose My library and Save to library. We store the reader document, its language,
+profile and reading place under a stable identifier. We do not keep the original
+file. Choose a passage and use Update saved copy and place to change the snapshot.
+Remove and Remove everything require confirmation. The space shown is the byte
+length of the serialised backup, excluding database overhead. A backup is readable
+JSON. Transfer it privately and choose Import library on another device.
+
+IndexedDB lets us commit a whole import in one transaction. A conflicting identifier,
+a stale revision or a quota error aborts the change. Version 2 gives version 1
+entries a starting position and a revision. We request persistent storage on save.
+Safari can decline and may evict inactive sites. Private browsing can refuse storage
+or discard it at the end of the session. Clearing site data removes saved copies.
+The extension and each site have separate libraries.
+
+Saved documents can hold [study cards and a revision path](study.md#study-in-the-browser) and
+[a translation](bilingual.md#in-the-browser) to read beside the original.
+[Lecture recordings](recording.md#in-the-browser) are kept in a store of their own.
+[Equations](maths.md#in-the-browser) can be stepped through with the keyboard.
+
 ## Privacy
 
 - Files are read in the page and never uploaded. There is no account, no cookie and no analytics.
@@ -128,8 +151,10 @@ npx wrangler deploy --autoconfig=false
 - Show online voices is off by default. An online voice sends the text it reads to its
   provider. We save the preference and only offer voices matching the document language.
   On-device voices come first.
-- Settings (the reading profile, the app colours, whether the panel is hidden, the voice, speed and
-  link reading) are kept in `localStorage`. Every read and write is guarded so the app still works when storage is blocked.
+- The microphone is used only by Record a lecture, after the browser has asked. The sound is written to this
+  browser's storage and nowhere else. The security headers allow the microphone to this origin alone.
+- Settings (the reading profile, the app colours, whether the panel is hidden, a voice for each language, speed,
+  link reading and whether each part of an equation is spoken) are kept in `localStorage`. Every read and write is guarded so the app still works when storage is blocked.
 
 ### Document language
 
@@ -236,18 +261,21 @@ app and the real voices.
 | Opening text, HTML and Word fixtures, profiles, exports, voices, read aloud, links, the colour mode menu, hiding the panel, the single privacy statement and keyboard use | `apps/web/src/test/*.test.tsx` with Vitest and Testing Library |
 | axe-core, WCAG 2.0, 2.1 and 2.2 A and AA, on the first screen, an open document, the dark theme, an error, the colour mode menu, the hidden panel and the links list | `apps/web/src/test/a11y.test.tsx` and `links.test.tsx` (jsdom has no layout, so contrast is checked in Chromium) |
 | The built app in Chromium at 1280 and 375 pixels, light and dark: opening a text file, a PDF with a link annotation and a scan through OCR, a preset change, an HTML export, both high contrast, both deep contrast and both warm themes, axe including AAA contrast in the reading view, no sideways scroll at 96 pt and no request to another origin. Then WebKit on iPhone SE, iPhone 14, iPad Mini and iPad Pro 11 landscape profiles in light and dark, then Chromium on a Galaxy S9+: axe on the first screen, an open document and both high contrast themes, no sideways scroll, every control at least 44 pixels, text fields at least 16 pixels and the camera control | `apps/web/scripts/check-browser.mjs` |
+| The library, study cards, reading in two languages and stepping through every equation of six formats with the keyboard, in Chromium and WebKit, with axe and 44 pixel targets | `apps/web/scripts/check-local.mjs` |
+| A recording that survives a killed browser, then plays, exports and is removed, in Chromium and WebKit | `apps/web/scripts/check-recording.mjs` |
 | The browser build of the core | `cargo clippy -p zacess-wasm --target wasm32-unknown-unknown` |
 
-CI runs all of them in the "Browser version" job.
+CI runs them in the "Browser version" job. The recording check runs there in Chromium only. We run its WebKit
+half by hand before a release.
 
 ## Sizes
 
-Measured on the first build, before compression on the server.
+Measured on 16 December 2026, before compression on the server.
 
 | Part | Size | Gzipped | Loaded |
 | --- | --- | --- | --- |
-| The core (`zacess_wasm_bg.wasm`, after `wasm-opt -Oz`) | 440 KB | 177 KB | At start |
-| App JavaScript (React, Radix and the app) | 409 KB | 130 KB | At start |
+| The core (`zacess_wasm_bg.wasm`, after `wasm-opt -Oz`) | 758 KB | 293 KB | At start |
+| App JavaScript (React, Radix and the app) | 500 KB | 157 KB | At start |
 | pdf.js and its worker | 420 KB and 1.2 MB | 125 KB and 366 KB | On the first PDF |
 | mammoth | 301 KB | 92 KB | On the first Word file |
 | tesseract.js and its worker | 17 KB and 109 KB | | On the first OCR |
@@ -266,7 +294,7 @@ Measured on the first build, before compression on the server.
   to the system sans-serif font.
 - Pausing cancels the current sentence and resuming starts it again, because pause and resume are
   unreliable in several browsers.
-- Nothing is kept between visits apart from settings: the library comes to the browser later.
+- Nothing is kept between visits apart from settings unless the person saves it or records.
 - The Content Security Policy for workers is set by the `_headers` file on the host; a server
   without it relies on the policy in the page.
 

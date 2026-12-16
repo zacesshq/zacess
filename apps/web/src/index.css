@@ -141,6 +141,21 @@ body {
   outline-offset: 4px;
   border-radius: 2px;
 }
+/* stepping through an equation. The box shows the part without relying on colour and the fill helps
+   when the part is a single thin sign */
+.zc-stage math {
+  font-size: 1.6rem;
+}
+.zc-stage .zc-part {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+  background-color: #ffd400;
+  color: #111111;
+}
+.zc-stepping {
+  outline: 3px dashed currentColor;
+  outline-offset: 6px;
+}
 /* where reading aloud starts, marked by a bar and a word for screen readers */
 .zc-position {
   box-shadow: -0.5em 0 0 -0.25em currentColor;
@@ -266,4 +281,14 @@ body {
 .zc-view a.zc-link:focus {
   outline: 3px solid currentColor;
   outline-offset: 2px;
+}
+
+/* each passage beside its translation. The rows keep the two languages level however long each runs */
+.zc-view .zc-doc.zc-sides {
+  max-width: min(calc(var(--zc-column, 70ch) * 2 + 3em), 100%);
+}
+.zc-view .zc-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0 3em;
 }

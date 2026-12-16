@@ -19,7 +19,7 @@ on `<html>` and real structure throughout.
 | List | `<ul>` or `<ol>` with nested lists inside their `<li>` |
 | Table | `<table>` with `<caption>`, `<thead>` for leading header rows, `<th scope="col">` and `<th scope="row">`, `colspan` and `rowspan` |
 | Image | `<figure><img alt="…"/></figure>`. An image with no description yet says so in its alt text rather than being silent. One whose file cannot be found is described in a `<figcaption>` instead |
-| Equation | `<math>` with presentation MathML built from the recognised equation and the original kept in an `<annotation>`; `display="block"` when set on its own line |
+| Equation | `<math>` with presentation MathML built from the recognised equation and the original kept in an `<annotation>`; `display="block"` when set on its own line. An equation inside a sentence, a list or a table is written the same way in its place. `alttext` always carries the natural reading |
 | Page break | `<hr role="doc-pagebreak" aria-label="Page N"/>`, invisible but present, so a screen reader can announce and navigate pages |
 
 Every block carries `id="b<id>"` from the document model, so a link can point at any block. A run

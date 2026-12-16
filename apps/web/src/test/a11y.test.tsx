@@ -105,8 +105,8 @@ describe("axe-core", () => {
   it("states the privacy promise once, in the footer", () => {
     render(<App />);
     const text = document.body.textContent ?? "";
-    expect(screen.getByRole("contentinfo")).toHaveTextContent("Your files and settings stay in this browser: nothing is uploaded");
-    for (const repeat of [/never leave/i, /nothing is uploaded/i, /on this device/i, /keep everything here/i]) {
+    expect(screen.getByRole("contentinfo")).toHaveTextContent("We read files here. We keep settings");
+    for (const repeat of [/never leave/i, /We read files here/i, /on this device/i, /keep everything here/i]) {
       expect(text.match(new RegExp(repeat.source, "gi"))?.length ?? 0).toBeLessThanOrEqual(1);
     }
     expect(text.match(/never leave/gi)).toBeNull();

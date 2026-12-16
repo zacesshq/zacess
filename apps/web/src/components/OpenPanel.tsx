@@ -15,10 +15,11 @@ interface Props {
   onLanguage: (value: Language) => void;
   busy: boolean;
   onFile: (file: File) => void;
+  onImage: (file: File) => void;
   onPaste: (text: string, html: string | null) => void;
 }
 
-export function OpenPanel({ language, onLanguage, busy, onFile, onPaste }: Props) {
+export function OpenPanel({ language, onLanguage, busy, onFile, onPaste, onImage }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
   const touch = useCoarsePointer();
@@ -41,10 +42,21 @@ export function OpenPanel({ language, onLanguage, busy, onFile, onPaste }: Props
   };
 
   const pasted = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const image = Array.from(event.clipboardData.files).find((file) => file.type.startsWith("image/"));
+    if (image && !event.clipboardData.getData("text/plain").trim()) {
+      event.preventDefault();
+      if (!busy) onImage(image);
+      return;
+    }
     const copied = event.clipboardData.getData("text/html");
     const plain = event.clipboardData.getData("text/plain");
     const box = event.currentTarget;
     const empty = box.value.trim() === "" || (box.selectionStart === 0 && box.selectionEnd === box.value.length);
+    if (copied && empty && !plain) {
+      event.preventDefault();
+      if (!busy) onPaste("", copied);
+      return;
+    }
     setHtml(copied && empty ? { html: copied, text: plain } : null);
   };
 
@@ -145,6 +157,7 @@ export function OpenPanel({ language, onLanguage, busy, onFile, onPaste }: Props
           aria-describedby={pasteHint}
           value={text}
           onChange={(e) => setText(e.target.value)}
+          disabled={busy}
           onPaste={pasted}
           rows={4}
           className="w-full rounded-md border-2 border-border bg-bg p-3 text-base text-fg"

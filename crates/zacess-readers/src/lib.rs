@@ -21,11 +21,13 @@ pub fn decode(luma: Vec<u8>, width: u32, height: u32) -> Vec<String> {
 #[cfg(any(feature = "package", feature = "sheet"))]
 mod chart;
 #[cfg(feature = "package")]
+mod math;
+#[cfg(feature = "package")]
 mod package;
 #[cfg(any(feature = "package", feature = "sheet"))]
 mod xml;
 #[cfg(feature = "package")]
-pub use package::{Package, read_package, word_charts};
+pub use package::{Package, WordMaths, read_package, word_charts, word_maths};
 #[cfg(feature = "sheet")]
 mod sheet;
 #[cfg(feature = "sheet")]

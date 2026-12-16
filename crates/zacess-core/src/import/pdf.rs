@@ -13,7 +13,6 @@ use lopdf::{Dictionary, Object, ObjectId};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-#[cfg(not(target_arch = "wasm32"))]
 pub mod check;
 
 /// Form XObjects can nest, but not without end.

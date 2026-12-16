@@ -1,4 +1,4 @@
-import { readLanguage, type Language } from "@/open/languages";
+import { languageName, readLanguage, type Language } from "@/open/languages";
 import { chooseLocale, locale, locales, reason, t } from "@/i18n";
 import { Direction } from "radix-ui";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -16,14 +16,21 @@ import {
   type PresetId,
   type ReadingProfile,
 } from "@/core";
-import { openFile, openPasted, type Opened, type Progress } from "@/open";
+import { openPasted, pasteImage, receiveClip } from "@/open/clip";
+import { Library } from "@/components/Library";
+import type { Entry } from "@/lib/library";
+import { Translation } from "@/components/Translation";
+import { sentenceFor, spotOf, translationHtml, translationOf, type Sides, type Spot } from "@/lib/bilingual";
+import { Recorder } from "@/components/Recorder";
+import { PdfReport } from "@/components/PdfReport";
+import { kindOf, MAX_BYTES, openFile, type Opened, type Progress } from "@/open";
 import { load, save } from "@/lib/storage";
 import { useTheme } from "@/lib/theme";
 import { useReadAloud } from "@/lib/useReadAloud";
 import type { Sentence } from "@/lib/speech";
 import { cn, fileStem } from "@/lib/utils";
 import { COPYRIGHT_FROM, REPO, SITE, copyrightYears, footerLinks } from "@/lib/site";
-import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { Circle, Columns2, Languages, Pause, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ExportPanel } from "@/components/ExportPanel";
 import { OpenPanel } from "@/components/OpenPanel";
@@ -37,6 +44,8 @@ import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 const OPEN_PANEL = "panel-open";
 const SETTINGS_PANEL = "panel-settings";
 const READ_ALOUD_BAR = "read-aloud-bar";
+
+const WIDE = "(min-width: 64rem)";
 
 type Base = PresetId | typeof STANDARD;
 
@@ -86,19 +95,28 @@ export default function App() {
     load<Base>("preset", STANDARD, (v) => (typeof v === "string" && (v === STANDARD || presets.some((p) => p.id === v)) ? (v as Base) : STANDARD)),
   );
   const [panelOpen, setPanelOpen] = useState(() => load<boolean>("panel", true, (v) => v !== false));
+  const [entry, setEntry] = useState<Entry | null>(null);
+  const [recording, setRecording] = useState<"on" | "paused" | null>(null);
+  // counts the documents shown, so a half-made translation never carries over to the next one
+  const [shownAt, setShownAt] = useState(0);
+  const [pdf, setPdf] = useState<{ file: File; sequence: number } | null>(null);
   const [opened, setOpened] = useState<Opened | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [error, setError] = useState<{ name?: string; cause: unknown } | null>(null);
   const [exported, setExported] = useState<{ name?: string } | null>(null);
   const view = useRef<ReadingViewHandle>(null);
   const root = useRef<HTMLElement | null>(null);
-  const position = useRef<Element | null>(null);
+  const position = useRef<Element | Range | null>(null);
   const barRef = useRef<HTMLDivElement>(null);
 
   const baseProfile = base === STANDARD ? standard : (presets.find((p) => p.id === base)?.profile ?? standard);
   const adjusted = !sameSettings(profile, baseProfile);
 
+  // two columns need room. A narrower screen shows one language at a time
+  const [wide, setWide] = useState(() => window.matchMedia?.(WIDE).matches ?? false);
+  const reading = useRef<Sentence | null>(null);
   const followSentence = useCallback((sentence: Sentence | null) => {
+    reading.current = sentence;
     const rect = sentence?.range?.getBoundingClientRect?.() ?? sentence?.block.getBoundingClientRect() ?? null;
     view.current?.follow(rect);
     // the page only moves when the sentence has left the viewport. It then moves by the least
@@ -129,8 +147,13 @@ export default function App() {
       },
     }),
     [],
-  ) as React.RefObject<Element | null>;
-  const reader = useReadAloud(rootProxy, positionProxy, documentLanguage, followSentence);
+  ) as React.RefObject<Element | Range | null>;
+  const document_ = opened?.document ?? null;
+  const translation = useMemo(() => translationOf(document_), [document_]);
+  const [layout, setLayout] = useState<{ one: "original" | "translation"; both: boolean }>({ one: "original", both: false });
+  const sides: Sides = !translation ? "original" : layout.both && wide ? "both" : layout.one;
+  const shownLanguage = sides === "translation" && translation ? translation.to : documentLanguage;
+  const reader = useReadAloud(rootProxy, positionProxy, shownLanguage, followSentence);
 
   const changeProfile = (next: ReadingProfile) => {
     setProfile(next);
@@ -147,7 +170,10 @@ export default function App() {
 
   const stopReading = reader.stop;
   const show = useCallback(
-    (result: Opened) => {
+    (result: Opened, saved?: Entry) => {
+      setEntry(saved ?? null);
+      setLayout({ one: "original", both: false });
+      setShownAt((n) => n + 1);
       stopReading();
       setOpened(result);
       setExported(null);
@@ -156,6 +182,7 @@ export default function App() {
       const before = document.activeElement;
       requestAnimationFrame(() => {
         const now = document.activeElement;
+        if (saved && (now === before || now === document.body) && view.current?.go(saved.place)) return;
         if (now === before || now === document.body || now === null) document.getElementById("document")?.focus();
       });
     },
@@ -165,13 +192,14 @@ export default function App() {
   // only the file opened last is shown, however long an earlier one takes to finish
   const latest = useRef(0);
   const open = useCallback(
-    async (file: File) => {
+    async (file: File, pasted = false) => {
       const token = ++latest.current;
+      setPdf(!pasted && kindOf(file) === "pdf" && file.size <= MAX_BYTES ? { file, sequence: token } : null);
       const current = () => token === latest.current;
       setError(null);
       setProgress({ message: () => t("opening", { name: file.name }) });
       try {
-        const result = await openFile(file, (p) => {
+        const result = await (pasted ? pasteImage : openFile)(file, (p) => {
           if (current()) setProgress(p);
         }, documentLanguage);
         if (!current()) return;
@@ -186,10 +214,25 @@ export default function App() {
     [show, documentLanguage],
   );
 
+  useEffect(() => {
+    const incoming = receiveClip();
+    if (!incoming) return;
+    const sequence = ++latest.current;
+    void incoming.then((document) => {
+      if (sequence !== latest.current) return;
+      if (document.clipLanguage) setDocumentLanguage(readLanguage(document.clipLanguage));
+      show({ document, notes: [] });
+    }, (cause) => {
+      if (sequence === latest.current) setError({ cause });
+    });
+    return () => { latest.current++; };
+  }, [show]);
+
   const paste = (text: string, html: string | null) => {
     latest.current++;
     setError(null);
     try {
+      setPdf(null);
       show(openPasted(text, html));
       setProgress({ message: () => t("openedPaste"), fraction: 1 });
     } catch (e) {
@@ -214,12 +257,76 @@ export default function App() {
     };
   }, [open]);
 
-  const document_ = opened?.document ?? null;
   // the body markup does not depend on the settings, only the style sheet does, so changing a
   // setting never rebuilds the text being read aloud
-  const html = useMemo(() => (document_ ? readingHtml(document_, standard) : null), [document_, standard]);
+  const html = useMemo(() => {
+    if (!document_) return null;
+    if (!translation || sides === "original") return readingHtml(document_, standard);
+    return translationHtml(document_, translation.to, standard, sides === "both");
+  }, [document_, standard, translation, sides]);
+
+  // what to come back to once the other language is drawn
+  const kept = useRef<{ spot: Spot; resume: boolean; focus: boolean } | null>(null);
+  const keepPlace = (focus: boolean) => {
+    const content = view.current?.root();
+    const bar = barRef.current?.getBoundingClientRect();
+    const top = bar && bar.top <= 1 ? bar.bottom : 0;
+    const spot = content && spotOf(content, reading.current, view.current?.chosen() ?? null, shownLanguage, top);
+    kept.current = spot ? { spot, resume: reader.state === "playing", focus } : null;
+    stopReading();
+  };
+  const keepPlaceRef = useRef(keepPlace);
+  keepPlaceRef.current = keepPlace;
+  useEffect(() => {
+    const query = window.matchMedia?.(WIDE);
+    const change = () => {
+      keepPlaceRef.current(false);
+      setWide(query.matches);
+    };
+    query?.addEventListener?.("change", change);
+    return () => query?.removeEventListener?.("change", change);
+  }, []);
+  useEffect(() => {
+    const back = kept.current;
+    const content = view.current?.root();
+    kept.current = null;
+    if (!back || !content) return;
+    const sentence = sentenceFor(content, back.spot, sides === "both" ? layout.one : sides, shownLanguage);
+    if (!sentence) return;
+    view.current?.settle(sentence, back.focus);
+    const rect = sentence.range?.getBoundingClientRect?.() ?? sentence.block.getBoundingClientRect();
+    window.scrollBy({ top: rect.top - back.spot.top, behavior: "auto" });
+    if (back.resume) reader.play();
+    // only a new drawing of the text has a place to restore
+  }, [html]);
+  const turnTo = (next: typeof layout, event: React.MouseEvent) => {
+    // a keyboard or screen reader press moves on to the passage. A tap leaves the button under the finger
+    keepPlace(event.detail === 0);
+    setLayout(next);
+  };
   const summary = useMemo(() => (document_ ? summarise(document_) : null), [document_]);
   const css = useMemo(() => readingCss(profile, VIEW_SCOPE), [profile]);
+
+  function snapshot(): Entry | null {
+    if (!document_) return null;
+    return {
+      ...entry,
+      version: 2, revision: entry?.revision ?? 0,
+      id: entry?.id ?? crypto.randomUUID(),
+      name: entry?.name ?? (document_.title || document_.source.file_name || t("pastedText")),
+      document: document_, language: documentLanguage, profile, place: view.current?.place() ?? { block: 0, part: 0 },
+    };
+  }
+
+  function reopen(row: Entry) {
+    latest.current++;
+    setError(null);
+    setProgress(null);
+    setPdf(null);
+    setDocumentLanguage(row.language);
+    setProfile(row.profile);
+    show({ document: row.document, notes: [] }, row);
+  }
 
   const exportAs = (format: "html" | "epub") => {
     if (!document_) return;
@@ -311,6 +418,9 @@ export default function App() {
                   </NativeSelect>
                 </div>
               )}
+              <Library available={Boolean(document_) && !busy} current={entry} snapshot={snapshot}
+                open={reopen} update={setEntry} download={download}
+                show={(block) => view.current?.go({ block, part: 0 })} />
               <OpenPanel
                 busy={busy}
                 language={documentLanguage}
@@ -321,9 +431,24 @@ export default function App() {
                 }}
                 onFile={(f) => void open(f)}
                 onPaste={paste}
+                onImage={(file) => void open(file, true)}
               />
+              <Recorder onActive={setRecording} download={download} />
+              {document_ ? (
+                <Translation key={shownAt} document={document_} language={documentLanguage} translation={translation}
+                  onChange={(next) => {
+                    stopReading();
+                    setOpened((now) => now && { ...now, document: next });
+                  }} />
+              ) : null}
             </div>
             {/* progress and errors stay outside the panel, so they are seen and announced while it is hidden */}
+            {collapsed && recording ? (
+              <p className="m-0 flex items-center gap-2 font-bold">
+                {recording === "on" ? <Circle aria-hidden="true" className="size-5 shrink-0 fill-current" /> : <Pause aria-hidden="true" className="size-5 shrink-0" />}
+                {t(recording === "on" ? "recordingActive" : "recordingActivePaused")}
+              </p>
+            ) : null}
             <div className="grid gap-2 empty:-mt-6" aria-live="polite">
               {progress ? (
                 <>
@@ -357,9 +482,45 @@ export default function App() {
                 id={READ_ALOUD_BAR}
                 reader={reader}
                 hidden={collapsed}
-              />
+              >
+                {translation ? (
+                  <div className="flex flex-wrap gap-2">
+                    {sides === "both" ? null : (
+                      <Button onClick={(e) => turnTo({ ...layout, one: layout.one === "original" ? "translation" : "original" }, e)}>
+                        <Languages aria-hidden="true" />
+                        {t("readIn", { language: languageName(sides === "original" ? translation.to : documentLanguage) })}
+                      </Button>
+                    )}
+                    {wide ? (
+                      <Button onClick={(e) => turnTo({ ...layout, both: !layout.both }, e)}>
+                        <Columns2 aria-hidden="true" />
+                        {t(sides === "both" ? "oneLanguage" : "sideBySide")}
+                      </Button>
+                    ) : null}
+                    <p role="status" className="sr-only">
+                      {sides === "both"
+                        ? t("showingBoth", { first: languageName(documentLanguage), second: languageName(translation.to) })
+                        : t("showingLanguage", { language: languageName(shownLanguage) })}
+                    </p>
+                  </div>
+                ) : null}
+              </ReadAloudBar>
             ) : null}
-            <ReadingView language={documentLanguage} ref={view} html={html} css={css} profile={profile} title={document_?.title ?? null} summary={summary} />
+            {pdf ? <PdfReport key={pdf.sequence} file={pdf.file} /> : null}
+            {document_?.clip ? (
+              <p className="my-3 [overflow-wrap:anywhere]" data-testid="source">
+                {document_.clip.url ? (
+                  <>
+                    {t(document_.clip.selection_only ? "clipSelection" : "clipPage")}{" "}
+                    <bdi>{document_.clip.page_title}</bdi>{" "}<bdi>{document_.clip.url}</bdi>
+                  </>
+                ) : (
+                  <>{t("clipboardSource")}{" "}<bdi>{document_.clip.file_name}</bdi></>
+                )}
+              </p>
+            ) : null}
+            <ReadingView language={shownLanguage} ref={view} html={html} css={css} profile={profile} title={document_?.title ?? null} summary={summary}
+              say={reader.supported ? (words) => reader.say(words, "en-GB") : undefined} />
           </div>
           <div id={SETTINGS_PANEL} hidden={collapsed} className="grid min-w-0 gap-8 md:col-start-1 md:row-start-2">
             <ProfilePanel

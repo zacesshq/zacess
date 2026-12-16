@@ -179,5 +179,8 @@ person syncs or exports them.
 | Elements and text pieces in one page | 400,000 |
 | Element nesting read | 128 levels, deeper content joins the deepest level kept |
 
-The browser extension, the share sheet, the clipboard watcher and the desktop shortcut are built in
-the app.
+The [browser extension](../apps/extension/README.md) opens the reader packaged with it.
+We check the sender, version and byte count before decoding the request. Only the new tab
+can collect it. The web reader opens the document directly without storing an inbox item.
+Formatted paste uses the same HTML reader without guessing a source URL. Image paste
+uses local browser recognition. There is no background clipboard access or web share endpoint.

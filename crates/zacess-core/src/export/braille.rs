@@ -430,8 +430,12 @@ fn layout(
                 let readable = crate::maths::speech::speak(&source);
                 // technical material in uncontracted braille, then the spoken form as a note for
                 // readers who have not met the technical code
-                let maths =
-                    translator.translate(&plain_equation(&source), options.code.maths_tables())?;
+                let mut flat = plain_equation(&source);
+                if flat.contains('\\') {
+                    // a root, a sum or a matrix is laid out on one line rather than left as commands
+                    flat = crate::maths::to_plain(&crate::maths::parse(&source));
+                }
+                let maths = translator.translate(&flat, options.code.maths_tables())?;
                 out.extend(wrap(&maths, width, 2, 4));
                 let spoken = translator.translate(&readable, options.code.text_tables())?;
                 out.extend(wrap(

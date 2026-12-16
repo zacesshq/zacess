@@ -19,7 +19,7 @@ const base = server.resolvedUrls.local[0];
 
 // every letter and number has its own element, because some browsers leave bare text in a cell undrawn
 const tables = (() => {
-  const atom = v => /^[\d.]+$/.test(v) ? `<mn>${v}</mn>` : /^[a-z]+$/i.test(v) ? `<mi>${v}</mi>` : `<mo>${v.replace("<","&lt;").replace(">","&gt;")}</mo>`;
+  const atom = v => /^[\d.]+$/.test(v) ? `<mn>${v}</mn>` : /^[a-z]+$/i.test(v) ? `<mi>${v}</mi>` : `<mo>${v.replaceAll("<","&lt;").replaceAll(">","&gt;")}</mo>`;
   const cell = v => "<mtd>" + v.split(" ").map(part => part.includes("/")
     ? "<mfrac>" + part.split("/").map(atom).join("") + "</mfrac>"
     : part.includes("_") ? "<msub>" + part.split("_").map(atom).join("") + "</msub>" : atom(part)).join("") + "</mtd>";

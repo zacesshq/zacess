@@ -94,18 +94,17 @@ async function studyProof(page, engine) {
   await press("Remove Extra");
   // a slow persistence reply must not steal focus after the next control is reached
   await page.evaluate(() => {
-    Object.defineProperty(navigator.storage, "persist", {
-      configurable: true, value: () => new Promise(resolve => { window.finishStorage = () => resolve(true); }),
+    // set on the prototype, as WebKit may drop and remake navigator.storage along with anything added to it
+    const own = StorageManager.prototype.persist;
+    StorageManager.prototype.persist = () => new Promise(resolve => {
+      window.finishStorage = () => { StorageManager.prototype.persist = own; resolve(true); };
     });
   });
   await press("Remove card");
   await button(page, "Remove Extra").waitFor({state: "hidden"});
   await button(page, "Show answer").focus();
   await page.waitForFunction(() => typeof window.finishStorage === "function");
-  await page.evaluate(() => {
-    delete navigator.storage.persist;
-    window.finishStorage();
-  });
+  await page.evaluate(() => window.finishStorage());
   await page.waitForFunction(() => [...document.querySelectorAll("button")].some(b => b.textContent === "Save goal" && !b.disabled));
   assert.equal(await page.evaluate(() => document.activeElement.textContent), "Show answer");
   await page.keyboard.press("Enter");

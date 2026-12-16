@@ -6,16 +6,25 @@ import { createElement, forwardRef, useCallback, useEffect, useId, useImperative
 import { ChevronDown, ChevronRight } from "lucide-react";
 import type { ReadingProfile, Summary } from "@/core";
 import { Button } from "@/components/ui/button";
+import { elementAt, placeOf, POSITIONS, type Place } from "@/lib/place";
+import type { Sentence } from "@/lib/speech";
+import { equationsIn, type EquationSource } from "@/lib/equations";
+import { Equations } from "./Equations";
 import { prepareLinks, shownAddress, type DocumentLink } from "@/lib/links";
 
 export const VIEW_SCOPE = ".zc-view";
 
-/** Elements a click or a selection can set the reading position to. */
-const POSITIONS = "h2, h3, h4, h5, h6, p, li, caption, th, td, figure, pre, blockquote";
-
 export interface ReadingViewHandle {
+  /** Where the person is: the part they last chose or the first one still on screen. */
+  place: () => Place | null;
+  /** Moves the focus and the reading position to a place or to the start when it is gone. False with nothing open. */
+  go: (place: Place) => boolean;
   /** The element the person last clicked, focused or selected in, where reading aloud starts. */
-  position: () => Element | null;
+  position: () => Element | Range | null;
+  /** The part the person last chose, whether or not it is on screen. */
+  chosen: () => Element | null;
+  /** Makes a sentence the reading position, for keeping the place when the language changes. */
+  settle: (sentence: Sentence, focus: boolean) => void;
   /** Moves the ruler to a rectangle on screen, such as the sentence being read. */
   follow: (rect: DOMRect | null) => void;
   root: () => HTMLElement | null;
@@ -28,22 +37,27 @@ interface Props {
   profile: ReadingProfile;
   title: string | null;
   summary: Summary | null;
+  /** Says words aloud, for stepping through an equation. */
+  say?: (words: string) => void;
 }
 
 /** Points to pixels: the profile measures text in points, the page in CSS pixels. */
 const PX_PER_PT = 96 / 72;
 
 export const ReadingView = forwardRef<ReadingViewHandle, Props>(function ReadingView(
-  { language, html, css, profile, title, summary },
+  { language, html, css, profile, title, summary, say },
   ref,
 ) {
   const overlay = useRef<ZacessConfidence>(null);
   const view = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const position = useRef<Element | null>(null);
+  // the exact words the position means, when it was set from a sentence
+  const words = useRef<Range | null>(null);
   const [band, setBand] = useState<number | null>(null);
   const [links, setLinks] = useState<DocumentLink[]>([]);
   const [linksOpen, setLinksOpen] = useState(false);
+  const [equations, setEquations] = useState<EquationSource[]>([]);
   // the full address of the link under the pointer or the keyboard focus
   const [tip, setTip] = useState<{ text: string; top: number; left?: number; right?: number } | null>(null);
   const listId = useId();
@@ -66,16 +80,44 @@ export const ReadingView = forwardRef<ReadingViewHandle, Props>(function Reading
     if (!found || !content.current?.contains(found)) return;
     position.current?.classList.remove("zc-position");
     position.current = found;
+    words.current = null;
     found.classList.add("zc-position");
   }, []);
 
   useImperativeHandle(
     ref,
     () => ({
+      place: () => {
+        const chosen = position.current?.isConnected ? position.current : null;
+        const parts = Array.from(content.current?.querySelectorAll(POSITIONS) ?? []);
+        const found = chosen ?? parts.find((part) => part.getBoundingClientRect().bottom > 0) ?? parts[0];
+        return found ? placeOf(found) : null;
+      },
+      go: (target) => {
+        const root = content.current;
+        const block = root && (elementAt(root, target) ?? root.querySelector<HTMLElement>(POSITIONS));
+        if (!block) return false;
+        setPosition(block);
+        block.tabIndex = -1;
+        block.focus({ preventScroll: true });
+        block.scrollIntoView({ block: "center" });
+        return true;
+      },
       position: () => {
         const selection = window.getSelection?.();
         if (selection && selection.rangeCount > 0 && !selection.isCollapsed) setPosition(selection.anchorNode);
-        return position.current?.isConnected ? position.current : null;
+        if (!position.current?.isConnected) return null;
+        return words.current ?? position.current;
+      },
+      chosen: () => (position.current?.isConnected ? position.current : null),
+      settle: (sentence, focus) => {
+        if (focus) {
+          const block = sentence.block as HTMLElement;
+          block.tabIndex = -1;
+          block.focus({ preventScroll: true });
+        }
+        setPosition(sentence.block);
+        words.current = sentence.range;
       },
       follow: (rect) => {
         if (rect && ruler.enabled) place(rect.top, rect.height);
@@ -89,8 +131,10 @@ export const ReadingView = forwardRef<ReadingViewHandle, Props>(function Reading
   // scroll inside their own region
   useEffect(() => {
     position.current = null;
+    words.current = null;
     setTip(null);
     const root = content.current;
+    setEquations(root && html ? equationsIn(root) : []);
     if (!root || !html) {
       setLinks([]);
       return;
@@ -105,6 +149,22 @@ export const ReadingView = forwardRef<ReadingViewHandle, Props>(function Reading
       table.replaceWith(wrap);
       wrap.appendChild(table);
     });
+  }, [html]);
+
+  // an equation wider than the page scrolls by itself, so the keyboard has to be able to reach it
+  useEffect(() => {
+    const root = content.current;
+    if (!root || !html || typeof ResizeObserver === "undefined") return;
+    const equations = [...root.querySelectorAll<HTMLElement>(".zc-equation, .zc-wide")];
+    if (!equations.length) return;
+    const observer = new ResizeObserver(() => {
+      for (const equation of equations) {
+        if (equation.scrollWidth > equation.clientWidth) equation.tabIndex = 0;
+        else equation.removeAttribute("tabindex");
+      }
+    });
+    observer.observe(root);
+    return () => observer.disconnect();
   }, [html]);
 
   // refresh the spoken labels in place so a language change keeps focus and the reading position
@@ -212,6 +272,16 @@ export const ReadingView = forwardRef<ReadingViewHandle, Props>(function Reading
           </ol>
         </div>
       ) : null}
+      <Equations key={html} equations={equations} say={say}
+        chosen={() => (position.current?.isConnected ? position.current : null)}
+        show={(element) => {
+          const block = element.closest<HTMLElement>(POSITIONS);
+          if (!block) return;
+          setPosition(block);
+          block.tabIndex = -1;
+          block.focus({ preventScroll: true });
+          element.scrollIntoView({ block: "center" });
+        }} />
       <div
         ref={view}
         lang={html ? language : undefined}

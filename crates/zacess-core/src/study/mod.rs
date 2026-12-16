@@ -128,6 +128,27 @@ impl Deck {
         Ok(self.add_card(front, back, Some(place), now))
     }
 
+    /// Changes a card's words. Its place and its reviews stay as they are.
+    pub fn edit_card(&mut self, id: u64, front: &str, back: &str) -> Result<(), StudyError> {
+        let card = self
+            .cards
+            .iter_mut()
+            .find(|c| c.id == id)
+            .ok_or(StudyError::NoSuchCard(id))?;
+        card.front = front.into();
+        card.back = back.into();
+        Ok(())
+    }
+
+    pub fn remove_card(&mut self, id: u64) -> Result<Card, StudyError> {
+        let at = self
+            .cards
+            .iter()
+            .position(|c| c.id == id)
+            .ok_or(StudyError::NoSuchCard(id))?;
+        Ok(self.cards.remove(at))
+    }
+
     pub fn card(&self, id: u64) -> Option<&Card> {
         self.cards.iter().find(|c| c.id == id)
     }
@@ -682,16 +703,11 @@ impl RevisionPath {
 /// What a reminder says. It names what is ready and never counts days missed.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Reminder {
-    pub message: String,
+    pub next_goal: Option<Progress>,
     pub due_cards: usize,
     pub goals_reached: usize,
     pub goals_total: usize,
 }
-
-/// Words a reminder never uses: they turn a habit into a debt.
-pub const PRESSURE_WORDS: &[&str] = &[
-    "streak", "missed", "broke", "broken", "lost", "behind", "failed", "must", "late",
-];
 
 impl Plan {
     /// A reminder for now. `None` when one was already given today or there is nothing to say.
@@ -710,34 +726,9 @@ impl Plan {
         if due == 0 && open.is_empty() {
             return None;
         }
-        let mut parts = Vec::new();
-        match due {
-            0 => {}
-            1 => parts.push("1 card is ready when you want it.".to_string()),
-            n => parts.push(format!("{n} cards are ready when you want them.")),
-        }
-        if let Some(p) = open.first() {
-            let left = p.goal.target.saturating_sub(p.done);
-            let unit = match p.goal.measure {
-                Measure::Minutes => "minutes",
-                Measure::Blocks => "blocks",
-                Measure::Pages => "pages",
-                Measure::Cards => "cards",
-            };
-            let period = match p.goal.period {
-                Period::Day => "today",
-                Period::Week => "this week",
-            };
-            parts.push(format!(
-                "{left} {unit} would complete your reading goal for {period}. Any amount counts."
-            ));
-        }
-        if reached > 0 && reached == progress.len() {
-            parts.push("Every goal is met. Nothing more is needed.".to_string());
-        }
         self.last_reminder = Some(now);
         Some(Reminder {
-            message: parts.join(" "),
+            next_goal: open.first().copied().cloned(),
             due_cards: due,
             goals_reached: reached,
             goals_total: progress.len(),
@@ -932,22 +923,10 @@ mod tests {
         };
         let reminder = plan.reminder(&deck, now).unwrap();
         assert_eq!(reminder.due_cards, 2);
-        assert!(
-            reminder
-                .message
-                .starts_with("2 cards are ready when you want them."),
-            "{}",
-            reminder.message
-        );
-        assert!(
-            reminder.message.contains(
-                "30 minutes would complete your reading goal for today. Any amount counts."
-            )
-        );
-        let lower = reminder.message.to_lowercase();
-        for word in PRESSURE_WORDS {
-            assert!(!lower.contains(word), "{word} in {lower}");
-        }
+        let next = reminder.next_goal.unwrap();
+        assert_eq!(next.goal.target - next.done, 30);
+        assert_eq!(next.goal.measure, Measure::Minutes);
+        assert_eq!(next.goal.period, Period::Day);
         assert_eq!(
             plan.reminder(&deck, now + 3_600),
             None,

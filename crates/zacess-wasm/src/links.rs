@@ -209,7 +209,7 @@ pub fn find_addresses(text: &str) -> Vec<(usize, usize)> {
 fn link_runs(runs: &mut Vec<Run>) {
     let mut out = Vec::with_capacity(runs.len());
     for run in runs.drain(..) {
-        let spans = if run.link.is_none() {
+        let spans = if run.link.is_none() && run.latex.is_none() {
             find_addresses(&run.text)
         } else {
             Vec::new()

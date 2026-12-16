@@ -12,7 +12,7 @@
 //! a number is flagged rather than trusted.
 
 use crate::assist::{self, Policy};
-use crate::model::{BlockId, BlockKind, Document, Provenance, RanOn};
+use crate::model::{BlockId, BlockKind, Document, ListItem, Provenance, RanOn, Run};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -147,8 +147,9 @@ fn translatable(kind: &BlockKind) -> bool {
     !matches!(kind, BlockKind::Equation { .. } | BlockKind::PageBreak)
 }
 
-/// The blocks a translation covers, in reading order, with their text.
-fn translatable_blocks(document: &Document) -> impl Iterator<Item = (BlockId, String)> + '_ {
+/// The blocks a translation covers, in reading order, with their text. Reading a translated file the
+/// same way gives the passages to lay beside them.
+pub fn translatable_blocks(document: &Document) -> impl Iterator<Item = (BlockId, String)> + '_ {
     document
         .blocks
         .iter()
@@ -305,6 +306,26 @@ pub fn import_parallel(
             paragraphs: supplied.len(),
         });
     }
+    let pairs = targets
+        .into_iter()
+        .map(|(id, _)| id)
+        .zip(supplied)
+        .collect();
+    Ok(import_pairs(document, from, to, pairs, by, now))
+}
+
+/// Lays a translation beside the original from pairs a person has settled, for two files that do not
+/// line up by themselves. A block left out or given no text has no translation, so the view shows
+/// its original.
+pub fn import_pairs(
+    document: &mut Document,
+    from: &str,
+    to: &str,
+    pairs: Vec<(BlockId, String)>,
+    by: &str,
+    now: i64,
+) -> ImportReport {
+    let sources: BTreeMap<BlockId, String> = translatable_blocks(document).collect();
     let mut translation = Translation::new(
         from,
         to,
@@ -315,10 +336,14 @@ pub fn import_parallel(
             at: now,
         },
     );
-    for ((id, source), paragraph) in targets.into_iter().zip(supplied) {
-        translation
-            .blocks
-            .insert(id, TranslatedBlock::new(paragraph, source, true));
+    for (id, text) in pairs {
+        if let Some(source) = sources.get(&id)
+            && !text.trim().is_empty()
+        {
+            translation
+                .blocks
+                .insert(id, TranslatedBlock::new(text, source.clone(), true));
+        }
     }
     let report = ImportReport {
         blocks: translation.blocks.len(),
@@ -337,7 +362,83 @@ pub fn import_parallel(
         Some(i) => document.translations[i] = translation,
         None => document.translations.push(translation),
     }
-    Ok(report)
+    report
+}
+
+/// The document with the words of its translation into `to`, for showing one language at a time. The
+/// blocks and their ids stay the same, so a place in one is a place in the other. A block without a
+/// translation keeps its original words.
+pub fn translated(document: &Document, to: &str) -> Result<Document, BilingualError> {
+    let translation = find(document, None, to)?;
+    let mut out = document.clone();
+    for block in &mut out.blocks {
+        if let Some(t) = translation.blocks.get(&block.id)
+            && translatable(&block.kind)
+        {
+            put_words(&mut block.kind, &t.text);
+        }
+    }
+    Ok(out)
+}
+
+/// Puts translated words into a block, keeping its shape where the translation has the same shape.
+fn put_words(kind: &mut BlockKind, text: &str) {
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    match kind {
+        BlockKind::Heading { runs, .. } | BlockKind::Paragraph { runs, .. } => {
+            *runs = vec![Run::typed(text)];
+        }
+        BlockKind::List { items, .. } => {
+            if count_items(items) == lines.len() {
+                fill_items(items, &mut lines.into_iter());
+            } else {
+                *items = lines
+                    .into_iter()
+                    .map(|line| ListItem {
+                        runs: vec![Run::typed(line)],
+                        children: Vec::new(),
+                    })
+                    .collect();
+            }
+        }
+        BlockKind::Table { rows, caption } => {
+            // an empty row or cell still has its line or its tab, so every line counts here
+            let mut lines: Vec<Vec<&str>> = text.lines().map(|l| l.split('\t').collect()).collect();
+            let title = (!caption.is_empty() && !lines.is_empty()).then(|| lines.remove(0));
+            let same = rows.len() == lines.len()
+                && rows
+                    .iter()
+                    .zip(&lines)
+                    .all(|(row, cells)| row.cells.len() == cells.len());
+            if !same {
+                *kind = BlockKind::paragraph(vec![Run::typed(text)]);
+                return;
+            }
+            if let Some(title) = title {
+                *caption = vec![Run::typed(title.join(" "))];
+            }
+            for (row, cells) in rows.iter_mut().zip(lines) {
+                for (cell, words) in row.cells.iter_mut().zip(cells) {
+                    cell.runs = vec![Run::typed(words)];
+                }
+            }
+        }
+        BlockKind::Image { alt_text, .. } => *alt_text = Some(text.to_string()),
+        BlockKind::Equation { .. } | BlockKind::PageBreak => {}
+    }
+}
+
+fn count_items(items: &[ListItem]) -> usize {
+    items.iter().map(|i| 1 + count_items(&i.children)).sum()
+}
+
+fn fill_items<'a>(items: &mut [ListItem], lines: &mut impl Iterator<Item = &'a str>) {
+    for item in items {
+        if let Some(line) = lines.next() {
+            item.runs = vec![Run::typed(line)];
+        }
+        fill_items(&mut item.children, lines);
+    }
 }
 
 /// Splits text into paragraphs at blank lines. Lines inside a paragraph are joined with a space,
@@ -426,7 +527,7 @@ pub struct PairsView {
 }
 
 /// The translation into `to`, made from `from` when that is known.
-fn find<'a>(
+pub(crate) fn find<'a>(
     document: &'a Document,
     from: Option<&str>,
     to: &str,
@@ -1407,5 +1508,102 @@ mod tests {
             super::view(&d, "de", "ar"),
             Err(BilingualError::NoTranslation(_))
         ));
+    }
+
+    /// A heading, a list with a nested item, a table and a paragraph.
+    fn shapes() -> Document {
+        let mut d = doc();
+        let item = |text: &str| ListItem::new(vec![Run::typed(text)]);
+        let mut outer = item("Voltage");
+        outer.children.push(item("in volts"));
+        d.push(
+            BlockKind::List {
+                ordered: false,
+                items: vec![outer, item("Current")],
+            },
+            origin(),
+        );
+        let row = |cells: [&str; 2]| crate::model::TableRow {
+            cells: cells
+                .map(|c| crate::model::TableCell::new(vec![Run::typed(c)]))
+                .into(),
+        };
+        d.push(
+            BlockKind::Table {
+                rows: vec![row(["Part", "Value"]), row(["R1", "10"])],
+                caption: vec![Run::typed("Parts")],
+            },
+            origin(),
+        );
+        d
+    }
+
+    #[test]
+    fn settled_pairs_fill_their_blocks_and_leave_the_rest_in_the_original() {
+        let mut d = shapes();
+        let ids: Vec<BlockId> = translatable_blocks(&d).map(|(id, _)| id).collect();
+        let pairs = vec![
+            (ids[0], "متسلسلة فورييه".to_string()),
+            (ids[1], "  ".to_string()),
+            (BlockId(999), "lost".to_string()),
+        ];
+        let report = import_pairs(&mut d, "en", "ar", pairs, "Sam", 50);
+        assert_eq!(report.blocks, 1);
+        let view = view(&d, "en", "ar").unwrap();
+        assert_eq!(view.translation_dir, Direction::Rtl);
+        assert_eq!(view.pairs[1].translation, None);
+        let shown = translated(&d, "ar").unwrap();
+        assert_eq!(shown.block(ids[0]).unwrap().text(), "متسلسلة فورييه");
+        assert_eq!(
+            shown.block(ids[1]).unwrap().text(),
+            d.block(ids[1]).unwrap().text()
+        );
+    }
+
+    #[test]
+    fn a_translated_list_and_table_keep_their_shape_when_they_match() {
+        let mut d = shapes();
+        let ids: Vec<BlockId> = translatable_blocks(&d).map(|(id, _)| id).collect();
+        let (list, table) = (ids[ids.len() - 2], ids[ids.len() - 1]);
+        let pairs = |list_text: &str, table_text: &str| {
+            vec![
+                (list, list_text.to_string()),
+                (table, table_text.to_string()),
+            ]
+        };
+        import_pairs(
+            &mut d,
+            "en",
+            "fr",
+            pairs(
+                "Tension\nen volts\nCourant",
+                "Pièces\nPièce\tValeur\nR1\t10",
+            ),
+            "Sam",
+            50,
+        );
+        let shown = translated(&d, "fr").unwrap();
+        let BlockKind::List { items, .. } = &shown.block(list).unwrap().kind else {
+            panic!("the list is still a list")
+        };
+        assert_eq!(items[0].children[0].runs[0].text, "en volts");
+        let BlockKind::Table { rows, caption } = &shown.block(table).unwrap().kind else {
+            panic!("the table is still a table")
+        };
+        assert_eq!(caption[0].text, "Pièces");
+        assert_eq!(rows[0].cells[1].runs[0].text, "Valeur");
+
+        // another shape is still shown in full, as a flat list and as a paragraph
+        import_pairs(
+            &mut d,
+            "en",
+            "fr",
+            pairs("Tension\nCourant", "Pièces"),
+            "Sam",
+            51,
+        );
+        let shown = translated(&d, "fr").unwrap();
+        assert_eq!(shown.block(list).unwrap().text(), "Tension\nCourant");
+        assert_eq!(shown.block(table).unwrap().text(), "Pièces");
     }
 }

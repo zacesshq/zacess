@@ -7,9 +7,19 @@
 //! HTML) and hands the result to the core, which builds the document, applies the profile and
 //! writes the exports exactly as the native builds do.
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", not(feature = "pdf-check")))]
 mod bindings;
+
+#[cfg(all(target_arch = "wasm32", feature = "pdf-check"))]
+#[wasm_bindgen::prelude::wasm_bindgen(js_name = checkPdf)]
+pub fn check_pdf_bytes(bytes: &[u8]) -> std::result::Result<String, wasm_bindgen::JsError> {
+    check_pdf(bytes).map_err(|e| wasm_bindgen::JsError::new(&e))
+}
+pub mod bilingual;
+pub mod clip;
+pub mod equation;
 pub mod links;
+pub mod study;
 
 use serde::{Deserialize, Serialize};
 use zacess_core::clip::html::{ClipOptions, html_to_document};
@@ -317,6 +327,10 @@ fn rtl_scan(scan: &mut OcrPage) {
 pub fn document_from_pages(json: &str) -> Result<String> {
     let input: PagesInput =
         serde_json::from_str(json).map_err(|e| format!("The pages could not be read: {e}"))?;
+    serde_json::to_string(&build_pages(input)?).map_err(text_error)
+}
+
+fn build_pages(input: PagesInput) -> Result<PagesOutput> {
     let (format, unit) = match input.format.as_str() {
         "pdf" => (SourceFormat::Pdf, Unit::Pt),
         "image" => (SourceFormat::Image, Unit::Px),
@@ -452,7 +466,7 @@ pub fn document_from_pages(json: &str) -> Result<String> {
         pages_needing_ocr: imported.pages_needing_ocr,
         pages_recognised: recognised,
     };
-    serde_json::to_string(&output).map_err(text_error)
+    Ok(output)
 }
 
 // --- reading and exporting ---------------------------------------------------------------------
@@ -499,12 +513,17 @@ pub fn reading_html(document_json: &str, profile_json: &str) -> Result<String> {
         profile: Some(&profile),
         ..ExportOptions::default()
     };
-    let body = render_body(&document, &options, false).body;
-    Ok(demote_headings(
-        &body
-            .replacen("<main class=\"zc-doc\">", "<article class=\"zc-doc\">", 1)
-            .replace("</main>", "</article>"),
+    Ok(inside_the_app(
+        &render_body(&document, &options, false).body,
     ))
+}
+
+fn inside_the_app(body: &str) -> String {
+    demote_headings(
+        &body
+            .replacen("<main class=", "<article class=", 1)
+            .replace("</main>", "</article>"),
+    )
 }
 
 /// Moves every heading down a level, `<h6>` staying `<h6>`. Text is escaped by the renderer, so a
@@ -561,3 +580,8 @@ pub fn export_epub(
 
 #[cfg(test)]
 mod tests;
+
+pub fn check_pdf(bytes: &[u8]) -> Result<String> {
+    let report = zacess_core::import::pdf::check::check_pdf(bytes).map_err(text_error)?;
+    serde_json::to_string(&report).map_err(text_error)
+}

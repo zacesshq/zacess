@@ -38,7 +38,7 @@ the background and a battery that dies are the items that cannot be checked here
 9. The tests cover a crash in the middle of a chunk, a damaged last chunk, a damaged chunk in the
    middle, a full disk, thousands of pauses and resumes and a recording of more than three hours.
 10. Capturing from a real microphone, keeping going in the background and surviving a real power
-    loss are checked by a person with the hardware (issue 9).
+    loss are checked by a person with the hardware ([issue 3](https://github.com/zacesshq/zacess/issues/3)).
 
 ## Layout on disk
 
@@ -136,4 +136,48 @@ kind and a version 1 library is carried over when it is opened.
 
 The microphone, recording in the background, the screen with its level meter and the pause button,
 the prompt to free space when finishing fails for want of room and the list of recordings found on
-start. The hardware checks are in issue 9.
+start. The hardware checks are in [issue 3](https://github.com/zacesshq/zacess/issues/3).
+
+## In the browser
+
+**Record a lecture** in the panel of the browser version uses the browser's own microphone and storage,
+because the store above needs a file system. It keeps the same promises where a browser allows them.
+
+- The screen asks the person to check they may record before it starts. Only the browser's own question
+  turns the microphone on.
+- An audio worklet turns the sound into 16 kHz mono 16-bit samples on the audio thread, so a busy page does
+  not leave a hole. An hour takes about 115 MB.
+- Every 5 seconds a chunk and the length it adds are written to IndexedDB in one transaction, with a
+  request to reach the disk before it counts as saved. A crash leaves either both or neither.
+- When the app opens again it finds a recording that never ended and offers to keep it. A lock held by the
+  recording tab tells one that was cut off from one still running in another tab.
+- Pausing keeps no sound. Recording stops by itself and is kept when the space is nearly gone, the
+  microphone is unplugged or the file reaches the largest size a WAV file allows, which is more than 18
+  hours.
+- The level meter, the time and the space left are given in words. While the panel is hidden a line still
+  says that recording is on.
+- The screen is asked to stay awake. If the device stops the sound anyway, as a phone does when it locks or
+  another app takes the microphone, the app says how much was missed.
+- A recording can be renamed, played, moved through, exported as a WAV file and removed. Removing it says
+  what is lost and needs a second press.
+
+Nothing is uploaded. There is no transcription and no cloud copy. Recordings are kept apart from the
+library and are not part of its export. Clearing site data removes them, so export anything that matters.
+
+### What was measured
+
+`apps/web/scripts/check-recording.mjs` serves the built app with its real security headers, records, kills
+the browser without warning, opens it again and checks what is left. It then plays, exports and removes the
+recording. `ZACESS_RECORD_SECONDS` sets the length.
+
+| Engine | Recorded | Kept after the browser was killed | Chunks |
+| --- | --- | --- | --- |
+| Chromium, a test microphone | 60 minutes (3602.0 s) | 3597.0 s | 720 |
+| Chromium, a test microphone | 19.0 s | 17.0 s | 4 |
+| WebKit, a test tone in place of the microphone | 19.0 s | 17.0 s | 4 |
+
+Each run lost no more than the chunk being filled. CI runs the short test in Chromium on every change.
+
+These were not tested: a real microphone in a lecture room, Safari on an iPhone or iPad, Chrome on Android,
+Firefox, a phone that locks part way through and a battery that dies. A browser tab on a phone cannot record
+with the screen locked. The apps will have to do that.

@@ -1,6 +1,7 @@
-import { languageName, type Language } from "@/open/languages";
+import { languageName, readLanguage, type Language } from "@/open/languages";
 import { type MessageKey, t } from "@/i18n";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { sideOf } from "./bilingual";
 import { availableVoices, indexFrom, pickVoice, sentencesOf, type Sentence } from "./speech";
 import { load, save } from "./storage";
 
@@ -21,6 +22,11 @@ function highlights(): { registry: HighlightRegistry; Highlight: new (...ranges:
 
 function speech(): SpeechSynthesis | null {
   return typeof window !== "undefined" && "speechSynthesis" in window ? window.speechSynthesis : null;
+}
+
+function readChosen(value: unknown): Record<string, string> {
+  if (!value || typeof value !== "object") return {};
+  return Object.fromEntries(Object.entries(value).filter(([, uri]) => typeof uri === "string"));
 }
 
 export interface ReadAloud {
@@ -44,6 +50,8 @@ export interface ReadAloud {
   pause: () => void;
   stop: () => void;
   skip: (by: number) => void;
+  /** Says one thing in the voice chosen for a language. Reading the document stops first. */
+  say: (words: string, language: Language) => void;
 }
 
 /**
@@ -53,7 +61,7 @@ export interface ReadAloud {
  */
 export function useReadAloud(
   root: React.RefObject<HTMLElement | null>,
-  position: React.RefObject<Element | null>,
+  position: React.RefObject<Element | Range | null>,
   language: Language,
   onSentence?: (sentence: Sentence | null) => void,
 ): ReadAloud {
@@ -61,13 +69,15 @@ export function useReadAloud(
   const [allVoices, setAllVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [allowOnline, setAllowOnlineState] = useState(() => load<boolean>("voices.online", false, (v) => v === true));
   const [loaded, setLoaded] = useState(false);
-  const [voiceUri, setVoiceUri] = useState<string | null>(() => load<string | null>("voices.voice", null, (v) => (typeof v === "string" ? v : null)));
+  // one voice for each language, so reading a translation does not lose the choice for the original
+  const earlier = useMemo(() => load<string | null>("voices.voice", null, (v) => (typeof v === "string" ? v : null)), []);
+  const [chosen, setChosen] = useState(() => load<Record<string, string>>("voices.chosen", {}, readChosen));
   const [readAddresses, setReadAddressesState] = useState(() => load<boolean>("voices.addresses", false, (v) => v === true));
   const [rate, setRateState] = useState(() => load<number>("voices.rate", 1, (v) => (typeof v === "number" && v >= 0.5 && v <= 2 ? v : 1)));
   const [state, setState] = useState<ReadState>("idle");
   const [current, setCurrent] = useState(0);
   const [total, setTotal] = useState(0);
-  const [error, setError] = useState<MessageKey | null>(null);
+  const [error, setError] = useState<{ key: MessageKey; language?: Language } | null>(null);
 
   const sentences = useRef<Sentence[]>([]);
   const index = useRef(0);
@@ -102,9 +112,13 @@ export function useReadAloud(
   const voiceNotice = voices.length ? null : loaded || allVoices.length
     ? t(allowOnline ? "noVoice" : "noLocalVoice", { language: languageName(language) })
     : t("loadingVoices");
-  const voice = pickVoice(voices, voiceUri, language, allowOnline);
+  const voice = pickVoice(voices, chosen[language] ?? earlier, language, allowOnline);
   const voiceRef = useRef(voice);
   voiceRef.current = voice;
+  // a bilingual page changes language part way, so the voice is picked for each sentence
+  const voiceFor = (tag: Language) => tag === language ? voice : pickVoice(allVoices, chosen[tag] ?? earlier, tag, allowOnline);
+  const voiceForRef = useRef(voiceFor);
+  voiceForRef.current = voiceFor;
   const rateRef = useRef(rate);
   rateRef.current = rate;
 
@@ -145,10 +159,12 @@ export function useReadAloud(
       mark(sentence);
       const utterance = new SpeechSynthesisUtterance(sentence.spoken);
       // an unspecified voice can fall back to remote speech in the browser
-      const selected = voiceRef.current;
+      const tag = sentence.language ? readLanguage(sentence.language) : language;
+      const selected = voiceForRef.current(tag);
       if (!selected) {
         clearMark();
         setState("idle");
+        setError({ key: "noLocalVoice", language: tag });
         return;
       }
       utterance.voice = selected;
@@ -162,7 +178,7 @@ export function useReadAloud(
         run.current++;
         setState("idle");
         clearMark();
-        setError("voiceError");
+        setError({ key: "voiceError" });
       };
       speaking.current = utterance;
       synth.speak(utterance);
@@ -178,17 +194,22 @@ export function useReadAloud(
       speakFrom(index.current);
       return;
     }
-    sentences.current = sentencesOf(root.current, language, { readAddresses });
+    const from = position.current;
+    const found = sentencesOf(root.current, language, { readAddresses });
+    // side by side text is read down one side, the one the person is on
+    const at = from && "startContainer" in from ? from.startContainer.parentElement : from;
+    const side = sideOf(at as Element | null) ?? "original";
+    sentences.current = found.filter((s) => (sideOf(s.block) ?? side) === side);
     setTotal(sentences.current.length);
     if (sentences.current.length === 0) {
-      setError("nothingToRead");
+      setError({ key: "nothingToRead" });
       return;
     }
     // Safari can drop a sentence spoken straight after a cancel, so nothing is cancelled when nothing is
     // speaking. The first sentence is spoken within the tap, which iPhone and iPad require
     if (synth.speaking || synth.pending) synth.cancel();
     setState("playing");
-    speakFrom(indexFrom(sentences.current, position.current));
+    speakFrom(indexFrom(sentences.current, from));
   }, [synth, root, position, language, state, speakFrom, readAddresses]);
 
   const pause = useCallback(() => {
@@ -226,6 +247,32 @@ export function useReadAloud(
     [synth, state, speakFrom, mark],
   );
 
+  const say = useCallback(
+    (words: string, tag: Language) => {
+      if (!synth) return;
+      setError(null);
+      const selected = voiceForRef.current(tag);
+      if (!selected) {
+        setError({ key: "noLocalVoice", language: tag });
+        return;
+      }
+      if (state !== "idle") stop();
+      else if (synth.speaking || synth.pending) synth.cancel();
+      const token = ++run.current;
+      const utterance = new SpeechSynthesisUtterance(words);
+      utterance.voice = selected;
+      utterance.lang = selected.lang;
+      utterance.rate = rateRef.current;
+      utterance.onerror = (event) => {
+        if (token !== run.current || event.error === "interrupted" || event.error === "canceled") return;
+        setError({ key: "voiceError" });
+      };
+      speaking.current = utterance;
+      synth.speak(utterance);
+    },
+    [synth, state, stop],
+  );
+
   // a new document or a closed page ends reading
   useEffect(() => () => {
     run.current++;
@@ -245,8 +292,9 @@ export function useReadAloud(
     voices,
     voice,
     setVoice: (uri) => {
-      setVoiceUri(uri);
-      save("voices.voice", uri);
+      const next = { ...chosen, [language]: uri };
+      setChosen(next);
+      save("voices.chosen", next);
     },
     readAddresses,
     setReadAddresses: (read) => {
@@ -260,10 +308,11 @@ export function useReadAloud(
     },
     current,
     total,
-    error: error ? t(error) : null,
+    error: error ? t(error.key, error.language ? { language: languageName(error.language) } : {}) : null,
     play,
     pause,
     stop,
     skip,
+    say,
   };
 }

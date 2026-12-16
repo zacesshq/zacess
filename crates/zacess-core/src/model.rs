@@ -282,6 +282,10 @@ pub struct Run {
     /// The address the text links to, kept as written on the page and never fetched.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
+    /// The equation this run stands for, as simple LaTeX. `text` holds the same equation on one
+    /// line of plain text, for views that show only text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latex: Option<String>,
 }
 
 /// Where a run sits relative to the line: raised as a superscript or lowered as a subscript.
@@ -312,6 +316,7 @@ impl Run {
             original_text: None,
             script: None,
             link: None,
+            latex: None,
         }
     }
 
@@ -325,6 +330,7 @@ impl Run {
             original_text: None,
             script: None,
             link: None,
+            latex: None,
         }
     }
 
@@ -338,6 +344,10 @@ impl Run {
     /// Replaces the text with a correction, keeping the first recognised text.
     pub fn correct(&mut self, text: impl Into<String>) {
         let text = text.into();
+        if text != self.text {
+            // the structure belongs to the old reading. Showing it would hide the correction
+            self.latex = None;
+        }
         if self.original_text.is_none() {
             self.original_text = Some(std::mem::replace(&mut self.text, text));
         } else {

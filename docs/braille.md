@@ -78,7 +78,7 @@ from a transcriber.
 | List | Items at cell 1 running over at cell 3; each nested level steps in two cells; ordered items keep their numbers |
 | Table | Listed row by row after a transcriber's note giving the number of data rows, with the cells of a row separated by a translated semicolon. Each cell is preceded by its column heading, so a row makes sense on its own on a one-line display |
 | Image | Its description in a transcriber's note. When it has none yet, the note says so |
-| Equation | The equation, then its natural reading in a transcriber's note for readers who have not met the technical code. The equation is a plain-text rendering of the source put through the UEB technical tables: a fraction becomes `(a)/(b)`, subscripts and powers lose their braces and any other LaTeX is left as it is. Full UEB technical structure (radicals, matrices) needs a maths braille translator and is not done here |
+| Equation | The equation, then its natural reading in a transcriber's note for readers who have not met the technical code. The equation is a plain-text rendering of the source put through the UEB technical tables: a fraction becomes `(a)/(b)`, subscripts and powers lose their braces. An equation that holds anything more, such as a root, a sum or a matrix, is laid out on one line with brackets around its parts. Full UEB technical structure (radicals, matrices) needs a maths braille translator and is not done here |
 | Page break | A blank line. A page break in the source does not start a new braille page; braille pages follow the length setting |
 
 Text that [needs checking](ocr.md#confidence-thresholds) is preceded by a transcriber's note reading

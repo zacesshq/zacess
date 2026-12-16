@@ -130,16 +130,3 @@ function fromPages(fileName: string, title: string, format: "pdf" | "image", pag
   }
   return { document: result.document, notes };
 }
-
-/** Opens pasted text, using the HTML of a copied web page when the clipboard held it. */
-export function openPasted(text: string, html: string | null): Opened {
-  if (html && html.trim()) {
-    try {
-      return { document: documentFromHtml(html, t("pastedPage"), "html", true), notes: [] };
-    } catch {
-      // the copied formatting held nothing readable, so the plain text is used instead
-    }
-  }
-  if (!text.trim()) throw new UserError("pasteFirst");
-  return { document: documentFromText(text, t("pastedText")), notes: [] };
-}

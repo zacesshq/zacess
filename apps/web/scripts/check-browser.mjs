@@ -92,6 +92,12 @@ const READING_THEMES = [
 ];
 
 async function charts(page, label) {
+  for (const ext of ["docx", "pptx", "odt", "epub"]) {
+    await openFile(page, join(repo, "tests/fixtures/equations." + ext), "Both hold equations");
+    const shown = await page.locator(".zc-view math").count();
+    if (shown !== 13) fail(`equations.${ext} shows ${shown} of its 13 equations`);
+    await axe(page, `equations.${ext}`);
+  }
   for (const ext of ["docx", "pptx", "xlsx", "odt", "odp", "ods"]) {
     await openFile(page, join(repo, "tests/fixtures/visits." + ext), "Weekly visits");
     const table = page.getByRole("table", { name: "Weekly visits" });
@@ -213,6 +219,13 @@ async function session(scheme, width) {
     if (readers.size !== 4) fail("missing reader request");
     await openFile(page, join(repo, "tests/fixtures/slides-signals.pdf"), "Fourier");
     console.log("  opened a PDF through its text layer");
+    const report = page.getByRole("region", { name: "PDF accessibility" });
+    const toggle = report.locator("summary");
+    await toggle.focus();
+    await toggle.press("Enter");
+    await report.getByText("The document language is missing.").waitFor();
+    await axe(page, label + " PDF results");
+    await noSideways(page, label + " PDF results");
     await page.locator("#document").screenshot({ path: join(out, "document-pdf.png") });
     await openFile(page, join(web, "src/test/fixtures/links.pdf"), "course page");
     const link = page.locator(".zc-view a.zc-link");
@@ -319,6 +332,13 @@ async function touchSession(engine, device, scheme) {
   for (const [name, background] of READING_THEMES) {
     await chooseTheme(page, name, background, label);
     await touch(name);
+  }
+  if (device === "iPhone SE") {
+    await openFile(page, join(repo, "tests/fixtures/slides-signals.pdf"), "Fourier");
+    await page.getByRole("region", { name: "PDF accessibility" }).locator("summary").click();
+    await page.locator('[data-rule="reading-order"]').first().waitFor();
+    await chooseTheme(page, "High Contrast Dark", "#000000", label);
+    await touch("PDF results");
   }
   await page.screenshot({ path: join(out, `touch-${device.replace(/ /g, "-")}-${scheme}.png`), fullPage: true });
   for (const e of errors) fail(`${label}: page error: ${e}`);

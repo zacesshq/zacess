@@ -1,0 +1,5 @@
+{
+  "name": { "message": "Zacess Web Clipper" },
+  "description": { "message": "Read the selection or the current page in Zacess on this device." },
+  "clip": { "message": "Read the selection or page in Zacess" }
+}

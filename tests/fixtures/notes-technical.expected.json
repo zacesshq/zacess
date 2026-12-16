@@ -29,12 +29,18 @@
     {
       "page": 1,
       "type": "equation",
-      "text": "Vout = Vin × R2 / (R1 + R2)"
+      "text": "Vout = Vin × R2 / (R1 + R2)",
+      "equations": [
+        "V_{out} = V_{in} \\times R_2 / (R_1 + R_2)"
+      ]
     },
     {
       "page": 1,
       "type": "equation",
-      "text": "P = I2 R"
+      "text": "P = I2 R",
+      "equations": [
+        "P = I^2 R"
+      ]
     }
   ]
 }

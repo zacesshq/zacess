@@ -4,7 +4,7 @@
 //! "kilo-ohms". Every symbol has a spoken name, so a screen reader never falls silent or spells
 //! out a code point.
 
-use super::{Node, parse};
+use super::{Node, accent, bounded, parse};
 
 /// Speaks an equation written as plain text or simple LaTeX.
 pub fn speak(source: &str) -> String {
@@ -19,10 +19,46 @@ pub fn speak_node(node: &Node) -> String {
         Node::Operator(o) => operator(o).to_string(),
         Node::Text(t) => t.trim_start_matches('\\').to_string(),
         Node::Space => String::new(),
-        Node::Row(items) => join(items.iter().map(speak_node)),
-        Node::Sub { base, sub } => join([speak_node(base), speak_node(sub)]),
-        Node::Sup { base, sup } => power(&speak_node(base), sup),
-        Node::SubSup { base, sub, sup } => power(&join([speak_node(base), speak_node(sub)]), sup),
+        Node::Row(items) => join(items.iter().enumerate().map(|(i, item)| {
+            let matrix = |at: Option<usize>| {
+                at.and_then(|at| items.get(at)).is_some_and(
+                    |n| matches!(n, Node::Matrix(rows) if rows.iter().any(|r| r.len() > 1)),
+                )
+            };
+            // the brackets around a matrix are how one is drawn and it already says where it ends
+            let drawn = match item {
+                Node::Operator(o) if matches!(o.as_str(), "(" | "[") => matrix(Some(i + 1)),
+                Node::Operator(o) if matches!(o.as_str(), ")" | "]") => matrix(i.checked_sub(1)),
+                _ => false,
+            };
+            let after_number = i > 0 && matches!(items[i - 1], Node::Number(_));
+            match item {
+                _ if drawn => String::new(),
+                // after a number it is a prefix, as in 10 microfarads. Elsewhere it is a letter
+                Node::Identifier(x) if x == "\u{3bc}" && !after_number => "mu".into(),
+                _ => speak_node(item),
+            }
+        })),
+        Node::Sub { base, sub } => match bounded(base) {
+            Some("limit") => {
+                let towards = speak_node(sub).replacen(" to ", " approaches ", 1);
+                format!("the limit as {towards} of")
+            }
+            Some(name) => format!("the {name} over {} of", speak_node(sub)),
+            None => join([speak_node(base), lowered(sub)]),
+        },
+        Node::Sup { base, sup } => match bounded(base) {
+            Some(name) => format!("the {name} to {} of", speak_node(sup)),
+            None => power(&speak_node(base), sup),
+        },
+        Node::SubSup { base, sub, sup } => match bounded(base) {
+            Some(name) => format!(
+                "the {name} from {} to {} of",
+                speak_node(sub),
+                speak_node(sup)
+            ),
+            None => power(&join([speak_node(base), lowered(sub)]), sup),
+        },
         Node::Frac {
             numerator,
             denominator,
@@ -34,7 +70,66 @@ pub fn speak_node(node: &Node) -> String {
                 format!("the fraction {n} over {d} end fraction")
             }
         }
-        Node::Sqrt(inner) => format!("the square root of {}", speak_node(inner)),
+        Node::Sqrt(inner) => root("square", inner),
+        Node::Root { degree, radicand } => match speak_node(degree).as_str() {
+            "2" => root("square", radicand),
+            "3" => root("cube", radicand),
+            n if n.chars().all(|c| c.is_ascii_digit()) => root(&format!("{n}th"), radicand),
+            n => root(n, radicand),
+        },
+        Node::Over { base, mark } => {
+            let base = speak_node(base);
+            match accent(mark) {
+                Some(("vec", ..)) => format!("vector {base}"),
+                Some(("ddot", ..)) => format!("{base} double dot"),
+                Some((name, ..)) => format!("{base} {name}"),
+                None => format!("{base} with {} above", speak_node(mark)),
+            }
+        }
+        Node::Under { base, mark } if matches!(&**mark, Node::Operator(o) if o == "_") => {
+            format!("{} underlined", speak_node(base))
+        }
+        Node::Under { base, mark } => {
+            format!("{} with {} below", speak_node(base), speak_node(mark))
+        }
+        Node::Matrix(rows) => {
+            let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
+            let (name, end) = if columns > 1 {
+                (format!("{} by {columns} matrix", rows.len()), "end matrix")
+            } else {
+                (format!("{} rows", rows.len()), "end rows")
+            };
+            let rows = rows.iter().enumerate().map(|(i, row)| {
+                let cells: Vec<String> = row.iter().map(speak_node).collect();
+                format!("row {}, {}", i + 1, cells.join(", "))
+            });
+            format!("{name}, {}, {end}", rows.collect::<Vec<_>>().join(", "))
+        }
+    }
+}
+
+/// A root of more than one part says where it ends, so `\sqrt{x + 1}` and `\sqrt{x} + 1` are heard
+/// as different things.
+fn root(kind: &str, inner: &Node) -> String {
+    let end = if is_simple(inner) { "" } else { " end root" };
+    format!("the {kind} root of {}{end}", speak_node(inner))
+}
+
+/// A subscript is said straight after its letter. One with a sign in it says where it ends, so
+/// `x_{i + 1}` and `x_i + 1` are heard as different things.
+fn lowered(sub: &Node) -> String {
+    let spoken = speak_node(sub);
+    match sub {
+        Node::Row(items)
+            if items
+                .iter()
+                .any(|i| matches!(i, Node::Operator(o) if o != ",")) =>
+        {
+            format!("sub {spoken} end sub")
+        }
+        // a mean or a sum would otherwise say micro for the letter that names it
+        Node::Identifier(i) if i == "\u{3bc}" => "mu".into(),
+        _ => spoken,
     }
 }
 
@@ -62,6 +157,20 @@ fn power(base: &str, exponent: &Node) -> String {
     match plain {
         Node::Number(n) if n == "2" => format!("{base} squared"),
         Node::Number(n) if n == "3" => format!("{base} cubed"),
+        // a lone sign marks the letter it sits on
+        Node::Operator(o) if o == "\u{2217}" => format!("{base} star"),
+        Node::Operator(o)
+            if matches!(
+                o.as_str(),
+                "\u{22a4}" | "\u{2032}" | "+" | "\u{2212}" | "\u{b0}"
+            ) =>
+        {
+            format!("{base} {}", operator(o))
+        }
+        // a sign in front is part of the number. A sum has to say where it ends
+        Node::Row(items) if items.iter().skip(1).any(|i| matches!(i, Node::Operator(_))) => {
+            format!("{base} to the power {} end power", speak_node(exponent))
+        }
         _ => format!("{base} to the power {}", speak_node(exponent)),
     }
 }
@@ -97,10 +206,41 @@ fn operator(text: &str) -> &str {
 /// The spoken name of a maths or engineering symbol.
 pub fn symbol(c: char) -> Option<&'static str> {
     Some(match c {
+        '\u{2217}' => "times",
+        '\u{2190}' => "left arrow",
+        '\u{2194}' => "left and right arrow",
+        '\u{21a6}' => "maps to",
+        '\u{2223}' => "bar",
+        '\u{22a4}' => "transpose",
+        '\u{2245}' => "approximately equal to",
+        '\u{2234}' => "therefore",
+        '\u{2235}' => "because",
+        '\u{2218}' => "of",
+        '\u{2299}' => "circled dot",
+        '\u{2297}' => "circled times",
+        '\u{2308}' => "open ceiling",
+        '\u{2309}' => "close ceiling",
+        '\u{230a}' => "open floor",
+        '\u{230b}' => "close floor",
+        '\u{27e8}' => "open angle bracket",
+        '\u{27e9}' => "close angle bracket",
+        '_' => "underscore",
+        // letters in a special shape, which many voices skip
+        '\u{2102}' | '\u{1d49e}' => "C",
+        '\u{1d49f}' => "D",
+        '\u{1d53c}' | '\u{2130}' => "E",
+        '\u{1d53d}' | '\u{2131}' => "F",
+        '\u{210b}' => "H",
+        '\u{2112}' => "L",
+        '\u{2115}' | '\u{1d4a9}' => "N",
+        '\u{2119}' => "P",
+        '\u{211a}' => "Q",
+        '\u{211d}' => "R",
+        '\u{2124}' => "Z",
         '=' => "equals",
         '+' => "plus",
         '-' | '\u{2212}' => "minus",
-        '\u{d7}' | '\u{22c5}' | '*' => "times",
+        '\u{d7}' | '\u{22c5}' | '\u{b7}' | '\u{2219}' | '*' => "times",
         '/' | '\u{f7}' => "over",
         '\u{b1}' => "plus or minus",
         '<' => "less than",
@@ -118,7 +258,33 @@ pub fn symbol(c: char) -> Option<&'static str> {
         '|' => "bar",
         '%' => "percent",
         '\u{b0}' => "degrees",
-        '\u{2032}' => "prime",
+        '\u{2032}' | '\'' => "prime",
+        '\u{2033}' => "double prime",
+        '{' => "open brace",
+        '}' => "close brace",
+        '!' => "factorial",
+        '\u{2261}' => "identical to",
+        '\u{223c}' => "similar to",
+        '\u{226a}' => "much less than",
+        '\u{226b}' => "much greater than",
+        '\u{2213}' => "minus or plus",
+        '\u{2208}' => "in",
+        '\u{2209}' => "not in",
+        '\u{2282}' => "subset of",
+        '\u{2286}' => "subset of or equal to",
+        '\u{222a}' => "union",
+        '\u{2229}' => "intersection",
+        '\u{2205}' => "empty set",
+        '\u{2200}' => "for all",
+        '\u{2203}' => "there exists",
+        '\u{21d2}' => "implies",
+        '\u{21d4}' => "if and only if",
+        '\u{2202}' => "partial",
+        '\u{220f}' => "product of",
+        '\u{222c}' => "double integral of",
+        '\u{222e}' => "contour integral of",
+        '\u{2016}' => "double bar",
+        '\u{2026}' | '\u{22ef}' => "and so on",
         '\u{221e}' => "infinity",
         '\u{2211}' => "sum of",
         '\u{222b}' => "integral of",
@@ -134,14 +300,29 @@ pub fn symbol(c: char) -> Option<&'static str> {
         '\u{3b3}' => "gamma",
         '\u{3b4}' => "delta",
         '\u{3b5}' => "epsilon",
-        '\u{3b8}' => "theta",
+        '\u{3b6}' => "zeta",
+        '\u{3b7}' => "eta",
+        '\u{3b8}' | '\u{3d1}' => "theta",
+        '\u{3ba}' => "kappa",
         '\u{3bb}' => "lambda",
+        '\u{3bd}' => "nu",
+        '\u{3be}' => "xi",
         '\u{3c0}' => "pi",
         '\u{3c1}' => "rho",
         '\u{3c3}' => "sigma",
         '\u{3c4}' => "tau",
-        '\u{3c6}' => "phi",
+        '\u{3c5}' => "upsilon",
+        '\u{3c6}' | '\u{3d5}' => "phi",
+        '\u{3c7}' => "chi",
+        '\u{3c8}' => "psi",
         '\u{3c9}' => "omega",
+        '\u{3f5}' => "epsilon",
+        '\u{393}' => "capital gamma",
+        '\u{398}' => "capital theta",
+        '\u{39b}' => "capital lambda",
+        '\u{3a6}' => "capital phi",
+        '\u{3a8}' => "capital psi",
+        '\u{3a3}' => "capital sigma",
         _ => return None,
     })
 }
@@ -228,6 +409,63 @@ mod tests {
             speak("sin(\\theta) \\approx \\theta"),
             "sine open bracket theta close bracket approximately theta"
         );
+    }
+
+    #[test]
+    fn bounds_accents_and_matrices_are_said_in_words() {
+        assert_eq!(
+            speak("\\sum_{i=1}^{n} i^2"),
+            "the sum from i equals 1 to n of i squared"
+        );
+        assert_eq!(speak("\\int_0^1 x dx"), "the integral from 0 to 1 of x d x");
+        assert_eq!(
+            speak("\\lim_{x \\to 0} f(x)"),
+            "the limit as x approaches 0 of f open bracket x close bracket"
+        );
+        assert_eq!(speak("\\bar{x} = \\vec{F}"), "x bar equals vector F");
+        assert_eq!(
+            speak("\\begin{matrix}1 & 0 \\\\ 0 & 1\\end{matrix}"),
+            "2 by 2 matrix, row 1, 1, 0, row 2, 0, 1, end matrix"
+        );
+        assert_eq!(
+            speak("A = (\\begin{matrix}1 & 0 \\\\ 0 & 1\\end{matrix})"),
+            "A equals 2 by 2 matrix, row 1, 1, 0, row 2, 0, 1, end matrix"
+        );
+        assert_eq!(
+            speak("\\begin{matrix}x \\\\ y\\end{matrix}"),
+            "2 rows, row 1, x, row 2, y, end rows"
+        );
+    }
+
+    #[test]
+    fn a_mark_on_a_letter_is_not_a_power() {
+        assert_eq!(speak("V^*(s)"), "V star open bracket s close bracket");
+        assert_eq!(speak("w^{\\top}"), "w transpose");
+        assert_eq!(speak("s^{\\prime} + f'"), "s prime plus f prime");
+        assert_eq!(
+            speak("\\mu + 10 \\mu F + x_\\mu"),
+            "mu plus 10 micro F plus x mu"
+        );
+        assert_eq!(speak("\u{1d53c}"), "E");
+    }
+
+    #[test]
+    fn a_listener_hears_where_a_subscript_ends() {
+        assert_eq!(speak("x_{i+1}"), "x sub i plus 1 end sub");
+        assert_eq!(speak("x_i + 1"), "x i plus 1");
+    }
+
+    #[test]
+    fn a_listener_hears_where_a_root_or_a_power_ends() {
+        assert_eq!(
+            speak("\\sqrt{x + 1}"),
+            "the square root of x plus 1 end root"
+        );
+        assert_eq!(speak("\\sqrt{x} + 1"), "the square root of x plus 1");
+        assert_eq!(speak("\\sqrt[3]{x}"), "the cube root of x");
+        assert_eq!(speak("\\sqrt[4]{x}"), "the 4th root of x");
+        assert_eq!(speak("x^{n+1}"), "x to the power n plus 1 end power");
+        assert_eq!(speak("x^{-1}"), "x to the power minus 1");
     }
 
     #[test]

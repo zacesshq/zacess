@@ -38,7 +38,10 @@ for (const feature of ["package", "sheet", "rich", "codes"]) {
 }
 run(process.env.WASM_BINDGEN ?? "wasm-bindgen", ["--target", "web", "--out-dir", out, wasm]);
 
-const bindgenOutput = join(out, "zacess_wasm_bg.wasm");
+// a separate worker keeps the PDF parser out of the initial reader download
+run(process.env.CARGO ?? "cargo", ["build", "-p", "zacess-wasm", "--features", "pdf-check", "--target", target, "--profile", profile]);
+run(process.env.WASM_BINDGEN ?? "wasm-bindgen", ["--target", "web", "--out-dir", out, "--out-name", "pdf_check", wasm]);
+const outputs = ["zacess_wasm_bg.wasm", "pdf_check_bg.wasm"].map((name) => join(out, name));
 if (found("wasm-opt")) {
   // the features rustc enables by default for this target, which wasm-opt must be told about
   const features = [
@@ -49,10 +52,12 @@ if (found("wasm-opt")) {
     "--enable-reference-types",
     "--enable-multivalue",
   ];
-  run("wasm-opt", ["-Oz", ...features, bindgenOutput, "-o", bindgenOutput]);
+  for (const bindgenOutput of outputs) run("wasm-opt", ["-Oz", ...features, bindgenOutput, "-o", bindgenOutput]);
 } else {
   console.log("wasm-opt was not found, so the core is left unshrunk");
 }
 
-if (!existsSync(bindgenOutput)) throw new Error("wasm-bindgen wrote no module");
-console.log(`core: ${(statSync(bindgenOutput).size / 1024).toFixed(0)} KiB`);
+for (const file of outputs) {
+  if (!existsSync(file)) throw new Error("wasm-bindgen wrote no module");
+  console.log(file, (statSync(file).size / 1024).toFixed(0), "KiB");
+}

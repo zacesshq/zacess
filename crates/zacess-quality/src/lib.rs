@@ -1,6 +1,6 @@
 //! Scores importers against the document quality test suite in `tests/fixtures`.
 //!
-//! Four measures are reported for every fixture, every category and overall:
+//! Five measures are reported for every fixture, every category and overall:
 //!
 //! - **character accuracy**: one minus the edit distance between the expected and actual text,
 //!   divided by the expected length
@@ -9,6 +9,9 @@
 //!   straight after a number
 //! - **reading order**: the share of neighbouring expected blocks that come out in the same order
 //! - **heading detection**: the F1 score of detected headings against expected headings
+//! - **equation structure**: how much of each expected equation comes out with every sign in its
+//!   place. A sign counts only where it belongs, so a fraction flattened to one line scores low even
+//!   when every letter survives. An equation that is missing or made up counts as zero
 //!
 //! A score can only be compared with the same fixture's earlier score. [`compare`] lists every score
 //! that went down, which is what fails a pull request.
@@ -16,7 +19,8 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
-use zacess_core::model::{BlockKind, Document, ListItem, join_runs};
+use zacess_core::maths;
+use zacess_core::model::{BlockKind, Document, ListItem, Run, join_runs};
 
 /// Blocks must be at least this similar to count as the same block.
 const BLOCK_MATCH: f64 = 0.6;
@@ -49,6 +53,9 @@ pub struct ExpectedBlock {
     #[serde(default)]
     pub level: Option<u8>,
     pub text: String,
+    /// The equations of this block as LaTeX, in order. More than one when they stand in a sentence.
+    #[serde(default)]
+    pub equations: Vec<String>,
 }
 
 /// A block reduced to what the scorer compares. List items count as blocks of their own.
@@ -57,40 +64,48 @@ pub struct FlatBlock {
     pub kind: &'static str,
     pub level: Option<u8>,
     pub text: String,
+    /// The source of each equation in the block.
+    pub equations: Vec<String>,
 }
 
-/// The four measures, each from 0 to 1. `None` means the fixture has nothing to measure.
+/// The measures, each from 0 to 1. `None` means the fixture has nothing to measure.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct Scores {
     pub character_accuracy: Option<f64>,
     pub number_symbol_accuracy: Option<f64>,
     pub reading_order: Option<f64>,
     pub heading_detection: Option<f64>,
+    /// Absent from a baseline written before this was measured.
+    #[serde(default)]
+    pub equation_structure: Option<f64>,
 }
 
 impl Scores {
-    pub const NAMES: [&'static str; 4] = [
+    pub const NAMES: [&'static str; 5] = [
         "character_accuracy",
         "number_symbol_accuracy",
         "reading_order",
         "heading_detection",
+        "equation_structure",
     ];
 
-    pub fn values(&self) -> [Option<f64>; 4] {
+    pub fn values(&self) -> [Option<f64>; 5] {
         [
             self.character_accuracy,
             self.number_symbol_accuracy,
             self.reading_order,
             self.heading_detection,
+            self.equation_structure,
         ]
     }
 
-    fn from_values(v: [Option<f64>; 4]) -> Self {
+    fn from_values(v: [Option<f64>; 5]) -> Self {
         Scores {
             character_accuracy: v[0],
             number_symbol_accuracy: v[1],
             reading_order: v[2],
             heading_detection: v[3],
+            equation_structure: v[4],
         }
     }
 
@@ -103,7 +118,7 @@ impl Scores {
     }
 
     fn mean(all: &[Scores]) -> Scores {
-        let mut out = [None; 4];
+        let mut out = [None; 5];
         for (i, slot) in out.iter_mut().enumerate() {
             let present: Vec<f64> = all.iter().filter_map(|s| s.values()[i]).collect();
             if !present.is_empty() {
@@ -195,12 +210,16 @@ fn summarise(fixtures: BTreeMap<String, FixtureReport>) -> Report {
 
 /// Reduces a document to the blocks the scorer compares, in reading order.
 pub fn flatten(doc: &Document) -> Vec<FlatBlock> {
+    fn inline(runs: &[Run]) -> Vec<String> {
+        runs.iter().filter_map(|run| run.latex.clone()).collect()
+    }
     fn items(list: &[ListItem], out: &mut Vec<FlatBlock>) {
         for item in list {
             out.push(FlatBlock {
                 kind: "list_item",
                 level: None,
                 text: join_runs(&item.runs),
+                equations: inline(&item.runs),
             });
             items(&item.children, out);
         }
@@ -212,6 +231,7 @@ pub fn flatten(doc: &Document) -> Vec<FlatBlock> {
                 kind: "heading",
                 level: Some(*level),
                 text: join_runs(runs),
+                equations: inline(runs),
             }),
             BlockKind::List { items: list, .. } => items(list, &mut out),
             BlockKind::PageBreak => {}
@@ -225,6 +245,13 @@ pub fn flatten(doc: &Document) -> Vec<FlatBlock> {
                         kind: "paragraph",
                         level: None,
                         text,
+                        equations: match &block.kind {
+                            BlockKind::Paragraph { runs, .. } => inline(runs),
+                            BlockKind::Equation { runs, latex, .. } => {
+                                vec![latex.clone().unwrap_or_else(|| join_runs(runs))]
+                            }
+                            _ => Vec::new(),
+                        },
                     });
                 }
             }
@@ -256,6 +283,7 @@ pub fn score(expected: &Expected, actual: &[FlatBlock]) -> Scores {
         number_symbol_accuracy: number_symbol_accuracy(&expected_text, &actual_text),
         reading_order: reading_order(expected, actual),
         heading_detection: heading_detection(expected, actual),
+        equation_structure: equation_structure(expected, actual),
     }
 }
 
@@ -272,10 +300,15 @@ pub fn character_accuracy(expected: &str, actual: &str) -> Option<f64> {
     Some((1.0 - edit_distance(expected, actual) as f64 / len as f64).max(0.0))
 }
 
-/// Levenshtein distance counted in characters, using two rows of memory.
+/// Levenshtein distance counted in characters.
 pub fn edit_distance(a: &str, b: &str) -> usize {
     let a: Vec<char> = a.chars().collect();
     let b: Vec<char> = b.chars().collect();
+    distance(&a, &b)
+}
+
+/// Levenshtein distance between two lists, using two rows of memory.
+fn distance<T: PartialEq>(a: &[T], b: &[T]) -> usize {
     let mut prev: Vec<usize> = (0..=b.len()).collect();
     let mut curr = vec![0; b.len() + 1];
     for (i, ca) in a.iter().enumerate() {
@@ -351,7 +384,8 @@ fn match_blocks(expected: &[ExpectedBlock], actual: &[FlatBlock]) -> Vec<Option<
                 .filter(|(i, _)| !used[*i])
                 .map(|(i, a)| (i, similarity(&e.text, &a.text)))
                 .filter(|(_, s)| *s >= BLOCK_MATCH)
-                .max_by(|x, y| x.1.total_cmp(&y.1));
+                // the first of two equal matches, so a title repeated as a heading stays in order
+                .reduce(|best, next| if next.1 > best.1 { next } else { best });
             best.map(|(i, _)| {
                 used[i] = true;
                 i
@@ -407,6 +441,42 @@ pub fn heading_detection(expected: &Expected, actual: &[FlatBlock]) -> Option<f6
     let precision = hits as f64 / found.len() as f64;
     let recall = hits as f64 / wanted.len() as f64;
     Some(2.0 * precision * recall / (precision + recall))
+}
+
+/// The average over the expected equations of how much of each one's structure came out. Every
+/// expected equation takes the closest one not already taken. The average is over whichever side has
+/// more equations, so one that was made up lowers the score as much as one that was lost.
+pub fn equation_structure(expected: &Expected, actual: &[FlatBlock]) -> Option<f64> {
+    let wanted: Vec<&String> = expected.blocks.iter().flat_map(|b| &b.equations).collect();
+    if wanted.is_empty() {
+        return None;
+    }
+    let mut found: Vec<&String> = actual.iter().flat_map(|b| &b.equations).collect();
+    let most = wanted.len().max(found.len());
+    let mut total = 0.0;
+    for source in wanted {
+        let best = found
+            .iter()
+            .enumerate()
+            .map(|(i, other)| (i, structure_similarity(source, other)))
+            // the first of two equal matches, so equations are taken in reading order
+            .reduce(|best, next| if next.1 > best.1 { next } else { best });
+        if let Some((i, similarity)) = best {
+            found.remove(i);
+            total += similarity;
+        }
+    }
+    Some(total / most as f64)
+}
+
+/// How alike two equations are, from 0 to 1, comparing each sign together with its place.
+pub fn structure_similarity(a: &str, b: &str) -> f64 {
+    let (a, b) = (maths::parts(a), maths::parts(b));
+    let longest = a.len().max(b.len());
+    if longest == 0 {
+        return 1.0;
+    }
+    1.0 - distance(&a, &b) as f64 / longest as f64
 }
 
 /// One score that went down.
@@ -479,11 +549,13 @@ pub fn compare(baseline: &Report, current: &Report) -> Vec<Regression> {
 pub fn markdown(report: &Report) -> String {
     let cell = |v: Option<f64>| v.map_or("n/a".to_string(), |x| format!("{:.1}%", x * 100.0));
     let mut out = String::from(
-        "| Scope | Characters | Numbers and symbols | Reading order | Headings |\n| --- | --- | --- | --- | --- |\n",
+        "| Scope | Characters | Numbers and symbols | Reading order | Headings | Equations |\n| --- | --- | --- | --- | --- | --- |\n",
     );
     let mut row = |scope: &str, s: &Scores, note: &str| {
-        let [a, b, c, d] = s.values().map(cell);
-        out.push_str(&format!("| {scope}{note} | {a} | {b} | {c} | {d} |\n"));
+        let [a, b, c, d, e] = s.values().map(cell);
+        out.push_str(&format!(
+            "| {scope}{note} | {a} | {b} | {c} | {d} | {e} |\n"
+        ));
     };
     row("**Overall**", &report.overall, "");
     for (name, s) in &report.categories {
@@ -518,6 +590,7 @@ mod tests {
                     kind: kind.to_string(),
                     level: (*kind == "heading").then_some(1),
                     text: text.to_string(),
+                    equations: Vec::new(),
                 })
                 .collect(),
         }
@@ -530,6 +603,7 @@ mod tests {
                 kind,
                 level: None,
                 text: text.to_string(),
+                equations: Vec::new(),
             })
             .collect()
     }
@@ -554,14 +628,14 @@ mod tests {
             ("list_item", "Next"),
         ]);
         let s = score(&e, &a);
-        assert_eq!(s.values(), [Some(1.0); 4]);
+        assert_eq!(s.values()[..4], [Some(1.0); 4]);
     }
 
     #[test]
     fn empty_output_scores_zero() {
         let e = expected(&[("heading", "Title"), ("paragraph", "V = 12 V")]);
         let s = score(&e, &[]);
-        assert_eq!(s.values(), [Some(0.0); 4]);
+        assert_eq!(s.values()[..4], [Some(0.0); 4]);
     }
 
     #[test]
@@ -628,7 +702,7 @@ mod tests {
             FixtureReport {
                 category: "c".into(),
                 error: None,
-                scores: Scores::from_values([Some(0.9), Some(1.0), None, Some(0.5)]),
+                scores: Scores::from_values([Some(0.9), Some(1.0), None, Some(0.5), None]),
             },
         );
         let baseline = summarise(fixtures.clone());
@@ -710,6 +784,40 @@ mod tests {
                 .map(|d| d.to_string())
                 .collect::<Vec<_>>()
                 .join("\n")
+        );
+    }
+
+    #[test]
+    fn a_flattened_fraction_scores_low_though_every_letter_survives() {
+        let kept = "x = \\frac{a + b}{c + d}";
+        assert_eq!(structure_similarity(kept, "x=\\frac{a+b}{c+d}"), 1.0);
+        assert!(structure_similarity(kept, "x = a + b / c + d") < 0.5);
+        // a missing minus sign and a power read as a number are each a small loss
+        assert_eq!(structure_similarity("a = -b", "a = b"), 0.75);
+        assert_eq!(structure_similarity("x^2", "x 2"), 0.5);
+    }
+
+    #[test]
+    fn lost_and_made_up_equations_both_lower_the_score() {
+        let mut suite = expected(&[("equation", "a = b")]);
+        assert_eq!(equation_structure(&suite, &[]), None);
+        suite.blocks[0].equations = vec!["a = b".into(), "x^2".into()];
+        let found = |sources: &[&str]| {
+            vec![FlatBlock {
+                kind: "paragraph",
+                level: None,
+                text: String::new(),
+                equations: sources.iter().map(|s| s.to_string()).collect(),
+            }]
+        };
+        assert_eq!(
+            equation_structure(&suite, &found(&["a = b", "x^2"])),
+            Some(1.0)
+        );
+        assert_eq!(equation_structure(&suite, &found(&["a = b"])), Some(0.5));
+        assert_eq!(
+            equation_structure(&suite, &found(&["x^2", "a = b", "y", "z"])),
+            Some(0.5)
         );
     }
 }

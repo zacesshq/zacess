@@ -15,7 +15,8 @@ flowchart LR
 The native importer and the browser share `crates/zacess-readers`. PPTX uses slide order.
 ODT and ODP use the text in the package. Plain EPUB follows the spine. RTF opens as text.
 We read XLS, XLSX, ODS, CSV and TSV as tables with the first row as column headers.
-We read DOCX paragraphs and charts in the native importer. The browser keeps Word formatting
+We read DOCX headings, paragraphs, equations and charts in the native importer. A heading is found by its
+outline level, since Word translates the names of its styles. The browser keeps Word formatting
 through Mammoth. It also accepts HTML, plain text, Markdown and pasted content.
 
 ### Charts with stored data

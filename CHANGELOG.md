@@ -6,6 +6,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-16
+
+### Added
+
+- Check PDF accessibility in the web reader. We show the same findings, page numbers and repair steps as the command line tool.
+- Clip a selection or page into a local reader tab in Chromium or Firefox. Paste an image or formatted text and see where it came from.
+- Read equations from Word, PowerPoint, OpenDocument, EPUB and web pages. They show as real mathematics, are read aloud in words and stay in both exports. The extension keeps them too.
+- Step through an equation one part at a time with the arrow keys or with buttons and hear any part or the whole.
+- Save documents in this browser with their reading place and profile. Export the library to one file and bring it back on another device.
+- Make study cards from a passage, review them when they are due, set a goal and follow a revision path. Cards export for Anki and Notion.
+- Add a translation you already have. Read it in place of the original or beside it and keep your place when you change over. Numbers that differ between the two are pointed out.
+- Record a lecture in the browser. Every few seconds are saved as you go, so a crash loses only the last moments. Nothing is uploaded.
+- Choose a voice for each language.
+- The document quality suite scores equations by structure, so a lost fraction shows up even when every letter survives.
+
+### Changed
+
+- The native Word reader finds headings by their outline level.
+
+### Fixed
+
+- A document can no longer carry markup inside an equation that would run or load something.
+- An equation written to nest without end no longer closes the app.
+
 ## [0.3.0] - 2026-12-15
 
 ### Added

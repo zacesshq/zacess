@@ -68,3 +68,16 @@ export class UserError extends Error {
 export function reason(error: unknown) {
   return error instanceof UserError ? t(error.key, error.values) : t("readError");
 }
+
+/** A length of time as a clock shows it and as a person says it. */
+export function duration(seconds: number): { shown: string; spoken: string } {
+  const whole = Math.floor(seconds);
+  const parts = [["hour", Math.floor(whole / 3600)], ["minute", Math.floor(whole / 60) % 60], ["second", whole % 60]] as const;
+  const digits = new Intl.NumberFormat(locale, { minimumIntegerDigits: 2 });
+  const said = parts.filter(([unit, value]) => value || (unit === "second" && whole < 60))
+    .map(([unit, value]) => new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "long" }).format(value));
+  return {
+    shown: parts.slice(parts[0][1] ? 0 : 1).map(([, value]) => digits.format(value)).join(":"),
+    spoken: list(said),
+  };
+}

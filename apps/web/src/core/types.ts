@@ -38,6 +38,7 @@ export interface Preset {
 }
 
 export interface Document {
+  clip?: { via: string; url?: string; page_title?: string; selection_only?: boolean; file_name?: string };
   schema_version: number;
   title: string;
   source: { file_name: string; format: string };

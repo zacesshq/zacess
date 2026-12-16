@@ -66,10 +66,29 @@ position is kept with everything else.
 
 ## Reminders without streak pressure
 
-A reminder says what is ready: how many cards are due and what would complete a goal, with "Any
-amount counts." It is given at most once a local day and never when there is nothing to say. The
-words streak, missed, broke, lost, behind, failed, must and late are never used. A test checks
-that.
+The core gives us the count of due cards and the next unfinished goal at most
+once per local day. The interface catalogue supplies the words. We show the
+current counts whenever Study opens. The browser sends no notifications.
+
+## Study in the browser
+
+Save or open a document under **My library**, then open **Study**. Select text in the reader and it becomes
+the answer. You can also choose a passage and press **Use this passage as the answer**. Shorten the answer
+to the part you want to remember, enter a question and save the card. Words you have typed are never
+replaced by a selection.
+
+Show the answer, then choose Again, Hard, Good or Easy. When nothing is due we give the date of the next
+card. Each card can be shown in the document, changed or removed. Changing a card keeps its reviews.
+Removing one asks first.
+
+Set a card goal for today or the last seven days. The revision path shows which
+sections to read, which cards to review and which headings to revisit. Mark a step
+when you are ready. We save each change to the document's library entry. A library
+backup includes the deck and plan. Removing a saved document removes both.
+
+Export cards for Anki as tab-separated text or for Notion as CSV. Export a
+revision path as Markdown. The files stay local until you choose to share them.
+Notion can sync imported material to its service.
 
 ## Storage
 

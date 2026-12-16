@@ -7,7 +7,8 @@
 //! the page refers to is ever fetched.
 
 use super::text::{clip_run, numbered_blocks};
-use super::{ClipError, collapse_spaces, shorten};
+use super::{ClipError, collapse_spaces, equations, shorten};
+use crate::maths;
 use crate::model::{
     BlockKind, Document, ListItem, Run, Script, Source, SourceFormat, TableCell, TableRow, TextRole,
 };
@@ -39,7 +40,7 @@ pub struct ClipOptions<'a> {
 // --- reading the HTML ------------------------------------------------------------------------
 
 #[derive(Debug)]
-enum NodeKind {
+pub(super) enum NodeKind {
     Element {
         name: String,
         attrs: Vec<(String, String)>,
@@ -48,17 +49,17 @@ enum NodeKind {
 }
 
 #[derive(Debug)]
-struct Node {
-    kind: NodeKind,
+pub(super) struct Node {
+    pub(super) kind: NodeKind,
     parent: usize,
-    children: Vec<usize>,
+    pub(super) children: Vec<usize>,
 }
 
 /// A page as a tree. Node 0 is a root that holds everything. A child always has a higher
 /// index than its parent, so a pass in index order sees every parent before its children.
 #[derive(Debug)]
-struct Tree {
-    nodes: Vec<Node>,
+pub(super) struct Tree {
+    pub(super) nodes: Vec<Node>,
     title: Option<String>,
 }
 
@@ -112,14 +113,14 @@ const CLOSES_P: &[&str] = &[
 ];
 
 impl Tree {
-    fn name(&self, id: usize) -> &str {
+    pub(super) fn name(&self, id: usize) -> &str {
         match &self.nodes[id].kind {
             NodeKind::Element { name, .. } => name,
             NodeKind::Text(_) => "",
         }
     }
 
-    fn attr(&self, id: usize, key: &str) -> Option<&str> {
+    pub(super) fn attr(&self, id: usize, key: &str) -> Option<&str> {
         match &self.nodes[id].kind {
             NodeKind::Element { attrs, .. } => attrs
                 .iter()
@@ -510,6 +511,41 @@ fn decode_one(text: &str) -> Option<(char, usize)> {
         "alpha" => '\u{3b1}',
         "beta" => '\u{3b2}',
         "mu" => '\u{3bc}',
+        "Gamma" => '\u{393}',
+        "Delta" => '\u{394}',
+        "Theta" => '\u{398}',
+        "Lambda" => '\u{39b}',
+        "Sigma" => '\u{3a3}',
+        "Phi" => '\u{3a6}',
+        "Psi" => '\u{3a8}',
+        "gamma" => '\u{3b3}',
+        "delta" => '\u{3b4}',
+        "epsilon" => '\u{3b5}',
+        "zeta" => '\u{3b6}',
+        "eta" => '\u{3b7}',
+        "theta" => '\u{3b8}',
+        "kappa" => '\u{3ba}',
+        "lambda" => '\u{3bb}',
+        "nu" => '\u{3bd}',
+        "xi" => '\u{3be}',
+        "rho" => '\u{3c1}',
+        "sigma" => '\u{3c3}',
+        "tau" => '\u{3c4}',
+        "phi" => '\u{3c6}',
+        "chi" => '\u{3c7}',
+        "psi" => '\u{3c8}',
+        "sum" => '\u{2211}',
+        "prod" => '\u{220f}',
+        "int" => '\u{222b}',
+        "part" => '\u{2202}',
+        "nabla" => '\u{2207}',
+        "radic" => '\u{221a}',
+        "prime" => '\u{2032}',
+        "sdot" => '\u{22c5}',
+        "equiv" => '\u{2261}',
+        "isin" => '\u{2208}',
+        "it" => '\u{2062}',
+        "af" => '\u{2061}',
         "shy" | "zwj" | "zwnj" => '\u{200b}',
         _ => return None,
     };
@@ -604,16 +640,17 @@ fn hint_words(tree: &Tree, id: usize) -> Vec<String> {
 }
 
 fn is_hidden(tree: &Tree, id: usize) -> bool {
-    if tree.attr(id, "hidden").is_some()
+    tree.attr(id, "hidden").is_some()
         || tree
             .attr(id, "aria-hidden")
             .is_some_and(|v| v.eq_ignore_ascii_case("true"))
         || tree
             .attr(id, "type")
             .is_some_and(|v| v.eq_ignore_ascii_case("hidden"))
-    {
-        return true;
-    }
+        || (is_hidden_by_style(tree, id) && !holds_equation(tree, id))
+}
+
+fn is_hidden_by_style(tree: &Tree, id: usize) -> bool {
     tree.attr(id, "style").is_some_and(|style| {
         let style: String = style
             .chars()
@@ -622,6 +659,18 @@ fn is_hidden(tree: &Tree, id: usize) -> bool {
             .to_ascii_lowercase();
         style.contains("display:none") || style.contains("visibility:hidden")
     })
+}
+
+/// Whether an element holds an equation and nothing else. Wikipedia draws each equation as a
+/// picture and hides the real one beside it, which is the one a reader needs.
+fn holds_equation(tree: &Tree, id: usize) -> bool {
+    let mut parts = tree.nodes[id].children.iter().filter(
+        |&&child| !matches!(&tree.nodes[child].kind, NodeKind::Text(t) if t.trim().is_empty()),
+    );
+    match (parts.next(), parts.next()) {
+        (Some(&only), None) => equations::is_equation(tree.name(only)),
+        _ => false,
+    }
 }
 
 /// Marks every node that is left out. Text that is visually hidden but there for screen readers,
@@ -887,7 +936,8 @@ fn push_text(runs: &mut Vec<Run>, text: &str, style: &Style) {
         }
     }
     if let Some(last) = runs.last_mut()
-        && (text.trim().is_empty() || (last.link == style.link && last.script == style.script))
+        && (text.trim().is_empty()
+            || (last.latex.is_none() && last.link == style.link && last.script == style.script))
     {
         last.text.push_str(&text);
         return;
@@ -951,7 +1001,19 @@ impl Converter<'_> {
     fn flush(&mut self) {
         let runs = std::mem::take(&mut self.runs);
         self.after_break = false;
-        if let Some(runs) = finish_runs(runs) {
+        if let Some(mut runs) = finish_runs(runs) {
+            // an equation alone in its paragraph is set on a line of its own
+            if runs.len() == 1
+                && let Some(latex) = runs[0].latex.take()
+            {
+                self.blocks.push(BlockKind::Equation {
+                    runs,
+                    latex: Some(latex),
+                    mathml: None,
+                    display: true,
+                });
+                return;
+            }
             let role = if self.quotes > 0 {
                 TextRole::Quote
             } else {
@@ -1007,6 +1069,16 @@ impl Converter<'_> {
         })
     }
 
+    /// The equation in a `math` element as a run: one line of plain text that every view can
+    /// show, with the structure beside it.
+    fn equation(&self, id: usize, style: &Style) -> Option<Run> {
+        let equation = equations::equation(self.tree, id)?;
+        let mut run = clip_run(maths::to_plain(&equation));
+        run.latex = Some(maths::to_latex(&equation));
+        run.link = style.link.clone();
+        (!run.text.is_empty()).then_some(run)
+    }
+
     /// Reads a node as block content.
     fn block(&mut self, id: usize, style: &Style, depth: usize) {
         if self.dropped[id] || depth > MAX_DEPTH + 2 {
@@ -1032,6 +1104,19 @@ impl Converter<'_> {
             return;
         }
         match name {
+            n if equations::is_equation(n) => {
+                let Some(run) = self.equation(id, style) else {
+                    return;
+                };
+                self.after_break = false;
+                if equations::is_display(self.tree, id) {
+                    self.flush();
+                    self.runs.push(run);
+                    self.flush();
+                } else {
+                    self.runs.push(run);
+                }
+            }
             "br" => {
                 if self.after_break {
                     self.flush();
@@ -1117,6 +1202,10 @@ impl Converter<'_> {
                     {
                         push_text(runs, &format!(" {alt} "), style);
                     }
+                    return;
+                }
+                if equations::is_equation(name) {
+                    runs.extend(self.equation(id, style));
                     return;
                 }
                 let inline = INLINE.contains(&name.as_str());

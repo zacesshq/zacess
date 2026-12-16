@@ -2,7 +2,7 @@
 
 Select text or leave the selection empty to take the main part of the page.
 Choose **Read the selection or page in Zacess** in the toolbar or press
-**Alt + Shift + Z** (Option + Shift + Z on a Mac). We open the result in a
+**Alt + Shift + Y** (Option + Shift + Y on a Mac). We open the result in a
 new tab with the page title and address. Browser settings and other protected
 pages cannot be clipped. Paste text into the reader instead.
 

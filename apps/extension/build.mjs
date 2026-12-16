@@ -1,10 +1,12 @@
-import { cpSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 process.chdir(fileURLToPath(new URL(".", import.meta.url)));
 const common = JSON.parse(readFileSync("manifest.json", "utf8"));
 for (const browser of ["chromium", "firefox"]) {
   const target = (process.env.ZACESS_EXTENSION_OUT || "dist") + "/" + browser;
+  // built file names change with their contents, so an older build would stay in the package
+  rmSync(target, { recursive: true, force: true });
   for (const name of ["index.html", "assets", "brand", "fonts", "ocr", "pdfjs", "manifest.webmanifest", "recorder-worklet.js"]) {
     cpSync("../web/dist/" + name, target + "/" + name, { recursive: true });
   }

@@ -101,6 +101,7 @@ async function studyProof(page, engine) {
   await press("Remove card");
   await button(page, "Remove Extra").waitFor({state: "hidden"});
   await button(page, "Show answer").focus();
+  await page.waitForFunction(() => typeof window.finishStorage === "function");
   await page.evaluate(() => {
     delete navigator.storage.persist;
     window.finishStorage();

@@ -136,6 +136,7 @@ jobs:
       - name: Use the built app in Chromium and WebKit and check it with axe
         run: |
           npx playwright install --with-deps chromium webkit
+          xvfb-run -a node apps/extension/probe.mjs
           node apps/web/scripts/check-browser.mjs
           node apps/web/scripts/check-local.mjs
           ZACESS_ENGINE=chromium node apps/web/scripts/check-recording.mjs

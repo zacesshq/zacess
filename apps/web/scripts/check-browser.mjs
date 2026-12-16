@@ -1,3 +1,4 @@
+import { checkLowVision, format } from "zacess-low-vision";
 // Opens the built app in headless Chromium and uses it as a person would: opens a text file, a PDF
 // with a text layer and a scanned page through OCR, changes the reading profile and exports HTML,
 // then reads in both high contrast, both deep contrast and both warm themes.
@@ -186,6 +187,8 @@ async function session(scheme, width) {
   for (const [name, background] of READING_THEMES) {
     await chooseTheme(page, name, background, label);
     await axe(page, `${label} ${name}`);
+    const findings = await checkLowVision(page, { strict: true });
+    if (findings.length) fail(`${label} ${name}\n${format(findings)}`);
     await page.locator("#document").screenshot({ path: join(out, `document-${name.replace(/ /g, "-").toLowerCase()}-${scheme}-${width}.png`) });
   }
 

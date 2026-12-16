@@ -31,6 +31,7 @@
     "@tesseract.js-data/urd": "^1.0.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "jszip": "3.10.2",
     "lucide-react": "^1.91.0",
     "mammoth": "^1.13.1",
     "pdfjs-dist": "^6.5.438",
@@ -38,7 +39,8 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tailwind-merge": "^3.7.3",
-    "tesseract.js": "^7.0.0"
+    "tesseract.js": "^7.0.0",
+    "zacess-confidence": "0.1.0"
   },
   "devDependencies": {
     "@babel/parser": "^8.1.7",

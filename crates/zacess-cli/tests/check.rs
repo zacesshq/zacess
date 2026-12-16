@@ -225,3 +225,28 @@ fn reference_layout_scores_against_the_hand_checked_blocks() {
     }
     assert_eq!(count, 7);
 }
+
+#[test]
+fn narrow_pipes_keep_labels_and_json_is_independent_of_display() {
+    let path = fixtures().join("slides-signals.pdf");
+    for no_colour in ["", "1"] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_zacess"));
+        command
+            .arg("check")
+            .arg(&path)
+            .env("NO_COLOR", no_colour)
+            .env("COLUMNS", "32");
+        let output = String::from_utf8(command.output().unwrap().stdout).unwrap();
+        assert!(output.contains("Place: Document\nCheck: Tags\nResult: fail"));
+        assert!(!output.contains('\x1b'));
+        assert!(
+            output
+                .lines()
+                .all(|line| line.chars().count() <= 32 || !line.contains(' '))
+        );
+        assert_eq!(
+            command.arg("--json").output().unwrap().stdout,
+            check(&path, true).stdout
+        );
+    }
+}

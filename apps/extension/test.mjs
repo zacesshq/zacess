@@ -6,8 +6,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
-const kit = process.env.ZACESS_KIT;
-const { checkLowVision } = kit ? await import(kit) : await import("../../../zacess-checks/packages/low-vision/dist/index.js");
+import { checkLowVision } from "zacess-low-vision";
 const axe = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 const extension = process.env.ZACESS_EXTENSION_OUT
   ? process.env.ZACESS_EXTENSION_OUT + "/chromium"

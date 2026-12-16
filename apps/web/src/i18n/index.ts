@@ -22,9 +22,29 @@ function valid(value: unknown): value is Locale {
 
 export let locale = load<Locale>("locale", "en-GB", (v) => valid(v) ? v : "en-GB");
 
+let updateSpeech: ((json: string) => void) | undefined;
+
+export function registerEquationMessages(update: (json: string) => void) {
+  updateSpeech = update;
+  refreshSpeech();
+}
+
+function refreshSpeech() {
+  if (!updateSpeech) return;
+  const phrases: Record<string, string> = {};
+  for (const [key, pattern] of Object.entries(english)) {
+    if (!key.startsWith("mathSpeech") || typeof pattern !== "string") continue;
+    // the core fills these slots when it visits each part of the equation
+    const slots = Object.fromEntries(Array.from(pattern.matchAll(/\{(\w+)\}/g), m => [m[1], m[0]]));
+    phrases[pattern] = t(key as MessageKey, slots);
+  }
+  updateSpeech(JSON.stringify(phrases));
+}
+
 export function chooseLocale(value: string): Locale {
   if (valid(value)) {
     locale = value;
+    refreshSpeech();
     save("locale", value);
   }
   return locale;

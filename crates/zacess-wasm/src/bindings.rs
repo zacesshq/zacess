@@ -102,3 +102,21 @@ pub fn bilingual(document: &str, to: &str, request: &str) -> Result<String, JsEr
 pub fn equation(source: &str, path: &str, to: &str) -> Result<String, JsError> {
     js(crate::equation::equation(source, path, to))
 }
+
+#[wasm_bindgen(js_name = equationMessages)]
+pub fn equation_messages(json: &str) -> Result<(), JsError> {
+    let messages = serde_json::from_str(json).map_err(|err| JsError::new(&err.to_string()))?;
+    zacess_core::maths::speech::set_messages(messages);
+    Ok(())
+}
+
+#[wasm_bindgen(js_name=translatedDownload)]
+pub fn translated_download(
+    document: &str,
+    profile: &str,
+    edition: &str,
+    modified: Option<f64>,
+) -> Result<Vec<u8>, JsError> {
+    crate::translated_download(document, profile, edition, modified.map(|n| n as u64))
+        .map_err(|e| JsError::new(&e))
+}

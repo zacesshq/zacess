@@ -12,6 +12,7 @@ name = "zacess"
 path = "src/main.rs"
 
 [dependencies]
+zacess-terminal = "=0.1.0"
 zacess-core = { path = "../zacess-core", default-features = false }
 serde_json = "1"
 

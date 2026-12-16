@@ -1,7 +1,7 @@
 import { languages, type Language } from "@/open/languages";
 import { list, locale, t } from "@/i18n";
-import "@/vendor/confidence.js";
-import type { ZacessConfidence } from "@/vendor/confidence.js";
+import "zacess-confidence";
+import type { ZacessConfidence } from "zacess-confidence";
 import { createElement, forwardRef, useCallback, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import type { ReadingProfile, Summary } from "@/core";

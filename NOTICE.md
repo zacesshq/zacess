@@ -6,12 +6,13 @@ Anyone can use, study, modify and self-host Zacess. Anyone who runs a modified v
 
 ## Third-party components
 
-Zacess depends on open-source packages that are pulled in at build time and are not vendored into this repository, apart from the font and the local confidence component listed below. Each is distributed under its own licence by its own authors. The main ones are:
+Zacess depends on open-source packages that are pulled in at build time and are not vendored into this repository, apart from the font listed below. Each is distributed under its own licence by its own authors. The main ones are:
 
-### Recognised words
+### Accessibility checks
 
-We include the Apache-2.0 Zacess Checks word converter in vendor/zacess-confidence
-and its web component in apps/web/src/vendor. Both use the [included licence](vendor/zacess-confidence/LICENSE).
+We use [Zacess Checks](https://github.com/zacesshq/checks) under Apache-2.0.
+We use `zacess-confidence` for recognised words and the review panel,
+`zacess-terminal` for PDF reports and `zacess-low-vision` for browser tests.
 
 ### The core (Rust)
 

@@ -1191,6 +1191,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8d309bcbf7a8c8c9b320728bfe9b8c49c0f177e26fd5bff47528db4cb7df8ddc"
 
 [[package]]
+name = "unicode-width"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
+
+[[package]]
 name = "uuid"
 version = "1.29.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1344,15 +1350,27 @@ dependencies = [
  "tempfile",
  "zacess-core",
  "zacess-quality",
+ "zacess-terminal",
 ]
 
 [[package]]
 name = "zacess-confidence"
 version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "62b30adcaa37c751c0985cd891de77c0db01565eb5a3c3f0244212a7edb03396"
 dependencies = [
  "roxmltree",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "zacess-contrast-core"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c125988bdf890eb278408b6f1c2c151573a952784bc1584be27d461fc8d09d74"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
@@ -1392,6 +1410,16 @@ dependencies = [
  "rxing",
  "wasm-bindgen",
  "zip",
+]
+
+[[package]]
+name = "zacess-terminal"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c941ea2246f4c0ad9246c31f9734f09ed24961a66322f3d6f47e41509b6782e0"
+dependencies = [
+ "unicode-width",
+ "zacess-contrast-core",
 ]
 
 [[package]]

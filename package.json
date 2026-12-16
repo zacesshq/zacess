@@ -8,5 +8,9 @@
   "scripts": {
     "build": "npm run build -w apps/web",
     "test": "npm test -w apps/web"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "zacess-low-vision": "0.1.0"
   }
 }

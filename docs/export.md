@@ -77,3 +77,15 @@ EPUBCHECK_JAR=/path/to/epubcheck.jar cargo test -p zacess-core export
 ## Braille
 
 Braille-ready files are described in [braille.md](braille.md).
+
+## Downloading a translation
+
+After adding a translation choose **Passages to download**. Each new document starts
+with **Original only**. Choose **Translation only** or **Original and translation together**
+before downloading HTML or EPUB. This choice is separate from the side you are reading.
+
+We put the original first in each pair. Where space allows the translation sits beside it.
+On a narrow screen it follows underneath. With styles off the passages stay in that order.
+We mark the language and direction of each passage. If a translation is missing we keep the
+original passage. We show standalone equations once. Where numbers differ we put a warning
+in words after the translation. Check both passages before sharing.

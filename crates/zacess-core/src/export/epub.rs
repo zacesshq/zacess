@@ -2,7 +2,7 @@
 //! of contents and a page list, the package file with accessibility metadata and the style sheet,
 //! all in a stored ZIP container.
 
-use super::html::{render_body, stylesheet};
+use super::html::{download_css, render_body};
 use super::zip::ZipWriter;
 use super::{ExportError, ExportOptions, escape};
 use crate::model::Document;
@@ -72,7 +72,10 @@ pub fn epub_files(
         "EPUB/content.xhtml".into(),
         content_xhtml(&title, lang, &rendered.body).into_bytes(),
     ));
-    files.push(("EPUB/style.css".into(), stylesheet(&profile).into_bytes()));
+    files.push((
+        "EPUB/style.css".into(),
+        download_css(&profile, options).into_bytes(),
+    ));
     Ok(files)
 }
 
@@ -279,7 +282,8 @@ fn content_xhtml(title: &str, lang: &str, body: &str) -> String {
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE html>\n\
          <html xmlns=\"{XHTML_NS}\" xmlns:epub=\"{EPUB_NS}\" lang=\"{lang}\" xml:lang=\"{lang}\">\n\
          <head>\n<meta charset=\"utf-8\"/>\n<title>{title}</title>\n\
-         <link rel=\"stylesheet\" type=\"text/css\" href=\"style.css\"/>\n</head>\n<body>\n{body}</body>\n</html>\n",
+         <link rel=\"stylesheet\" type=\"text/css\" href=\"style.css\"/>\n</head>\n<body dir=\"{dir}\">\n{body}</body>\n</html>\n",
+        dir = super::html::reading_direction(lang),
         lang = escape(lang),
         title = escape(title),
     )

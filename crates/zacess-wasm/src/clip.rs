@@ -46,7 +46,8 @@ pub fn capture(json: &str, recognised: &str, rtl: bool) -> Result<String> {
             let mut document = match entry.content {
                 ClipContent::Document { document } => *document,
                 ClipContent::Link { url } => {
-                    let mut document = text_to_document(&url).ok_or("empty")?;
+                    let mut document =
+                        zacess_core::clip::text::text_to_document(&url).ok_or("empty")?;
                     document.clip = Some(entry.source);
                     document
                 }

@@ -15,7 +15,7 @@ const FONT_WAIT_MS = 3000;
 
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
-async function pdfjs() {
+export async function pdfjs() {
   const lib = await import("pdfjs-dist");
   const worker = await import("pdfjs-dist/build/pdf.worker.min.mjs?url");
   lib.GlobalWorkerOptions.workerSrc = worker.default;

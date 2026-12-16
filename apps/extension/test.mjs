@@ -63,8 +63,16 @@ try {
   const worker = browser.serviceWorkers()[0] || await browser.waitForEvent("serviceworker");
   // the browser can announce the worker before its action listener is ready
   assert.ok(await worker.evaluate(() => chrome.action.onClicked.hasListeners()));
-  const commands = await worker.evaluate(() => chrome.commands.getAll());
-  assert.ok(commands.some((command) => command.name === "_execute_action" && command.shortcut));
+  // the browser gives the shortcut out while it installs the extension, which can end after the worker starts
+  const commands = await worker.evaluate(async () => {
+    for (let tries = 0; ; tries++) {
+      const all = await chrome.commands.getAll();
+      if (tries === 50 || all.some((command) => command.name === "_execute_action" && command.shortcut)) return all;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  });
+  if (!commands.some((command) => command.name === "_execute_action" && command.shortcut))
+    problems.push({ name: "shortcut", commands, browser: browser.browser().version() });
   const id = new URL(worker.url()).host;
   const source = await browser.newPage();
   const session = await browser.browser().newBrowserCDPSession();

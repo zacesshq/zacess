@@ -24,3 +24,20 @@ it("normalises the trial's operators, multi-digit readings and arrays", () => {
   expect(matrix?.marked.match(/<mtd/g)).toHaveLength(4);
   expect(pictureSource("\\begin{cases}x & y\\end{cases}")?.marked).toContain("<mtable");
 });
+
+it("keeps every column of a table or refuses the reading", () => {
+  const cells = (raw: string) => pictureSource(raw)?.marked.match(/<mtd/g)?.length;
+  // what the model wrote for two cases set close together
+  expect(cells("f = \\left\\{ \\begin{array} { c c } { x \\, \\, \\, x > 0 } \\\\ { 0 \\, \\, \\, x \\leq 0 } \\\\ \\end{array} \\right.")).toBe(4);
+  expect(cells("\\begin{array} { c c } { 1 } & { 2 } \\\\ { 3 } & { } \\\\ \\end{array}")).toBe(4);
+  expect(cells("\\left( \\begin{matrix} { 1 \\ 0 \\ 2 } \\\\ { 4 \\ 5 \\ 6 } \\\\ \\end{matrix} \\right)")).toBe(6);
+  expect(cells("\\begin{array} { l } { \\frac { 1 } { 2 } \\ 0 } \\\\ { 0 \\ \\frac { 3 } { 4 } } \\\\ \\end{array}")).toBe(4);
+  expect(cells("\\begin{matrix} { a _ { 1 } ~ a _ { 2 } } \\\\ { b _ { 1 } ~ b _ { 2 } } \\\\ \\end{matrix}")).toBe(4);
+  expect(cells("\\begin{matrix} { x } \\\\ { y } \\\\ { z } \\\\ \\end{matrix}")).toBe(3);
+  expect(cells("\\begin{matrix} { x ^ { \\, 2 } } \\\\ { y } \\\\ \\end{matrix}")).toBe(2);
+  expect(pictureSource("( \\textsc { } 7 \\textrm { } 8 \\textrm { } 9 )")).toBeNull();
+  expect(pictureSource("( 7 \\, \\enskip 8 )")).toBeNull();
+  // what it wrote for a pair of brackets with nothing between them
+  expect(pictureSource("( \\begin{array} { l } { \\ ) } \\\\ \\end{array}")).toBeNull();
+  expect(pictureSource("\\begin{array} { c c } { x y } \\\\ { z } \\\\ \\end{array}")).toBeNull();
+});

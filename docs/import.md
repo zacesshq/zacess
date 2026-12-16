@@ -80,6 +80,9 @@ from the file or a separate picture. Draw a box or use the four number fields. P
 **Read this as an equation** to load about 69 MB from the same site. We check both sets of
 weights before we read the crop in a worker. You can cancel and remove the saved data.
 
+The model can run the narrow columns of a matrix together. We split them again only when every row
+agrees. We refuse the reading when they differ or when two numbers might have become one.
+
 Check every sign against the picture. Edit the LaTeX and step through the parts before you
 accept or discard it. Acceptance adds the equation at the end of the document for export.
 The picture and reminder stay in the review panel while that document is open.

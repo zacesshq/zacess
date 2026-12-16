@@ -17,6 +17,30 @@ for(const f of files) assert.ok(statSync(join(outDir,f)).size <= 25*1024*1024,f)
 const server = await preview({root:web,build:{outDir},preview:{host:"127.0.0.1",port:0},logLevel:"error"});
 const base = server.resolvedUrls.local[0];
 
+// every letter and number has its own element, because some browsers leave bare text in a cell undrawn
+const tables = (() => {
+  const atom = v => /^[\d.]+$/.test(v) ? `<mn>${v}</mn>` : /^[a-z]+$/i.test(v) ? `<mi>${v}</mi>` : `<mo>${v.replaceAll("<","&lt;").replaceAll(">","&gt;")}</mo>`;
+  const cell = v => "<mtd>" + v.split(" ").map(part => part.includes("/")
+    ? "<mfrac>" + part.split("/").map(atom).join("") + "</mfrac>"
+    : part.includes("_") ? "<msub>" + part.split("_").map(atom).join("") + "</msub>" : atom(part)).join("") + "</mtd>";
+  const grid = rows => "<mtable>" + rows.map(row => "<mtr>" + row.map(cell).join("") + "</mtr>").join("") + "</mtable>";
+  const wrap = (a,rows,b="") => [rows.flat().length, atom(a) + grid(rows) + (b && atom(b))];
+  return [
+    ["matrix",...wrap("(",[["1","2"],["3","4"]],")")],
+    ["square",...wrap("[",[["a","b"],["c","d"]],"]")],
+    ["determinant",...wrap("|",[["a","b"],["c","d"]],"|")],
+    ["wide",...wrap("(",[["1","0","2"],["4","5","6"]],")")],
+    ["three",...wrap("[",[["1","0","0"],["0","1","0"],["0","0","1"]],"]")],
+    ["column",...wrap("(",[["x"],["y"],["z"]],")")],
+    ["row",...wrap("(",[["7","8","9"]],")")],
+    ["negative",...wrap("[",[["− 1","2"],["3","− 4"]],"]")],
+    ["decimals",...wrap("(",[["0.5","12"],["3.25","100"]],")")],
+    ["fractions",...wrap("(",[["1/2","0"],["0","3/4"]],")")],
+    ["subscripts",...wrap("(",[["a_1","a_2"],["b_1","b_2"]],")")],
+  ].concat([["cases",[["x","x > 0"],["0","x ≤ 0"]]],["three-cases",[["1","x > 0"],["0","x = 0"],["− 1","x < 0"]]]]
+    .map(([label,rows]) => [label,rows.flat().length,"<mi>f</mi><mo>=</mo><mo>{</mo>"+grid(rows)]));
+})();
+
 // sample the whole browser tree to include the worker in both engines
 function memory() {
   const rows = execFileSync("ps",["-axo","pid=,ppid=,rss="],{encoding:"utf8"}).trim().split("\n").map(s=>s.trim().split(/\s+/).map(Number));
@@ -72,24 +96,31 @@ async function run(name,browser) {
     await press(read);
     await Promise.race([edit.waitFor({timeout:90000}),panel.getByText(/could not open/).waitFor({timeout:90000}).then(()=>{ throw Error("reader failed "+errors.join()); })]);
     const row=await edit.evaluate(e=>({got:e.value,load:+e.dataset.load,ms:+e.dataset.elapsed}));
+    const cells=await panel.locator("math mtd").count();
     const rss=memory();
     peak=Math.max(peak,rss);
-    rows.push({name:label,...row,rss,accepted:await button(/Accept and/).isEnabled()});
+    rows.push({name:label,...row,rss,cells,accepted:await button(/Accept and/).isEnabled()});
     writeFileSync(path,JSON.stringify({initial,peak,requests:[...requests],rows},null,2));
     if(rows.length%24===0) console.log(rows.length);
     await press(button(/Discard this/));
+    return rows.at(-1);
   }
+  const lost = [], refused = [];
   if (!process.env.ZACESS_PHOTO_SMOKE) {
-    for(const result of results) await recognise(join(trial,"images",result.name),result.name);
-    for(const [label,html] of [["matrix","<mo>(</mo><mtable><mtr><mtd>1</mtd><mtd>2</mtd></mtr><mtr><mtd>3</mtd><mtd>4</mtd></mtr></mtable><mo>)</mo>"],
-      ["cases","<mi>f</mi><mo>=</mo><mo>{</mo><mtable><mtr><mtd><mi>x</mi></mtd><mtd><mi>x</mi><mo>&gt;</mo><mn>0</mn></mtd></mtr><mtr><mtd><mn>0</mn></mtd><mtd><mi>x</mi><mo>≤</mo><mn>0</mn></mtd></mtr></mtable>"]]) {
+    if (!process.env.ZACESS_PHOTO_TABLES) for(const result of results) await recognise(join(trial,"images",result.name),result.name);
+    for(const [label,cells,html] of tables) {
       const sample=await browser.newPage();
       await sample.setContent('<div style="width:fit-content;font:40px serif;padding:12px"><math>'+html+'</math></div>');
-      const file=join(review,name+label+".png");
+      const file=join(review,name+"-"+label+".png");
       await sample.locator("div").screenshot({path:file});
       await sample.close();
-      await recognise(file,label);
+      const row=await recognise(file,label);
+      // a table may be refused, but it may never lose a cell without a word
+      if(row.accepted && row.cells!==cells) lost.push([label,cells,row.cells,row.got]);
+      if(!row.accepted) refused.push(label);
     }
+    console.log(name,"tables refused:",refused.join(", ") || "none");
+    assert.deepEqual(lost,[]);
     for(const [index,top,width] of [[1,484,500],[2,554,540]])
       await recognise(join(repo,"tests/fixtures/notes-numbers-scan.png"),"scan"+index,[225,top,width,54]);
     const bytes=[...requests].reduce((sum,p)=>sum+statSync(join(outDir,p)).size,0);

@@ -30,6 +30,7 @@ export function Recorder({ onActive, download }: Props) {
   const [missed, setMissed] = useState(0);
   const [awake, setAwake] = useState<boolean | null>(null);
   const [quiet, setQuiet] = useState(false);
+  const [silent, setSilent] = useState(false);
   const [room, setRoom] = useState<number | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState<unknown>(null);
@@ -70,12 +71,15 @@ export function Recorder({ onActive, download }: Props) {
     setSeconds(0);
     setMissed(0);
     setQuiet(false);
+    setSilent(false);
     setPlaying(null);
     lastLoud.current = Date.now();
     const name = t("recordingName", { date: new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(Date.now()) });
     try {
       engine.current = await startRecording(name, {
-        time: (now) => { setSeconds(now); void roomLeft().then(setRoom); },
+        time: (now) => setSeconds(Math.floor(now)),
+        room: setRoom,
+        silent: setSilent,
         level: (peak) => {
           if (peak > QUIET) lastLoud.current = Date.now();
           setQuiet(Date.now() - lastLoud.current > 10_000);
@@ -144,7 +148,7 @@ export function Recorder({ onActive, download }: Props) {
               </Button>
             </div>
             <p>{t(awake ? "screenAwake" : "screenMaySleep")}</p>
-            <p role="status" className="font-bold empty:hidden">{quiet && state === "on" ? t("tooQuiet") : ""}</p>
+            <p role="status" className="font-bold empty:hidden">{state !== "on" ? "" : silent ? t("noSound") : quiet ? t("tooQuiet") : ""}</p>
             <p role="status" className="font-bold empty:hidden">{missed > 0 ? t("soundMissed", { count: Math.round(missed) }) : ""}</p>
           </div>
         ) : state === "asking" ? (

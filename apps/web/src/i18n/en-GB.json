@@ -396,6 +396,7 @@
   "screenAwake": "We are keeping the screen on while this tab is in view.",
   "screenMaySleep": "We cannot keep the screen on here. Turn off auto-lock in your device settings while you record.",
   "tooQuiet": "We can hear almost nothing. Check that the microphone is on and not covered.",
+  "noSound": "No sound is coming from the microphone, so nothing is being recorded. Check that it is connected and switched on. If this stays, stop and save and record again.",
   "soundMissed": {
     "one": "One second was not recorded. The device stopped the microphone, as it can when the tab is hidden or the screen locks.",
     "other": "{count} seconds were not recorded. The device stopped the microphone, as it can when the tab is hidden or the screen locks."

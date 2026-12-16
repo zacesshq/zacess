@@ -96,7 +96,13 @@ async function test(engine) {
   await page.keyboard.press("Enter");
   await button(page, "Stop and save").waitFor();
   await audit(page, "recording");
-  await page.waitForTimeout(2000);
+  // the clock has to move every second, although the sound is saved in larger pieces
+  const shown = [];
+  for (let i = 0; i < 12; i++) {
+    shown.push(await page.getByRole("timer").locator("span").first().textContent());
+    await page.waitForTimeout(300);
+  }
+  assert.ok(new Set(shown).size >= 3, "the clock counts up: " + shown.join(" "));
   await page.keyboard.press("Enter");
   await button(page, "Carry on").waitFor();
   await audit(page, "paused");
@@ -163,6 +169,22 @@ async function test(engine) {
   console.log(`${name}: recovered, exported, played, stopped and removed`);
 }
 
+async function silent() {
+  const context = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required"] });
+  const page = await context.newPage();
+  // a worklet with nothing joined to it hears nothing, as when a headset drops out
+  await page.addInitScript(() => {
+    AudioContext.prototype.createMediaStreamSource = function () { return { connect() {} }; };
+  });
+  await page.goto(base);
+  await page.getByText("Recordings", { exact: true }).click();
+  await button(page, "Record").click();
+  await button(page, "I have permission, start recording").click();
+  await page.getByText("No sound is coming from the microphone", { exact: false }).waitFor({ timeout: 10_000 });
+  await context.close();
+  console.log("a microphone that gives nothing is pointed out");
+}
+
 async function refused() {
   const browser = await chromium.launch();
   const page = await browser.newPage();
@@ -181,6 +203,7 @@ async function refused() {
 
 try {
   await refused();
+  await silent();
   for (const engine of process.env.ZACESS_ENGINE ? [{ chromium, webkit }[process.env.ZACESS_ENGINE]] : [chromium, webkit]) await test(engine);
 } finally {
   server.close();

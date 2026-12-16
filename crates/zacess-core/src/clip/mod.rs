@@ -10,6 +10,7 @@
 mod base64;
 mod equations;
 pub mod html;
+pub mod markdown;
 pub mod text;
 
 #[cfg(all(test, feature = "library"))]
@@ -552,7 +553,8 @@ fn file_to_document(path: &Path, tools: &Tools<'_>) -> Result<(Document, String)
         }
         "txt" | "text" | "md" | "markdown" => {
             let text = read_text(MAX_TEXT_BYTES)?;
-            let mut document = text::text_to_document(&text).ok_or(ClipError::Empty)?;
+            let mut document =
+                markdown::document(&text, &path.to_string_lossy()).ok_or(ClipError::Empty)?;
             document.title = stem.clone();
             document
         }

@@ -1,0 +1,204 @@
+import {loadAssets,removeAssets} from "@/lib/photoAssets";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
+import type { Document } from "@/core";
+import { t, type MessageKey } from "@/i18n";
+import { pictureSource } from "@/lib/photoEquation";
+import { image, pictures, type Picture } from "@/lib/pictures";
+import { Equations } from "./Equations";
+import { Button } from "./ui/button";
+
+type Box = { x:number; y:number; width:number; height:number };
+type Result = { source:string; load:number; elapsed:number; truncated:boolean };
+interface Props {
+  doc: Document;
+  file?: File;
+  accept: (next:Document) => void;
+  say?: (words:string) => void;
+}
+const fields = { x:"photoMathX", y:"photoMathY", width:"photoMathWidth", height:"photoMathHeight" } as const;
+const control = { minHeight:44, minWidth:44, maxWidth:"100%", border:"2px solid currentColor" };
+
+export default function Photo({doc,file,accept,say}: Props) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const worker = useRef<Worker | null>(null);
+  const controller = useRef<AbortController | null>(null);
+  const start = useRef<number[] | null>(null);
+  const [list,setList] = useState<Picture[]>([]);
+  const [picture,setPicture] = useState<Picture>();
+  const [box,setBox] = useState<Box>();
+  const [busy,setBusy] = useState(false);
+  const [status,setStatus] = useState<MessageKey>();
+  const [answer,setAnswer] = useState<Result>();
+  const [preview,setPreview] = useState<HTMLDivElement | null>(null);
+  const [accepted,setAccepted] = useState<{url:string; marked:string}[]>([]);
+  const parsed = answer && !answer.truncated ? pictureSource(answer.source) : null;
+  const pages = doc.pages.length;
+
+  useEffect(() => () => { controller.current?.abort(); worker.current?.terminate(); }, []);
+  useEffect(() => {
+    let current = true;
+    if (file) pictures(file,pages).then(items => {
+      if (current) setList(items);
+    }).catch(() => current && setStatus("photoMathFailed"));
+    return () => { current = false; };
+  }, [file,pages]);
+
+  useEffect(() => {
+    if (!picture) return;
+    let current = true;
+    const buffer = document.createElement("canvas");
+    setStatus("photoMathOpening");
+    setBox(undefined);
+    picture.draw(buffer).then(() => {
+      if (!current) return;
+      const el = canvas.current!;
+      const {width,height} = buffer;
+      el.width = width;
+      el.height = height;
+      el.getContext("2d")!.drawImage(buffer,0,0);
+      setBox({x:0,y:0,width,height});
+      setStatus(undefined);
+    }).catch(() => current && setStatus("photoMathFailed"));
+    return () => { current = false; };
+  },[picture]);
+
+  function cancel(message: MessageKey) {
+    controller.current?.abort();
+    worker.current?.terminate();
+    worker.current = null;
+    setBusy(false);
+    setStatus(message);
+  }
+
+  function select(next:Picture) {
+    // invalidate the old crop synchronously before the next image starts decoding
+    setBox(undefined);
+    setPicture(next);
+  }
+
+  async function read() {
+    if (!box || busy) return;
+    const pixels = canvas.current!.getContext("2d")!.getImageData(box.x,box.y,box.width,box.height);
+    setBusy(true);
+    setStatus("photoMathBusy");
+    try {
+      const url = new URL("photo/worker.mjs",document.baseURI);
+      const cold = !worker.current;
+      const job = worker.current ??= new Worker(url,{type:"module"});
+      const started = performance.now();
+      const request = controller.current = new AbortController();
+      job.onerror = () => cancel("photoMathFailed");
+      job.onmessage = ({data}) => {
+        if (worker.current !== job) return;
+        if (data.corrupt) { void removeAssets().catch(()=>{}); return; }
+        if (data.error) return cancel("photoMathFailed");
+        setBusy(false);
+        setAnswer(data);
+        setStatus(undefined);
+      };
+      const assets = cold ? await loadAssets(request.signal) : [];
+      if (worker.current !== job || request.signal.aborted) return;
+      const wait = performance.now() - started;
+      job.postMessage({pixels,assets,wait},[pixels.data.buffer,...assets]);
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      cancel("photoMathFailed");
+    }
+  }
+
+  function point(event: PointerEvent<HTMLCanvasElement>) {
+    const el = event.currentTarget;
+    const rect = el.getBoundingClientRect();
+    return [Math.min(el.width,Math.max(0,Math.round((event.clientX-rect.left)*el.width/rect.width))),
+      Math.min(el.height,Math.max(0,Math.round((event.clientY-rect.top)*el.height/rect.height)))];
+  }
+
+  function keep() {
+    if (!parsed || !box || !picture) return;
+    const el = canvas.current!;
+    const crop = document.createElement("canvas");
+    crop.width = box.width;
+    crop.height = box.height;
+    crop.getContext("2d")!.drawImage(el,-box.x,-box.y);
+    const page = doc.pages.find(p=>p.number===picture.page) ?? doc.pages[0];
+    const sx = page ? page.width/el.width : 1;
+    const sy = page ? page.height/el.height : 1;
+    const origin = { page:page?.number ?? 1, region:{ x:box.x*sx,y:box.y*sy,width:box.width*sx,height:box.height*sy } };
+    const id = doc.blocks.reduce<number>((last,b)=>Math.max(last,(b as {id:number}).id),0)+1;
+    const block = { id, origin, type:"equation", display:true, latex:parsed.source,
+      runs:[{text:parsed.step.whole,confidence:1,origin,status:"confirmed"}] };
+    accept({...doc,blocks:[...doc.blocks,block]});
+    setAccepted(items=>[...items,{url:crop.toDataURL(),marked:parsed.marked}]);
+    setAnswer(undefined);
+    setStatus("photoMathKept");
+  }
+
+  const locked = busy || !!answer;
+  const el = canvas.current;
+  return <details data-testid="photo">
+    <summary style={{minHeight:44,cursor:"pointer"}}>{t("photoMathTitle")}</summary>
+    <p>{t("photoMathSize")}</p>
+    {list.map((item,i)=><Button key={i} disabled={locked} onClick={()=>select({...item})}>
+      {t(item.page ? "photoMathPage" : "photoMathPicture",{number:i+1})}
+    </Button>)}
+    <label>{t("photoMathFile")}
+      <input style={{...control,padding:"10px 0"}} type="file" accept="image/png,image/jpeg,image/webp" disabled={locked}
+        onChange={e=>{ const f=e.target.files?.[0]; if(f) select({...image(f),name:f.name}); e.target.value=""; }}/>
+    </label>
+    <p role="status">{status && t(status)}</p>
+    <div style={{position:"relative",width:"fit-content",maxWidth:"100%"}} hidden={!box}>
+      <canvas data-source={box && picture?.name} ref={canvas} aria-label={t("photoMathCanvas")} style={{display:"block",maxWidth:"100%",touchAction:locked?"auto":"none"}}
+        onPointerDown={e=>{ if(!locked){ e.currentTarget.setPointerCapture(e.pointerId); start.current=point(e); } }}
+        onLostPointerCapture={()=>{start.current=null;}}
+        onPointerMove={e=>{
+          if(!start.current || locked) return;
+          const [x,y]=point(e);
+          const [a,b]=start.current;
+          if(x!==a && y!==b) setBox({x:Math.min(a,x),y:Math.min(b,y),width:Math.abs(x-a),height:Math.abs(y-b)});
+        }} />
+      {el && box && <span style={{position:"absolute",pointerEvents:"none",outline:"2px solid black",border:"3px dashed white",
+        left:100*box.x/el.width+"%",top:100*box.y/el.height+"%",width:100*box.width/el.width+"%",height:100*box.height/el.height+"%"}}/>}
+    </div>
+    {box && el && <fieldset disabled={locked}>
+      <legend>{t("photoMathBox")}</legend>
+      {(Object.keys(fields) as (keyof Box)[]).map(field=>{
+        const min = field==="x" || field==="y" ? 0 : 1;
+        const max = {x:el.width-1,y:el.height-1,width:el.width-box.x,height:el.height-box.y}[field];
+        return <label key={field}>{t(fields[field])}
+          <input type="number" min={min} max={max} style={{...control,width:"7em"}} value={box[field]} onChange={e=>{
+            const value = Math.min(max,Math.max(min,Number(e.target.value)));
+            const next = {...box,[field]:Math.round(value)};
+            setBox({...next,width:Math.min(next.width,el.width-next.x),height:Math.min(next.height,el.height-next.y)});
+          }}/>
+        </label>;
+      })}
+      <Button onClick={read}>{t("photoMathRead")}</Button>
+    </fieldset>}
+    {busy && <Button onClick={()=>cancel("photoMathCancelled")}>{t("photoMathCancel")}</Button>}
+    {answer && <>
+      <p>{t("photoMathCheck")}</p>
+      <label>{t("photoMathEdit")}
+        <textarea dir="ltr" style={control} data-load={answer.load} data-elapsed={answer.elapsed} value={answer.source}
+          onChange={e=>setAnswer({...answer,source:e.target.value,truncated:false})} />
+      </label>
+      {!parsed && <p role="alert">{t("photoMathRefused")}</p>}
+      <div ref={setPreview} style={{overflow:"auto"}} dangerouslySetInnerHTML={{__html:parsed?.marked ?? ""}}/>
+      {parsed && preview && <Equations key={parsed.source} equations={[{element:preview,source:parsed.source}]}
+        chosen={()=>null} show={node=>node.scrollIntoView({block:"nearest"})} say={say}/>}
+      <Button disabled={!parsed} onClick={keep}>{t("photoMathKeep")}</Button>
+      <Button onClick={()=>{setAnswer(undefined);setStatus(undefined);}}>{t("photoMathDiscard")}</Button>
+    </>}
+    <Button disabled={busy} onClick={async ()=>{
+      cancel("photoMathRemoving");
+      try {
+        await removeAssets();
+        setStatus("photoMathRemoved");
+      } catch { setStatus("photoMathFailed"); }
+    }}>{t("photoMathRemove")}</Button>
+    {accepted.map((item,i)=><figure key={i}>
+      <figcaption>{t("photoMathCheck")}</figcaption>
+      <img src={item.url} alt={t("photoMathCanvas")}/>
+      <div style={{overflow:"auto"}} dangerouslySetInnerHTML={{__html:item.marked}}/>
+    </figure>)}
+  </details>;
+}

@@ -23,7 +23,7 @@ pub mod study;
 
 use serde::{Deserialize, Serialize};
 use zacess_core::clip::html::{ClipOptions, html_to_document};
-use zacess_core::clip::text::text_to_document;
+use zacess_core::clip::markdown;
 use zacess_core::confidence::uncertain_runs;
 use zacess_core::export::html::{render_body, stylesheet};
 use zacess_core::export::{ExportOptions, to_epub, to_html};
@@ -134,7 +134,7 @@ fn scope_css(css: &str, scope: &str) -> String {
 
 /// Plain text or Markdown as a document.
 pub fn document_from_text(text: &str, file_name: &str) -> Result<String> {
-    let mut document = text_to_document(text).ok_or("The text is empty.")?;
+    let mut document = markdown::document(text, file_name).ok_or("The text is empty.")?;
     links::link_bare_addresses(&mut document);
     document.source.file_name = file_name.to_string();
     document.source.format = SourceFormat::Other;
@@ -584,4 +584,38 @@ mod tests;
 pub fn check_pdf(bytes: &[u8]) -> Result<String> {
     let report = zacess_core::import::pdf::check::check_pdf(bytes).map_err(text_error)?;
     serde_json::to_string(&report).map_err(text_error)
+}
+
+/// Only a translated download needs this choice. The original export API stays unchanged.
+pub fn translated_download(
+    json: &str,
+    profile: &str,
+    edition: &str,
+    modified: Option<u64>,
+) -> Result<Vec<u8>> {
+    let doc = read_document(json)?;
+    let profile = read_profile(profile)?;
+    let edition: zacess_core::export::Edition =
+        serde_json::from_str(edition).map_err(text_error)?;
+    let view = doc
+        .translations
+        .iter()
+        .find(|v| v.to == edition.to)
+        .ok_or("Missing translation")?;
+    let language = if edition.beside { &view.from } else { &view.to };
+    let mut options = export_options(&profile, language, modified);
+    // a title taken from the opening heading should follow its translated text
+    if !edition.beside
+        && let Some(first) = doc.blocks.first()
+        && first.text() == doc.title
+        && let Some(title) = view.blocks.get(&first.id)
+    {
+        options.title = Some(title.text.clone());
+    }
+    options.edition = Some(edition);
+    if modified.is_some() {
+        to_epub(&doc, &options).map_err(text_error)
+    } else {
+        Ok(to_html(&doc, &options).into_bytes())
+    }
 }

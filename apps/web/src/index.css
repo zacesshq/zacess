@@ -1,4 +1,13 @@
 @import "tailwindcss";
+/* the opt-in reader uses native controls and the shared button styles */
+@source not "./components/Photo.tsx";
+@source not "./lib/photoEquation.ts";
+@source not "./lib/pictures.ts";
+@source not "./lib/photoAssets.ts";
+@source not "./test/photo.test.ts";
+@source not "../photo-worker.mjs";
+@source not "../photo-build.ts";
+@source not "../scripts/check-photo.mjs";
 
 /* Atkinson Hyperlegible, served with the app (SIL Open Font Licence, public/fonts/OFL-LICENSE) */
 @font-face {

@@ -5,6 +5,44 @@
 //! out a code point.
 
 use super::{Node, accent, bounded, parse};
+use std::{cell::RefCell, collections::BTreeMap};
+
+thread_local! {
+    static MESSAGES: RefCell<BTreeMap<String,String>> = const { RefCell::new(BTreeMap::new()) };
+}
+
+/// A reader supplies its current catalogue. Native clients default to English.
+pub fn set_messages(messages: BTreeMap<String, String>) {
+    MESSAGES.with_borrow_mut(|current| *current = messages);
+}
+
+fn word(english: &str) -> String {
+    MESSAGES.with_borrow(|messages| {
+        messages
+            .get(english)
+            .cloned()
+            .unwrap_or_else(|| english.into())
+    })
+}
+
+// substitute once so a symbol from the document cannot introduce another placeholder
+fn phrase(english: &str, values: &[(&str, &str)]) -> String {
+    let template = word(english);
+    let mut result = String::new();
+    let mut rest = template.as_str();
+    while let Some((before, tail)) = rest.split_once('{') {
+        let Some((key, after)) = tail.split_once('}') else {
+            break;
+        };
+        result.push_str(before);
+        if let Some((_, value)) = values.iter().find(|(name, _)| *name == key) {
+            result.push_str(value);
+        }
+        rest = after;
+    }
+    result.push_str(rest);
+    result
+}
 
 /// Speaks an equation written as plain text or simple LaTeX.
 pub fn speak(source: &str) -> String {
@@ -16,7 +54,7 @@ pub fn speak_node(node: &Node) -> String {
     match node {
         Node::Number(n) => n.clone(),
         Node::Identifier(i) => identifier(i),
-        Node::Operator(o) => operator(o).to_string(),
+        Node::Operator(o) => word(operator(o)),
         Node::Text(t) => t.trim_start_matches('\\').to_string(),
         Node::Space => String::new(),
         Node::Row(items) => join(items.iter().enumerate().map(|(i, item)| {
@@ -35,27 +73,40 @@ pub fn speak_node(node: &Node) -> String {
             match item {
                 _ if drawn => String::new(),
                 // after a number it is a prefix, as in 10 microfarads. Elsewhere it is a letter
-                Node::Identifier(x) if x == "\u{3bc}" && !after_number => "mu".into(),
+                Node::Identifier(x) if x == "\u{3bc}" && !after_number => word("mu"),
                 _ => speak_node(item),
             }
         })),
         Node::Sub { base, sub } => match bounded(base) {
             Some("limit") => {
-                let towards = speak_node(sub).replacen(" to ", " approaches ", 1);
-                format!("the limit as {towards} of")
+                let towards = speak_node(sub).replacen(
+                    &format!(" {} ", word("to")),
+                    &format!(" {} ", word("approaches")),
+                    1,
+                );
+                phrase("the limit as {towards} of", &[("towards", &towards)])
             }
-            Some(name) => format!("the {name} over {} of", speak_node(sub)),
+            Some(name) => phrase(
+                "the {name} over {part2} of",
+                &[("name", &word(name)), ("part2", &speak_node(sub))],
+            ),
             None => join([speak_node(base), lowered(sub)]),
         },
         Node::Sup { base, sup } => match bounded(base) {
-            Some(name) => format!("the {name} to {} of", speak_node(sup)),
+            Some(name) => phrase(
+                "the {name} to {part2} of",
+                &[("name", &word(name)), ("part2", &speak_node(sup))],
+            ),
             None => power(&speak_node(base), sup),
         },
         Node::SubSup { base, sub, sup } => match bounded(base) {
-            Some(name) => format!(
-                "the {name} from {} to {} of",
-                speak_node(sub),
-                speak_node(sup)
+            Some(name) => phrase(
+                "the {name} from {part2} to {part3} of",
+                &[
+                    ("name", &word(name)),
+                    ("part2", &speak_node(sub)),
+                    ("part3", &speak_node(sup)),
+                ],
             ),
             None => power(&join([speak_node(base), lowered(sub)]), sup),
         },
@@ -65,43 +116,72 @@ pub fn speak_node(node: &Node) -> String {
         } => {
             let (n, d) = (speak_node(numerator), speak_node(denominator));
             if is_simple(numerator) && is_simple(denominator) {
-                format!("{n} over {d}")
+                phrase("{n} over {d}", &[("n", &n), ("d", &d)])
             } else {
-                format!("the fraction {n} over {d} end fraction")
+                phrase(
+                    "the fraction {n} over {d} end fraction",
+                    &[("n", &n), ("d", &d)],
+                )
             }
         }
-        Node::Sqrt(inner) => root("square", inner),
+        Node::Sqrt(inner) => root(&word("square"), inner),
         Node::Root { degree, radicand } => match speak_node(degree).as_str() {
-            "2" => root("square", radicand),
-            "3" => root("cube", radicand),
-            n if n.chars().all(|c| c.is_ascii_digit()) => root(&format!("{n}th"), radicand),
+            "2" => root(&word("square"), radicand),
+            "3" => root(&word("cube"), radicand),
+            n if n.chars().all(|c| c.is_ascii_digit()) => {
+                root(&phrase("{n}th", &[("n", n)]), radicand)
+            }
             n => root(n, radicand),
         },
         Node::Over { base, mark } => {
             let base = speak_node(base);
             match accent(mark) {
-                Some(("vec", ..)) => format!("vector {base}"),
-                Some(("ddot", ..)) => format!("{base} double dot"),
-                Some((name, ..)) => format!("{base} {name}"),
-                None => format!("{base} with {} above", speak_node(mark)),
+                Some(("vec", ..)) => phrase("vector {base}", &[("base", &base)]),
+                Some(("ddot", ..)) => phrase("{base} double dot", &[("base", &base)]),
+                Some((name, ..)) => {
+                    phrase("{base} {name}", &[("base", &base), ("name", &word(name))])
+                }
+                None => phrase(
+                    "{base} with {part2} above",
+                    &[("base", &base), ("part2", &speak_node(mark))],
+                ),
             }
         }
         Node::Under { base, mark } if matches!(&**mark, Node::Operator(o) if o == "_") => {
-            format!("{} underlined", speak_node(base))
+            phrase("{part1} underlined", &[("part1", &speak_node(base))])
         }
-        Node::Under { base, mark } => {
-            format!("{} with {} below", speak_node(base), speak_node(mark))
-        }
+        Node::Under { base, mark } => phrase(
+            "{part1} with {part2} below",
+            &[("part1", &speak_node(base)), ("part2", &speak_node(mark))],
+        ),
         Node::Matrix(rows) => {
             let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
             let (name, end) = if columns > 1 {
-                (format!("{} by {columns} matrix", rows.len()), "end matrix")
+                (
+                    phrase(
+                        "{part1} by {columns} matrix",
+                        &[
+                            ("part1", &rows.len().to_string()),
+                            ("columns", &columns.to_string()),
+                        ],
+                    ),
+                    word("end matrix"),
+                )
             } else {
-                (format!("{} rows", rows.len()), "end rows")
+                (
+                    phrase("{part1} rows", &[("part1", &rows.len().to_string())]),
+                    word("end rows"),
+                )
             };
             let rows = rows.iter().enumerate().map(|(i, row)| {
                 let cells: Vec<String> = row.iter().map(speak_node).collect();
-                format!("row {}, {}", i + 1, cells.join(", "))
+                phrase(
+                    "row {part1}, {part2}",
+                    &[
+                        ("part1", &(i + 1).to_string()),
+                        ("part2", &cells.join(", ")),
+                    ],
+                )
             });
             format!("{name}, {}, {end}", rows.collect::<Vec<_>>().join(", "))
         }
@@ -111,8 +191,15 @@ pub fn speak_node(node: &Node) -> String {
 /// A root of more than one part says where it ends, so `\sqrt{x + 1}` and `\sqrt{x} + 1` are heard
 /// as different things.
 fn root(kind: &str, inner: &Node) -> String {
-    let end = if is_simple(inner) { "" } else { " end root" };
-    format!("the {kind} root of {}{end}", speak_node(inner))
+    let end = if is_simple(inner) {
+        String::new()
+    } else {
+        format!(" {}", word("end root"))
+    };
+    phrase(
+        "the {kind} root of {part2}{end}",
+        &[("kind", kind), ("part2", &speak_node(inner)), ("end", &end)],
+    )
 }
 
 /// A subscript is said straight after its letter. One with a sign in it says where it ends, so
@@ -125,10 +212,10 @@ fn lowered(sub: &Node) -> String {
                 .iter()
                 .any(|i| matches!(i, Node::Operator(o) if o != ",")) =>
         {
-            format!("sub {spoken} end sub")
+            phrase("sub {spoken} end sub", &[("spoken", &spoken)])
         }
         // a mean or a sum would otherwise say micro for the letter that names it
-        Node::Identifier(i) if i == "\u{3bc}" => "mu".into(),
+        Node::Identifier(i) if i == "\u{3bc}" => word("mu"),
         _ => spoken,
     }
 }
@@ -155,40 +242,42 @@ fn power(base: &str, exponent: &Node) -> String {
         other => other,
     };
     match plain {
-        Node::Number(n) if n == "2" => format!("{base} squared"),
-        Node::Number(n) if n == "3" => format!("{base} cubed"),
+        Node::Number(n) if n == "2" => phrase("{base} squared", &[("base", base)]),
+        Node::Number(n) if n == "3" => phrase("{base} cubed", &[("base", base)]),
         // a lone sign marks the letter it sits on
-        Node::Operator(o) if o == "\u{2217}" => format!("{base} star"),
+        Node::Operator(o) if o == "\u{2217}" => phrase("{base} star", &[("base", base)]),
         Node::Operator(o)
             if matches!(
                 o.as_str(),
                 "\u{22a4}" | "\u{2032}" | "+" | "\u{2212}" | "\u{b0}"
             ) =>
         {
-            format!("{base} {}", operator(o))
+            format!("{base} {}", word(operator(o)))
         }
         // a sign in front is part of the number. A sum has to say where it ends
-        Node::Row(items) if items.iter().skip(1).any(|i| matches!(i, Node::Operator(_))) => {
-            format!("{base} to the power {} end power", speak_node(exponent))
-        }
-        _ => format!("{base} to the power {}", speak_node(exponent)),
+        Node::Row(items) if items.iter().skip(1).any(|i| matches!(i, Node::Operator(_))) => phrase(
+            "{base} to the power {part2} end power",
+            &[("base", base), ("part2", &speak_node(exponent))],
+        ),
+        _ => phrase(
+            "{base} to the power {part2}",
+            &[("base", base), ("part2", &speak_node(exponent))],
+        ),
     }
 }
 
 fn identifier(text: &str) -> String {
     match text {
-        "sin" => "sine".into(),
-        "cos" => "cos".into(),
-        "tan" => "tan".into(),
-        "ln" => "natural log".into(),
-        "log" => "log".into(),
-        "exp" => "exp".into(),
+        "sin" => word("sine"),
+        "cos" => word("cos"),
+        "tan" => word("tan"),
+        "ln" => word("natural log"),
+        "log" => word("log"),
+        "exp" => word("exp"),
         other => {
             let mut chars = other.chars();
             match (chars.next(), chars.next()) {
-                (Some(c), None) => symbol(c)
-                    .map(str::to_string)
-                    .unwrap_or_else(|| c.to_string()),
+                (Some(c), None) => symbol(c).map(word).unwrap_or_else(|| c.to_string()),
                 _ => other.to_string(),
             }
         }
@@ -366,14 +455,17 @@ const UNITS: &[(&str, &str)] = &[
 pub fn speak_unit(token: &str) -> Option<String> {
     let token = token.trim_end_matches(['.', ',', ';', ':']);
     if let Some((_, name)) = UNITS.iter().find(|(u, _)| *u == token) {
-        return Some((*name).to_string());
+        return Some(word(name));
     }
     let mut chars = token.chars();
     let first = chars.next()?;
     let rest: String = chars.collect();
     let (_, prefix) = PREFIXES.iter().find(|(p, _)| *p == first)?;
     let (_, name) = UNITS.iter().find(|(u, _)| *u == rest)?;
-    Some(format!("{prefix}-{name}"))
+    Some(phrase(
+        "{prefix}-{name}",
+        &[("prefix", &word(prefix)), ("name", &word(name))],
+    ))
 }
 
 /// Speaks a value with its unit, such as `4.7 kΩ` as "4.7 kilo-ohms".

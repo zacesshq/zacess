@@ -25,6 +25,15 @@ pub enum ExportError {
     NoBrailleTranslator,
 }
 
+/// A translated edition and the interface language of its number warning.
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct Edition {
+    pub to: String,
+    pub beside: bool,
+    pub warning: String,
+    pub locale: String,
+}
+
 /// How a document is exported.
 #[derive(Debug, Clone, Default)]
 pub struct ExportOptions<'a> {
@@ -39,6 +48,7 @@ pub struct ExportOptions<'a> {
     /// When the export was made, in Unix seconds. The system clock when `None`. WebAssembly in a
     /// browser has no clock of its own, so the browser build passes the page's.
     pub modified: Option<u64>,
+    pub edition: Option<Edition>,
 }
 
 impl ExportOptions<'_> {

@@ -19,6 +19,17 @@ We read DOCX headings, paragraphs, equations and charts in the native importer. 
 outline level, since Word translates the names of its styles. The browser keeps Word formatting
 through Mammoth. It also accepts HTML, plain text, Markdown and pasted content.
 
+### Equations in Markdown
+
+In a `.md` or `.markdown` file we read `$x^2$` inside a sentence. Put `$$y=4$$`
+on its own line for a displayed equation. You can also put each pair of dollar
+signs on a line of its own around a longer formula. We keep the LaTeX source
+so you can step through the parts and hear each one.
+
+We leave prices such as `$5 and $10`, shell variables such as `$HOME`, escaped
+dollars, inline code, indented code and fenced code alone. Use a backslash
+before a literal dollar next to a formula. A plain text file stays plain.
+
 ### Charts with stored data
 
 We follow internal chart relationships in DOCX, PPTX and XLSX. For ordinary series we
@@ -55,6 +66,23 @@ Encrypted PDFs are refused with a clear error rather than imported empty.
 
 Images and PDF pages with no text layer go through OCR. The engine, the thresholds that flag a
 doubtful word or number and the way OCR words become fragments are in [ocr.md](ocr.md).
+
+### Printed equations in pictures
+
+We keep this experiment out of the normal build. The model files are not in this
+repository. It needs them in `target/photo/trial` and a decision on redistribution before release. We do not support handwriting.
+With those files in place run `ZACESS_PHOTO_MATH=1 npm run build -w apps/web`. Serve
+`target/photo/build` on localhost. Run `node apps/web/scripts/check-photo.mjs chromium`
+and repeat with `webkit` for the full trial. Without an argument the test checks the normal build.
+
+Open a document and expand **Read a printed equation in a picture**. Choose a page, a picture
+from the file or a separate picture. Draw a box or use the four number fields. Press
+**Read this as an equation** to load about 69 MB from the same site. We check both sets of
+weights before we read the crop in a worker. You can cancel and remove the saved data.
+
+Check every sign against the picture. Edit the LaTeX and step through the parts before you
+accept or discard it. Acceptance adds the equation at the end of the document for export.
+The picture and reminder stay in the review panel while that document is open.
 
 ## Layout analysis
 

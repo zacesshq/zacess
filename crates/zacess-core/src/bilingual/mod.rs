@@ -12,6 +12,7 @@
 //! a number is flagged rather than trusted.
 
 use crate::assist::{self, Policy};
+use crate::clip::markdown::translated_runs;
 use crate::model::{BlockId, BlockKind, Document, ListItem, Provenance, RanOn, Run};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -386,7 +387,7 @@ fn put_words(kind: &mut BlockKind, text: &str) {
     let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
     match kind {
         BlockKind::Heading { runs, .. } | BlockKind::Paragraph { runs, .. } => {
-            *runs = vec![Run::typed(text)];
+            *runs = translated_runs(text, runs);
         }
         BlockKind::List { items, .. } => {
             if count_items(items) == lines.len() {
@@ -395,7 +396,7 @@ fn put_words(kind: &mut BlockKind, text: &str) {
                 *items = lines
                     .into_iter()
                     .map(|line| ListItem {
-                        runs: vec![Run::typed(line)],
+                        runs: translated_runs(line, &[]),
                         children: Vec::new(),
                     })
                     .collect();
@@ -415,11 +416,11 @@ fn put_words(kind: &mut BlockKind, text: &str) {
                 return;
             }
             if let Some(title) = title {
-                *caption = vec![Run::typed(title.join(" "))];
+                *caption = translated_runs(&title.join(" "), caption);
             }
             for (row, cells) in rows.iter_mut().zip(lines) {
                 for (cell, words) in row.cells.iter_mut().zip(cells) {
-                    cell.runs = vec![Run::typed(words)];
+                    cell.runs = translated_runs(words, &cell.runs);
                 }
             }
         }
@@ -435,7 +436,7 @@ fn count_items(items: &[ListItem]) -> usize {
 fn fill_items<'a>(items: &mut [ListItem], lines: &mut impl Iterator<Item = &'a str>) {
     for item in items {
         if let Some(line) = lines.next() {
-            item.runs = vec![Run::typed(line)];
+            item.runs = translated_runs(line, &item.runs);
         }
         fill_items(&mut item.children, lines);
     }

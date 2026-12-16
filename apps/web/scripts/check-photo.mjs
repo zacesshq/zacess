@@ -1,0 +1,167 @@
+import assert from "node:assert/strict";
+import {execFileSync} from "node:child_process";
+import {readFileSync, writeFileSync, statSync, readdirSync} from "node:fs";
+import {join, resolve} from "node:path";
+import {chromium, webkit} from "playwright";
+import {preview} from "vite";
+
+const web = resolve(import.meta.dirname,"..");
+const repo = resolve(web,"../..");
+const review = join(repo,"target/photo");
+const trial = join(repo,"target/photo/trial");
+const engine = process.argv[2];
+const outDir = engine ? join(review,process.env.ZACESS_PHOTO_DIR ?? "build") : join(web,"dist");
+const files = readdirSync(outDir,{recursive:true});
+if (!engine) assert.deepEqual(files.filter(f=>/photo|\.onnx$|encoder\.bin|decoder-.*bin|ort-wasm/i.test(f)),[]);
+for(const f of files) assert.ok(statSync(join(outDir,f)).size <= 25*1024*1024,f);
+const server = await preview({root:web,build:{outDir},preview:{host:"127.0.0.1",port:0},logLevel:"error"});
+const base = server.resolvedUrls.local[0];
+
+// sample the whole browser tree to include the worker in both engines
+function memory() {
+  const rows = execFileSync("ps",["-axo","pid=,ppid=,rss="],{encoding:"utf8"}).trim().split("\n").map(s=>s.trim().split(/\s+/).map(Number));
+  const tree = new Set([process.pid]);
+  let size;
+  do {
+    size=tree.size;
+    for(const [pid,parent] of rows) if(tree.has(parent)) tree.add(pid);
+  } while(size!==tree.size);
+  return rows.reduce((sum,[pid,,rss])=>sum+(tree.has(pid)&&pid!==process.pid?rss:0),0);
+}
+
+async function run(name,browser) {
+  const page = await browser.newPage();
+  const requests = new Set();
+  const errors = [];
+  page.on("pageerror", e=>errors.push(e.message));
+  page.context().on("request",r=>{
+    const url = new URL(r.url());
+    if(["http:","https:"].includes(url.protocol) && url.origin!==new URL(base).origin) errors.push(url.origin);
+    if(url.pathname.includes("/photo/") || /\.onnx$/.test(url.pathname)) requests.add(url.pathname);
+  });
+  await page.goto(base);
+  const open = path=>page.getByTestId("file-input").setInputFiles(path);
+  await open(join(web,"src/test/fixtures/notes.md"));
+  await page.locator(".zc-view").getByText(/Any periodic signal/).waitFor();
+  const panel = page.getByTestId("photo");
+  const button = text=>panel.getByRole("button",{name:text});
+  const press = locator=>locator.press("Enter");
+  if (!engine) {
+    assert.equal(await panel.count(),0);
+    assert.equal(await page.getByText("Read this as an equation").count(),0);
+    assert.equal(requests.size,0);
+    assert.deepEqual(errors,[]);
+    console.log(name,"no control, model or requests");
+    return;
+  }
+  await press(panel.locator("summary"));
+  const initial = memory();
+  let peak = initial;
+  const rows = [];
+  const results = JSON.parse(readFileSync(join(trial,"results.json")));
+  const read = button("Read this as an equation");
+  const edit = panel.locator("textarea");
+  const path = join(review,name+(process.env.ZACESS_PHOTO_DIR ?? "")+".json");
+  const input = panel.locator('input[type="file"]');
+  async function recognise(file,label,box) {
+    await input.setInputFiles(file);
+    await panel.locator('canvas[data-source="' + file.split("/").pop() + '"]').waitFor();
+    await read.waitFor();
+    if(box) for(const [i,n] of box.entries()) await panel.getByRole("spinbutton").nth(i).fill(String(n));
+    if(!rows.length) assert.equal(requests.size,0);
+    await press(read);
+    await Promise.race([edit.waitFor({timeout:90000}),panel.getByText(/could not open/).waitFor({timeout:90000}).then(()=>{ throw Error("reader failed "+errors.join()); })]);
+    const row=await edit.evaluate(e=>({got:e.value,load:+e.dataset.load,ms:+e.dataset.elapsed}));
+    const rss=memory();
+    peak=Math.max(peak,rss);
+    rows.push({name:label,...row,rss,accepted:await button(/Accept and/).isEnabled()});
+    writeFileSync(path,JSON.stringify({initial,peak,requests:[...requests],rows},null,2));
+    if(rows.length%24===0) console.log(rows.length);
+    await press(button(/Discard this/));
+  }
+  if (!process.env.ZACESS_PHOTO_SMOKE) {
+    for(const result of results) await recognise(join(trial,"images",result.name),result.name);
+    for(const [label,html] of [["matrix","<mo>(</mo><mtable><mtr><mtd>1</mtd><mtd>2</mtd></mtr><mtr><mtd>3</mtd><mtd>4</mtd></mtr></mtable><mo>)</mo>"],
+      ["cases","<mi>f</mi><mo>=</mo><mo>{</mo><mtable><mtr><mtd><mi>x</mi></mtd><mtd><mi>x</mi><mo>&gt;</mo><mn>0</mn></mtd></mtr><mtr><mtd><mn>0</mn></mtd><mtd><mi>x</mi><mo>≤</mo><mn>0</mn></mtd></mtr></mtable>"]]) {
+      const sample=await browser.newPage();
+      await sample.setContent('<div style="width:fit-content;font:40px serif;padding:12px"><math>'+html+'</math></div>');
+      const file=join(review,name+label+".png");
+      await sample.locator("div").screenshot({path:file});
+      await sample.close();
+      await recognise(file,label);
+    }
+    for(const [index,top,width] of [[1,484,500],[2,554,540]])
+      await recognise(join(repo,"tests/fixtures/notes-numbers-scan.png"),"scan"+index,[225,top,width,54]);
+    const bytes=[...requests].reduce((sum,p)=>sum+statSync(join(outDir,p)).size,0);
+    console.log({bytes,initial,peak,requests:[...requests]});
+    assert.ok(requests.has("/photo/decoder-2.bin"));
+  }
+  await open(join(repo,"tests/fixtures/handout-scan.pdf"));
+  await page.getByText("Opened handout-scan.pdf.",{exact:true}).waitFor({timeout:60000});
+  await press(panel.locator("summary"));
+  await press(button("Choose page 1"));
+  await panel.getByRole("spinbutton").first().press("ArrowUp");
+  assert.equal(await panel.getByRole("spinbutton").first().inputValue(),"1");
+  await press(read);
+  await press(button("Cancel recognition"));
+  await panel.getByText(/stopped reading/).waitFor();
+  await input.setInputFiles(join(trial,"images",results[0].name));
+  await panel.locator('canvas[data-source="' + results[0].name + '"]').waitFor();
+  await press(read);
+  await edit.fill("{");
+  assert.ok(await button(/Accept and/).isDisabled());
+  await edit.fill("q^{29}");
+  const download = async () => {
+    const pending = page.waitForEvent("download");
+    await press(page.getByRole("button",{name:"Download HTML"}));
+    return readFileSync(await (await pending).path(),"utf8");
+  };
+  assert.ok(!(await download()).includes("<mn>29</mn>"));
+  await page.evaluate(readFileSync(join(repo,"node_modules/axe-core/axe.min.js"),"utf8"));
+  const findings = await page.evaluate(async ()=>{
+    const report = await window.axe.run(document.querySelector('[data-testid="photo"]'),{
+      runOnly:{type:"tag",values:["wcag2a","wcag2aa","wcag21aa","wcag22aa"]}
+    });
+    return report.violations.map(v=>v.id);
+  });
+  assert.deepEqual(findings,[]);
+  await press(button(/Step through equations/));
+  const stage=panel.getByLabel("Equation to step through");
+  for(const key of ["ArrowDown","ArrowRight","Enter","Space"]) await stage.press(key);
+  await press(button(/Accept and/));
+  await panel.locator("figure").getByText(/Check this/).waitFor();
+  assert.ok((await download()).includes("<mn>29</mn>"));
+  await open(join(repo,"tests/fixtures/room.pptx"));
+  await page.getByText("Opened room.pptx.",{exact:true}).waitFor();
+  await press(panel.locator("summary"));
+  await press(button("Choose picture 1"));
+  await read.waitFor();
+  assert.ok(await panel.locator("canvas").isVisible());
+  assert.ok(await page.evaluate(()=>caches.has("zacess-equations-1")));
+  await press(button(/Remove the equation reader/));
+  await panel.getByText(/removed the saved/).waitFor();
+  assert.ok(!await page.evaluate(()=>caches.has("zacess-equations-1")));
+  // a corrupt cached decoder must fail before a new worker can use it
+  await page.evaluate(async ()=>{
+    const cache=await caches.open("zacess-equations-1");
+    const url=new URL("photo/decoder-2.bin",document.baseURI);
+    await cache.put(url,new Response(new Uint8Array([0])));
+  });
+  await press(read);
+  await panel.getByText(/could not open/).waitFor();
+  assert.equal(await edit.count(),0);
+  await press(button(/Remove the equation reader/));
+  await panel.getByText(/removed the saved/).waitFor();
+  assert.ok(!await page.evaluate(()=>caches.has("zacess-equations-1")));
+  assert.deepEqual(errors,[]);
+  console.log(name,"keyboard, edit, export, cancellation and removal passed");
+}
+
+try {
+  for(const name of engine?[engine]:["chromium","webkit"]) {
+    const browser = await ({chromium,webkit})[name].launch();
+    try { await run(name,browser); } finally { await browser.close(); }
+  }
+} finally {
+  await server.close();
+}

@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+### Added
+
+- Download the original, the translation or both together as HTML or EPUB. Paired passages sit side by side when there is room. A number that differs keeps its warning.
+- Read equations written between dollar signs in Markdown files. Prices, shell variables and code stay as they are.
+- Equations inside a translated sentence show as mathematics, step and read aloud as they do in the original.
+
+### Changed
+
+- `zacess check` lays out its report for a narrow window, a pipe or a screen reader. The JSON is the same as before.
+- Code blocks in Markdown files keep their lines and spacing.
+
 ## [0.4.0] - 2026-12-16
 
 ### Added

@@ -39,9 +39,8 @@ In Chromium turn on developer mode on the extensions page and load
 
 ## Check the build
 
-Build the low vision kit in a sibling checkout named `zacess-checks` with
-`npm ci --ignore-scripts` and `npm run build`. Alternatively set `ZACESS_KIT`
-to the absolute path of its built `packages/low-vision/dist/index.js`.
+Run `npm ci` at the repository root. The web and extension checks use the same
+locked version of `zacess-low-vision` with the 44 pixel target option.
 
 ```sh
 npx playwright install chromium

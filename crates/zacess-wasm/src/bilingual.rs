@@ -42,6 +42,17 @@ pub fn bilingual(document: &str, to: &str, action: &str) -> Result<String> {
             let original: Vec<Value> = bilingual::translatable_blocks(&document)
                 .map(|(id, text)| json!({"block": id, "text": text}))
                 .collect();
+            // keep a translated file's equation source across the plain pairing editor
+            let mut other = other;
+            for block in &mut other.blocks {
+                let mut next = None;
+                for run in block.runs_mut().into_iter().rev() {
+                    if let Some(latex) = &run.latex {
+                        run.text = zacess_core::clip::markdown::written(latex, next);
+                    }
+                    next = run.text.chars().next();
+                }
+            }
             let supplied: Vec<String> = bilingual::translatable_blocks(&other)
                 .map(|(_, text)| text)
                 .collect();

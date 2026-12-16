@@ -13,6 +13,7 @@ import type { ProgressListener } from "./progress";
 export type { Progress, ProgressListener } from "./progress";
 
 export interface Opened {
+  file?: File;
   document: Document;
   /** Things the person should know about the result, such as pages that could not be read. */
   notes: (() => string)[];

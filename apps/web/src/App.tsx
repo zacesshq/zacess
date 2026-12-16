@@ -2,11 +2,12 @@ import { languageName, readLanguage, type Language } from "@/open/languages";
 import { chooseLocale, locale, locales, reason, t } from "@/i18n";
 import { Direction } from "radix-ui";
 import { NativeSelect } from "@/components/ui/native-select";
-import { useCallback, useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
 import {
   checkProfile,
   defaultProfile,
   exportEpub,
+  translatedDownload,
   exportHtml,
   presets as listPresets,
   readingCss,
@@ -203,6 +204,7 @@ export default function App() {
           if (current()) setProgress(p);
         }, documentLanguage);
         if (!current()) return;
+        if (__PHOTO__) result.file = file;
         show(result);
         setProgress({ message: () => t("opened", { name: file.name }), fraction: 1 });
       } catch (e) {
@@ -263,7 +265,7 @@ export default function App() {
     if (!document_) return null;
     if (!translation || sides === "original") return readingHtml(document_, standard);
     return translationHtml(document_, translation.to, standard, sides === "both");
-  }, [document_, standard, translation, sides]);
+  }, [document_, standard, translation, sides, language]);
 
   // what to come back to once the other language is drawn
   const kept = useRef<{ spot: Spot; resume: boolean; focus: boolean } | null>(null);
@@ -328,11 +330,16 @@ export default function App() {
     show({ document: row.document, notes: [] }, row);
   }
 
-  const exportAs = (format: "html" | "epub") => {
+  const exportAs = (format: "html" | "epub", choice: Sides) => {
     if (!document_) return;
     try {
       const name = `${fileStem(document_.title)}.${format}`;
-      if (format === "html") download(name, exportHtml(document_, profile, documentLanguage), "text/html");
+      if (translation && choice !== "original") {
+        const bytes = translatedDownload(document_, profile, {
+          to: translation.to, beside: choice === "both", warning: t("checkNumbers"), locale: language,
+        }, format);
+        download(name, bytes, format === "html" ? "text/html" : "application/epub+zip");
+      } else if (format === "html") download(name, exportHtml(document_, profile, documentLanguage), "text/html");
       else download(name, exportEpub(document_, profile, documentLanguage) as Uint8Array<ArrayBuffer>, "application/epub+zip");
       setExported({ name });
     } catch {
@@ -506,7 +513,14 @@ export default function App() {
                 ) : null}
               </ReadAloudBar>
             ) : null}
-            {pdf ? <PdfReport key={pdf.sequence} file={pdf.file} /> : null}
+            {__PHOTO__ && Photo && document_ ? <>
+              {pdf ? <PdfReport key={pdf.sequence} file={pdf.file} /> : null}
+              <Suspense fallback={null}>
+                <Photo key={shownAt} doc={document_} file={opened?.file}
+                  accept={document => setOpened(now => now && { ...now, document })}
+                  say={reader.supported ? words => reader.say(words, "en-GB") : undefined} />
+              </Suspense>
+            </> : pdf ? <PdfReport key={pdf.sequence} file={pdf.file} /> : null}
             {document_?.clip ? (
               <p className="my-3 [overflow-wrap:anywhere]" data-testid="source">
                 {document_.clip.url ? (
@@ -534,6 +548,8 @@ export default function App() {
             />
             <ReadAloudPanel reader={reader} />
             <ExportPanel
+              key={shownAt + (translation?.to ?? "")}
+              withTranslation={!!translation}
               disabled={!document_}
               onExport={exportAs}
               message={exported ? (exported.name ? t("saved", { name: exported.name }) : t("exportFailed")) : ""}
@@ -573,3 +589,6 @@ export default function App() {
     </Direction.Provider>
   );
 }
+
+declare const __PHOTO__: boolean;
+const Photo = __PHOTO__ ? lazy(() => import("./components/Photo")) : null;

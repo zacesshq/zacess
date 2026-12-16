@@ -136,20 +136,13 @@ jobs:
       - name: Use the built app in Chromium and WebKit and check it with axe
         run: |
           npx playwright install --with-deps chromium webkit
+          node apps/web/scripts/check-photo.mjs
           node apps/web/scripts/check-browser.mjs
           node apps/web/scripts/check-local.mjs
+          node apps/web/scripts/check-downloads.mjs
           ZACESS_ENGINE=chromium node apps/web/scripts/check-recording.mjs
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: zacesshq/checks
-          # keep the accessibility rules stable while testing changes to the reader
-          ref: efb96078cdbc413f88334f6c13ed9aa82cf65d6a
-          path: target/checks
-          persist-credentials: false
-      - working-directory: target/checks
-        run: npm ci --ignore-scripts && npm run build
       - name: Clip local pages and check the Firefox build
         run: |
           node apps/extension/build.mjs
-          ZACESS_KIT="$PWD/target/checks/packages/low-vision/dist/index.js" node apps/extension/test.mjs
+          node apps/extension/test.mjs
           npx --yes web-ext@10.10.0 lint --source-dir apps/extension/dist/firefox

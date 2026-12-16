@@ -1,3 +1,4 @@
+import { registerEquationMessages } from "@/i18n";
 // The core, compiled from crates/zacess-wasm. Every document and profile crosses the boundary in
 // its documented JSON form (docs/document-model.md and docs/reading-profiles.md).
 import init, * as wasm from "./pkg/zacess_wasm.js";
@@ -10,7 +11,7 @@ let ready: Promise<void> | null = null;
 /** Loads the WebAssembly core once. Later calls wait for the same load. */
 export function loadCore(source?: Parameters<typeof init>[0]): Promise<void> {
   if (!ready) {
-    ready = init(source ? { module_or_path: source } : undefined).then(() => undefined);
+    ready = init(source ? { module_or_path: source } : undefined).then(() => registerEquationMessages(wasm.equationMessages));
     // a failed load can be retried, for example after the connection comes back
     ready.catch(() => {
       ready = null;
@@ -22,6 +23,7 @@ export function loadCore(source?: Parameters<typeof init>[0]): Promise<void> {
 /** Loads the core from bytes already in memory, which is how the tests run it. */
 export function loadCoreSync(bytes: BufferSource): void {
   wasm.initSync({ module: bytes });
+  registerEquationMessages(wasm.equationMessages);
   ready = Promise.resolve();
 }
 
@@ -117,4 +119,16 @@ export interface EquationStep {
 
 export function equationStep(source: string, path: number[] = [], to: EquationMove | null = null): EquationStep {
   return JSON.parse(wasm.equation(source, JSON.stringify(path), JSON.stringify(to))) as EquationStep;
+}
+
+export function translatedDownload(
+  document: Document,
+  profile: ReadingProfile,
+  edition: { to: string; beside: boolean; warning: string; locale: string },
+  format: "html" | "epub",
+): Uint8Array<ArrayBuffer> {
+  return wasm.translatedDownload(
+    JSON.stringify(document), JSON.stringify(profile), JSON.stringify(edition),
+    format === "epub" ? Math.floor(Date.now() / 1000) : undefined,
+  ) as Uint8Array<ArrayBuffer>;
 }

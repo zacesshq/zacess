@@ -7,6 +7,10 @@ target/debug/zacess check tests/fixtures/slides-signals.pdf
 target/debug/zacess check tests/fixtures/slides-signals.pdf --json
 ```
 
+We use `zacess-terminal` for the plain report. In a pipe, a narrow terminal or with
+`ZACESS_SCREEN_READER=1` we put each field on its own line. Set `COLUMNS` to the
+available width. We keep the status in words and respect `NO_COLOR`. JSON stays the same.
+
 The checker reads the original file on this device. It does not recognise text in images
 or change the file. Fix the source, export the PDF again and repeat the check.
 

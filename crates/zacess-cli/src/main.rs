@@ -39,7 +39,18 @@ fn run(args: &[std::ffi::OsString], json: bool) -> Result<ExitCode, String> {
 }
 
 fn print_report(report: &Report) {
-    println!("PDF accessibility checks. Confirm reading order with a screen reader.");
+    let width = std::env::var("COLUMNS")
+        .ok()
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(80)
+        .clamp(16, 120);
+    // keep all findings in one layout when only some of the labels would fit
+    let terminal =
+        zacess_terminal::Output::detect(&std::io::stdout(), (width < 44).then_some(true));
+    paragraph(
+        "PDF accessibility checks. Confirm reading order with a screen reader.",
+        width,
+    );
     let mut fixes = Vec::new();
     for item in &report.checks {
         let label = match item.rule {
@@ -54,14 +65,40 @@ fn print_report(report: &Report) {
         let place = item
             .page
             .map_or_else(|| "Document".into(), |n| format!("Page {n}"));
-        println!("{place} | {label} | {}. {}", item.status, item.message);
+        let fields = terminal
+            .table(
+                &["Place", "Check", "Result"],
+                &[&[&place, label, item.status]],
+            )
+            .expect("the report has three fields");
+        println!("\n{fields}");
+        paragraph(&item.message, width);
         if let Some(fix) = item.fix
             && !fixes.contains(&fix)
         {
             fixes.push(fix);
-            println!("  {fix}");
+            paragraph(fix, width);
         }
     }
+}
+
+// keep each repair below its finding even when the terminal switches to labelled rows
+fn paragraph(text: &str, width: usize) {
+    let mut used = 0;
+    for word in text.split_whitespace() {
+        let length = word.chars().count();
+        if used > 0 && used + 1 + length > width {
+            println!();
+            used = 0;
+        }
+        if used > 0 {
+            print!(" ");
+            used += 1;
+        }
+        print!("{word}");
+        used += length;
+    }
+    println!();
 }
 
 fn main() -> ExitCode {

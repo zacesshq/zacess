@@ -50,6 +50,29 @@ pub fn stylesheet(profile: &ReadingProfile) -> String {
     css
 }
 
+// the interactive reader chooses its own layout and must keep both columns aligned
+pub(super) fn download_css(profile: &ReadingProfile, options: &ExportOptions<'_>) -> String {
+    let mut css = stylesheet(profile);
+    if !options
+        .edition
+        .as_ref()
+        .is_some_and(|edition| edition.beside)
+    {
+        return css;
+    }
+    css.push_str(".zc-doc.zc-sides { max-width: 100%; }\n\
+        .zc-pair { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,24em),1fr)); column-gap: 2em; }\n\
+        .zc-pair > div { min-width: 0; overflow-wrap: anywhere; }\n");
+    css
+}
+
+pub(super) fn reading_direction(tag: &str) -> &'static str {
+    match bilingual::direction(tag) {
+        bilingual::Direction::Rtl => "rtl",
+        bilingual::Direction::Ltr => "ltr",
+    }
+}
+
 /// A complete standalone HTML document.
 pub fn to_html(document: &Document, options: &ExportOptions<'_>) -> String {
     let rendered = render_body(document, options, false);
@@ -68,10 +91,11 @@ pub fn to_html(document: &Document, options: &ExportOptions<'_>) -> String {
     format!(
         "<!DOCTYPE html>\n<html lang=\"{lang}\">\n<head>\n<meta charset=\"utf-8\"/>\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"/>\n\
-         <title>{title}</title>\n<style>\n{css}</style>\n</head>\n<body>\n{ruler}{body}</body>\n</html>\n",
+         <title>{title}</title>\n<style>\n{css}</style>\n</head>\n<body dir=\"{dir}\">\n{ruler}{body}</body>\n</html>\n",
         lang = escape(options.language()),
+        dir = reading_direction(options.language()),
         title = escape(&title),
-        css = stylesheet(&profile),
+        css = download_css(&profile, options),
         body = rendered.body,
     )
 }
@@ -81,6 +105,11 @@ pub fn to_html(document: &Document, options: &ExportOptions<'_>) -> String {
 /// With `xhtml` set, page markers also carry `epub:type`, which only an EPUB content document
 /// declares a namespace for.
 pub fn render_body(document: &Document, options: &ExportOptions<'_>, xhtml: bool) -> Rendered {
+    if let Some(edition) = &options.edition
+        && let Ok(rendered) = parallel_body(document, &edition.to, edition.beside, options, xhtml)
+    {
+        return rendered;
+    }
     let mut out = String::new();
     let mut outline = Outline::default();
     let mut previous_level = 0u8;
@@ -126,6 +155,16 @@ pub fn render_translation(
     beside: bool,
     options: &ExportOptions<'_>,
 ) -> Result<String, BilingualError> {
+    Ok(parallel_body(document, to, beside, options, false)?.body)
+}
+
+fn parallel_body(
+    document: &Document,
+    to: &str,
+    beside: bool,
+    options: &ExportOptions<'_>,
+    xhtml: bool,
+) -> Result<Rendered, BilingualError> {
     let view = bilingual::find(document, None, to)?;
     let other = bilingual::translated(document, to)?;
     let side = |tag: &str| {
@@ -133,7 +172,13 @@ pub fn render_translation(
             bilingual::Direction::Ltr => "ltr",
             bilingual::Direction::Rtl => "rtl",
         };
-        format!("lang=\"{}\" dir=\"{dir}\"", escape(tag))
+        let lang = escape(tag);
+        let xml = if xhtml {
+            format!(" xml:lang=\"{lang}\"")
+        } else {
+            String::new()
+        };
+        format!("lang=\"{lang}\" dir=\"{dir}\"{xml}")
     };
     let (from, to) = (side(&view.from), side(to));
     let mut outline = Outline::default();
@@ -144,11 +189,11 @@ pub fn render_translation(
         "<main class=\"zc-doc\">\n"
     });
     if let Some(first) = document.pages.first() {
-        page_marker(&mut out, &mut outline, first.number, false);
+        page_marker(&mut out, &mut outline, first.number, xhtml);
     }
     for (block, translated) in document.blocks.iter().zip(&other.blocks) {
         if matches!(block.kind, BlockKind::PageBreak) {
-            page_marker(&mut out, &mut outline, block.origin.page, false);
+            page_marker(&mut out, &mut outline, block.origin.page, xhtml);
             continue;
         }
         let mut draw = |block: &Block, level: usize| {
@@ -159,32 +204,58 @@ pub fn render_translation(
                 &mut levels[level],
                 block,
                 options,
-                false,
+                xhtml,
             );
             html
         };
-        let original = draw(block, 0);
-        let words = draw(translated, 1);
-        let has = view.blocks.contains_key(&block.id);
-        if matches!(block.kind, BlockKind::Equation { .. }) {
-            // an equation reads the same in every language, so it is shown once
-            let _ = write!(out, "<div {from}>{original}</div>");
+        let pair = view.blocks.get(&block.id);
+        let has = pair.is_some();
+        let mut warning = String::new();
+        if let Some(edition) = &options.edition
+            && pair.is_some_and(|p| p.numbers_differ)
+        {
+            let _ = write!(
+                warning,
+                "<p {}><strong>{}</strong></p>",
+                side(&edition.locale),
+                escape(&edition.warning)
+            );
+        }
+        if matches!(block.kind, BlockKind::Equation { .. }) || (!has && options.edition.is_some()) {
+            let original = draw(block, 0);
+            let _ = writeln!(out, "<div {from}>{original}</div>");
         } else if beside {
-            let id = format!("id=\"b{}\"", block.id);
-            let words = words.replacen(&id, &format!("id=\"t-b{}\"", block.id), 1);
+            let original = draw(block, 0);
+            // one navigation entry per pair with a distinct target for the second heading
+            let mut extra = Outline::default();
+            let mut words = String::new();
+            render_block(
+                &mut words,
+                &mut extra,
+                &mut levels[1],
+                translated,
+                options,
+                xhtml,
+            );
+            let words = words.replacen("id=\"b", "id=\"t-b", 1);
             let tag = if has { &to } else { &from };
             let _ = writeln!(
                 out,
-                "<div class=\"zc-pair\"><div data-side=\"original\" {from}>{original}</div><div data-side=\"translation\" {tag}>{words}</div></div>"
+                "<div class=\"zc-pair\"><div data-side=\"original\" {from}>{original}</div><div data-side=\"translation\" {tag}>{words}{warning}</div></div>"
             );
-        } else if has {
-            let _ = write!(out, "<div {to}>{words}</div>");
         } else {
-            let _ = write!(out, "<div {from}>{original}</div>");
+            let (shown, tag) = if has {
+                (translated, &to)
+            } else {
+                (block, &from)
+            };
+            let words = draw(shown, 0);
+            let _ = writeln!(out, "<div {tag}>{words}{warning}</div>");
         }
     }
     out.push_str("</main>\n");
-    Ok(out)
+    outline.has_mathml = out.contains("<math ");
+    Ok(Rendered { body: out, outline })
 }
 
 fn page_marker(out: &mut String, outline: &mut Outline, page: u32, xhtml: bool) {
@@ -757,6 +828,37 @@ mod tests {
     }
 
     #[test]
+    fn paired_editions_keep_one_outline_and_one_copy_of_untranslated_words() {
+        let mut doc =
+            crate::clip::markdown::document("# Circuits\n\nUse 12 V.\n\nOnly here.", "one.md")
+                .unwrap();
+        let pairs = vec![
+            (doc.blocks[0].id, "الدوائر".into()),
+            (doc.blocks[1].id, "15 V".into()),
+        ];
+        bilingual::import_pairs(&mut doc, "en-GB", "ar", pairs, "reader", 1);
+        let options = ExportOptions {
+            edition: Some(crate::export::Edition {
+                to: "ar".into(),
+                beside: true,
+                warning: "Check <numbers>".into(),
+                locale: "en-GB".into(),
+            }),
+            ..ExportOptions::default()
+        };
+        let result = render_body(&doc, &options, true);
+        assert_eq!(result.outline.headings.len(), 1);
+        assert_eq!(result.body.matches("Only here.").count(), 1);
+        assert_eq!(result.body.matches("Check &lt;numbers&gt;").count(), 1);
+        assert!(
+            result
+                .body
+                .contains("lang=\"ar\" dir=\"rtl\" xml:lang=\"ar\"")
+        );
+        assert!(result.body.contains("id=\"t-b1\""));
+    }
+
+    #[test]
     fn the_reading_ruler_is_present_only_when_the_profile_turns_it_on() {
         let html = to_html(&doc(), &ExportOptions::default());
         assert!(!html.contains("zc-ruler\" aria-hidden"));
@@ -766,9 +868,9 @@ mod tests {
             ..ExportOptions::default()
         };
         let html = to_html(&doc(), &options);
-        assert!(
-            html.contains("<body>\n<div class=\"zc-ruler\" aria-hidden=\"true\"></div>\n<main")
-        );
+        assert!(html.contains(
+            "<body dir=\"ltr\">\n<div class=\"zc-ruler\" aria-hidden=\"true\"></div>\n<main"
+        ));
         assert!(html.contains("font-size: 24pt"));
         assert!(html.contains("mix-blend-mode: screen"));
     }

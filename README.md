@@ -49,12 +49,14 @@ for the same local report as `zacess check`.
 You can paste text, formatted content or an image. The [browser extension](apps/extension/README.md)
 opens a selection or a page in a new reader tab. Choose a reading profile, listen in the
 document language and export accessible HTML or EPUB. Files are read on your device.
-Choose **My library** to save a readable copy in this browser. Select a passage and
-update the copy to keep your place and profile. Export a backup before clearing site
+Under **Settings** then **Languages and offline**, wait for **Ready to use offline** before
+disconnecting. For scans, choose the document language there and keep it first. See [reading offline](docs/browser-version.md#reading-offline).
+Choose **Save to library** to keep a readable copy in this browser. **Home** brings you back to
+the place you stopped. Export a backup before clearing site
 data or changing devices. Private windows may lose their library when closed.
 Make study cards from a passage and review them when they are due. Add a translation you already
 have and read it in place of the original or beside it. Step through an equation one part at a
-time. Record a lecture, with every few seconds saved as it goes.
+time. Record a lesson, a meeting or your own notes, with every few seconds saved as it goes.
 If you enable an online voice, its provider receives the text it reads.
 See [the browser guide](docs/browser-version.md) for supported formats and languages.
 

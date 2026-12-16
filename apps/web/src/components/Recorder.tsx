@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Circle, Pause, Play, RotateCcw, RotateCw, Square } from "lucide-react";
 import { decimal, duration, locale, reason, t, UserError } from "@/i18n";
 import { audioOf, changeRecording, cutOff, listRecordings, removeRecording, roomLeft, secondsOf, type Recording } from "@/lib/recordings";
@@ -19,9 +20,14 @@ const SKIP = 15;
 interface Props {
   onActive: (state: "on" | "paused" | null) => void;
   download: (name: string, data: BlobPart, type: string) => void;
+  /** Where the controls go while something is being recorded, so they stay on every page. */
+  bar: HTMLElement | null;
+  /** Where a message goes, so what happened to a recording is heard on whichever page it was stopped. */
+  notices: HTMLElement | null;
+  page: string;
 }
 
-export function Recorder({ onActive, download }: Props) {
+export function Recorder({ onActive, download, bar, notices, page }: Props) {
   const ids = useId();
   const [rows, setRows] = useState<Recording[]>([]);
   const [broken, setBroken] = useState<string[]>([]);
@@ -39,7 +45,7 @@ export function Recorder({ onActive, download }: Props) {
   const [naming, setNaming] = useState<{ id: string; name: string } | null>(null);
   const engine = useRef<Engine | null>(null);
   const lastLoud = useRef(0);
-  const heading = useRef<HTMLElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const first = useRef<HTMLButtonElement>(null);
 
   const refresh = async () => {
@@ -58,6 +64,8 @@ export function Recorder({ onActive, download }: Props) {
   }, []);
   useEffect(() => () => { if (playing) URL.revokeObjectURL(playing.url); }, [playing]);
   useEffect(() => onActive(state === "on" || state === "paused" ? state : null), [state]);
+
+  useEffect(() => setNotice(""), [page]);
 
   const live = state === "on" || state === "paused" || state === "saving";
   // the button that was pressed is gone, so the focus goes to the one that took its place
@@ -91,7 +99,7 @@ export function Recorder({ onActive, download }: Props) {
           setState("idle");
           setNotice(t(why === "space" ? "recordingFull" : why === "microphone" ? "microphoneGone" : "recordingSaved"));
           void refresh();
-          heading.current?.focus();
+          document.querySelector<HTMLElement>("[data-page]:not([hidden]) h1")?.focus();
         },
       });
       setState("on");
@@ -109,15 +117,13 @@ export function Recorder({ onActive, download }: Props) {
   const clock = duration(seconds);
 
   return (
-    <details className="mt-4 min-w-0 border-t-2 border-fg pt-2 [overflow-wrap:anywhere]">
-      <summary ref={heading} className="min-h-11 cursor-pointer py-2 text-xl font-bold underline">{t("recordingsHeading")}</summary>
-      <div className="grid min-w-0 gap-3 pt-2">
-        <p>{t("recordingPrivacy")}</p>
-        <p role="status" className="empty:hidden">{notice}</p>
+    <div data-recording-busy={state !== "idle" || undefined} className="grid min-w-0 gap-4 [overflow-wrap:anywhere]">
+        <h1 ref={heading} tabIndex={-1}>{t("recordingsHeading")}</h1>
+        {notices && createPortal(<p role="status" className="zc-notice empty:hidden">{notice}</p>, notices)}
         {error ? <p role="alert" className="font-bold text-danger">{reason(error)}</p> : null}
-        {live ? (
-          <div role="group" aria-label={t("recordingControls")} className="grid gap-3 rounded-md border-4 border-fg p-3">
-            <p className="flex items-center gap-2 text-lg font-bold">
+        {live ? bar && createPortal(
+          <div role="group" aria-label={t("recordingControls")} className="zc-recording">
+            <p className="flex items-center gap-2 font-bold">
               {state === "on" ? <Circle aria-hidden="true" className="size-6 fill-current" /> : <Pause aria-hidden="true" className="size-6" />}
               {t(state === "on" ? "recordingOn" : state === "paused" ? "recordingPaused" : "recordingSaving")}
             </p>
@@ -127,7 +133,7 @@ export function Recorder({ onActive, download }: Props) {
               <span className="sr-only">{t("recordedSoFar", { time: clock.spoken })}</span>
             </p>
             <div className="flex flex-wrap gap-2">
-              <Button ref={first} disabled={state === "saving"} onClick={async () => {
+              <Button ref={first} className="border-bg" disabled={state === "saving"} onClick={async () => {
                 if (state === "on") {
                   await engine.current?.pause();
                   setState("paused");
@@ -142,15 +148,15 @@ export function Recorder({ onActive, download }: Props) {
                 {state === "on" ? <Pause aria-hidden="true" /> : <Circle aria-hidden="true" className="fill-current" />}
                 {t(state === "on" ? "pauseRecording" : "resumeRecording")}
               </Button>
-              <Button variant="primary" disabled={state === "saving"} onClick={() => { setState("saving"); void engine.current?.stop(); }}>
+              <Button variant="highlight" disabled={state === "saving"} onClick={() => { setState("saving"); void engine.current?.stop(); }}>
                 <Square aria-hidden="true" />
                 {t("stopRecording")}
               </Button>
             </div>
-            <p>{t(awake ? "screenAwake" : "screenMaySleep")}</p>
+            <p className="text-sm">{t(awake ? "screenAwake" : "screenMaySleep")}</p>
             <p role="status" className="font-bold empty:hidden">{state !== "on" ? "" : silent ? t("noSound") : quiet ? t("tooQuiet") : ""}</p>
             <p role="status" className="font-bold empty:hidden">{missed > 0 ? t("soundMissed", { count: Math.round(missed) }) : ""}</p>
-          </div>
+          </div>, bar
         ) : state === "asking" ? (
           <div className="grid gap-2 rounded-md border-2 p-3">
             <h3 className="font-bold">{t("beforeRecording")}</h3>
@@ -162,7 +168,7 @@ export function Recorder({ onActive, download }: Props) {
         ) : (
           <>
             <p>{t("recordingKeepOpen")}</p>
-            <Button variant="primary" disabled={state === "starting"} onClick={() => {
+            <Button variant="highlight" className="min-h-14 justify-self-start px-6 text-lg" disabled={state === "starting"} onClick={() => {
               if (load<boolean>("recording.reminded", false, (v) => v === true)) void begin();
               else setState("asking");
             }}>
@@ -171,18 +177,19 @@ export function Recorder({ onActive, download }: Props) {
             </Button>
           </>
         )}
-        {room !== null && <p>{room < 3600 ? t("roomMinutes", { count: Math.floor(room / 60) }) : t("roomHours", { count: Math.min(100, Math.floor(room / 3600)) })}</p>}
 
         {playing && <Player key={playing.row.id} name={playing.row.name} url={playing.url} length={secondsOf(playing.row)} close={() => { setPlaying(null); heading.current?.focus(); }} />}
-        <ul className="grid gap-3">
+        {rows.length > 0 ? <ul className="zc-rows">
           {rows.filter((row) => row.id !== engine.current?.id).map((row) => {
             const length = duration(secondsOf(row));
             const cut = broken.includes(row.id);
             const elsewhere = row.ended === null && !cut;
             return (
-              <li key={row.id} className="grid min-w-0 gap-2 border-t-2 pt-3">
-                <strong><bdi>{row.name}</bdi></strong>
-                <p><span aria-hidden="true">{length.shown}</span><span className="sr-only">{length.spoken}</span></p>
+              <li key={row.id} className="grid min-w-0 gap-2">
+                <div>
+                  <h2 className="font-bold"><bdi>{row.name}</bdi></h2>
+                  <p className="text-sm text-muted tabular-nums"><span aria-hidden="true">{length.shown}</span><span className="sr-only">{length.spoken}</span>{" · "}{t("megabytes", { size: decimal(row.frames * 2 / 1e6, 1) })}</p>
+                </div>
                 {row.missedSeconds >= 1 && <p>{t("soundMissed", { count: Math.round(row.missedSeconds) })}</p>}
                 {elsewhere && <p>{t("recordingElsewhere")}</p>}
                 {cut && <>
@@ -229,9 +236,13 @@ export function Recorder({ onActive, download }: Props) {
               </li>
             );
           })}
-        </ul>
-      </div>
-    </details>
+        </ul> : state === "idle" ? <p>{t("noRecordings")}</p> : null}
+        <section className="mt-4 grid gap-2 rounded-md bg-surface p-5">
+          <h2 className="text-lg font-bold">{t("recordingHeading")}</h2>
+          <p>{t("recordingPrivacy")}</p>
+          {room !== null && <p>{room < 3600 ? t("roomMinutes", { count: Math.floor(room / 60) }) : t("roomHours", { count: Math.min(100, Math.floor(room / 3600)) })}</p>}
+        </section>
+    </div>
   );
 }
 

@@ -9,6 +9,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { extname, join, normalize, resolve } from "node:path";
 import { chromium, webkit } from "playwright";
+import { visit } from "./pages.mjs";
 
 const root = resolve(process.env.ZACESS_DIST ?? join(import.meta.dirname, "../dist"));
 const seconds = Number(process.env.ZACESS_RECORD_SECONDS ?? 17);
@@ -60,7 +61,7 @@ const launch = async (engine, profile) => {
   const page = await context.newPage();
   page.setDefaultTimeout(10_000);
   await page.goto(base);
-  await page.getByText("Recordings", { exact: true }).click();
+  await visit(page, "Recordings");
   return page;
 };
 const button = (page, name) => page.getByRole("button", { name, exact: true });
@@ -152,7 +153,7 @@ async function test(engine) {
   await button(page, "Stop and save").waitFor();
   const other = await page.context().newPage();
   await other.goto(base);
-  await other.getByText("Recordings", { exact: true }).click();
+  await visit(other, "Recordings");
   await other.getByText("Another tab is recording this now.").waitFor();
   await other.close();
   await page.bringToFront();
@@ -177,7 +178,7 @@ async function silent() {
     AudioContext.prototype.createMediaStreamSource = function () { return { connect() {} }; };
   });
   await page.goto(base);
-  await page.getByText("Recordings", { exact: true }).click();
+  await visit(page, "Recordings");
   await button(page, "Record").click();
   await button(page, "I have permission, start recording").click();
   await page.getByText("No sound is coming from the microphone", { exact: false }).waitFor({ timeout: 10_000 });
@@ -193,7 +194,7 @@ async function refused() {
     navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException("", "NotAllowedError"));
   });
   await page.goto(base);
-  await page.getByText("Recordings", { exact: true }).click();
+  await visit(page, "Recordings");
   await button(page, "Record").click();
   await button(page, "I have permission, start recording").click();
   await page.getByRole("alert").filter({ hasText: "The microphone is blocked." }).waitFor({ timeout: 5000 });

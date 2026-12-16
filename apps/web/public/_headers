@@ -6,3 +6,12 @@
   X-Content-Type-Options: nosniff
   Permissions-Policy: camera=(), microphone=(self), geolocation=()
   Cross-Origin-Opener-Policy: same-origin
+
+/sw.js
+  Cache-Control: no-cache, must-revalidate
+/
+  Cache-Control: no-cache, must-revalidate
+/index.html
+  Cache-Control: no-cache, must-revalidate
+/ocr/lang/*
+  Cache-Control: no-store

@@ -109,12 +109,12 @@ async function clip(tab) {
   const recipient = await chrome.tabs.create({ url: "about:blank" });
   pending.set(recipient.id, envelope);
   setTimeout(() => pending.delete(recipient.id), 30000);
-  await chrome.tabs.update(recipient.id, { url: reader });
+  await chrome.tabs.update(recipient.id, { url: reader + "#home" });
 }
 
 chrome.action.onClicked.addListener(clip);
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
-  if (sender.id !== chrome.runtime.id || sender.url !== reader || sender.frameId !== 0 ||
+  if (sender.id !== chrome.runtime.id || sender.url?.split("#")[0] !== reader || sender.frameId !== 0 ||
       !sender.tab || message?.version !== 1 || message.ready !== true) return;
   const envelope = pending.get(sender.tab.id);
   if (!envelope) return;

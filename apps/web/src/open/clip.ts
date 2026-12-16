@@ -65,7 +65,7 @@ let pending: Promise<Document> | undefined;
 export function receiveClip(): Promise<Document> | undefined {
   if (!["chrome-extension:", "moz-extension:"].includes(location.protocol)) return;
   const runtime = (globalThis as { chrome?: { runtime?: Runtime } }).chrome?.runtime;
-  if (!runtime?.id || runtime.getURL("index.html") !== location.href) return;
+  if (!runtime?.id || runtime.getURL("index.html") !== location.href.split("#")[0]) return;
   return pending ??= runtime.sendMessage(runtime.id, { version: 1, ready: true })
     .then((reply) => readReply(reply, runtime.id))
     .catch((cause) => { throw cause instanceof UserError ? cause : new UserError("clipFailed"); });

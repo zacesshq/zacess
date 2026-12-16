@@ -3,13 +3,17 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "@/App";
 import { copyrightYears } from "@/lib/site";
-import { axeViolations, openFixture } from "./helpers";
+import { axeViolations, openFixture, openTool, startAt } from "./helpers";
 import { installSpeech, removeSpeech } from "./speech-mock";
 
+const PAGES = ["#home", "#library", "#recordings", "#study", ...["reading", "colours", "voice", "languages", "storage", "about"].map((part) => `#settings/${part}`)];
+
 describe("axe-core", () => {
-  it("finds no WCAG 2.2 A or AA violations on the first screen", async () => {
+  it.each(PAGES)("finds no WCAG 2.2 A or AA violations on %s", async (address) => {
+    startAt(address);
     render(<App />);
     expect(await axeViolations()).toEqual([]);
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
   });
 
   it("finds none with a document open, read aloud available and the ruler on", async () => {
@@ -18,6 +22,7 @@ describe("axe-core", () => {
       const user = userEvent.setup();
       render(<App />);
       await openFixture(user, "lab.html");
+      await openTool(user, "Text");
       await user.click(screen.getByRole("radio", { name: "Low Vision" }));
       expect(await axeViolations()).toEqual([]);
     } finally {
@@ -29,6 +34,7 @@ describe("axe-core", () => {
     const user = userEvent.setup();
     render(<App />);
     await openFixture(user, "lab.html");
+    await openTool(user, "Text");
     await user.click(screen.getByRole("radio", { name: "Gentle Warm" }));
     expect(await axeViolations()).toEqual([]);
     const themes = screen.getByRole("radiogroup", { name: "Colour theme" });
@@ -40,6 +46,7 @@ describe("axe-core", () => {
 
   it("finds none in the dark theme after an error", async () => {
     const user = userEvent.setup({ applyAccept: false });
+    startAt("#settings/colours");
     render(<App />);
     await user.click(screen.getByRole("button", { name: /Colour mode/ }));
     await user.click(await screen.findByRole("menuitemradio", { name: "Dark" }));
@@ -48,26 +55,28 @@ describe("axe-core", () => {
     expect(await axeViolations()).toEqual([]);
   });
 
-  it("has one h1, a banner, a main landmark and a footer, with links to the website", () => {
+  it("has one h1, a menu and a main landmark, with a link to the website", () => {
     render(<App />);
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
-    expect(screen.getByRole("banner")).toBeInTheDocument();
     expect(screen.getByRole("main")).toBeInTheDocument();
-    expect(screen.getByRole("contentinfo")).toBeInTheDocument();
+    const menu = screen.getByRole("navigation", { name: "Pages" });
+    expect(within(menu).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual([
+      "https://zacess.com", "#home", "#library", "#recordings", "#study", "#settings",
+    ]);
+    expect(within(menu).getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "Zacess home" })).toHaveAttribute("href", "https://zacess.com");
-    expect(screen.getByRole("link", { name: "About Zacess" })).toHaveAttribute("href", "https://zacess.com");
   });
 
-  it("has a footer with the copyright line, the licence and links to the website and GitHub, in order", () => {
+  it("has the copyright line, the licence and links to the website and GitHub, in order", () => {
+    startAt("#settings/about");
     render(<App />);
-    const footer = screen.getByRole("contentinfo");
+    const footer = screen.getByRole("main");
     expect(footer).toHaveTextContent(/Copyright 2026( to \d{4})? Zacess\. Zacess is free software under the GNU Affero General Public License v3\.0\./);
-    expect(within(footer).getByRole("link", { name: "GNU Affero General Public License v3.0" })).toHaveAttribute(
-      "href",
-      "https://github.com/zacesshq/zacess/blob/main/LICENSE",
-    );
+    const licence = within(footer).getByRole("link", { name: "GNU Affero General Public License v3.0" });
+    expect(licence).toHaveAttribute("href", "https://github.com/zacesshq/zacess/blob/main/LICENSE");
     const nav = within(footer).getByRole("navigation", { name: "Footer" });
     expect(within(nav).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["Zacess website", "https://zacess.com"],
       ["Docs", "https://zacess.com/docs/"],
       ["Privacy", "https://zacess.com/privacy/"],
       ["Accessibility", "https://zacess.com/accessibility/"],
@@ -76,7 +85,7 @@ describe("axe-core", () => {
       ["Source code", "https://github.com/zacesshq/zacess"],
       ["Report a problem", "https://github.com/zacesshq/zacess/issues/new/choose"],
     ]);
-    for (const link of within(footer).getAllByRole("link")) {
+    for (const link of [licence, ...within(nav).getAllByRole("link")]) {
       // every footer link leaves the app, so none passes the app's address on
       expect(link).toHaveAttribute("rel", "noreferrer");
       expect(link.getAttribute("href")).toMatch(/^https:\/\/(zacess\.com|github\.com\/zacesshq\/zacess)(\/|$)/);
@@ -87,8 +96,9 @@ describe("axe-core", () => {
 
   it("reaches every footer link in order with the keyboard", async () => {
     const user = userEvent.setup();
+    startAt("#settings/about");
     render(<App />);
-    const footer = screen.getByRole("contentinfo");
+    const footer = screen.getByRole("main");
     within(footer).getByRole("link", { name: "GNU Affero General Public License v3.0" }).focus();
     for (const link of within(within(footer).getByRole("navigation", { name: "Footer" })).getAllByRole("link")) {
       await user.tab();
@@ -102,26 +112,28 @@ describe("axe-core", () => {
     expect(copyrightYears(2026)).toMatch(/^2026( to \d{4})?$/);
   });
 
-  it("states the privacy promise once, in the footer", () => {
+  it("states the privacy promise once on the first page and once about the app", () => {
+    const { unmount } = render(<App />);
+    expect(screen.getAllByText(/We read files here\. We keep settings/).filter((el) => !el.closest("[hidden]"))).toHaveLength(1);
+    unmount();
+    startAt("#settings/about");
     render(<App />);
-    const text = document.body.textContent ?? "";
-    expect(screen.getByRole("contentinfo")).toHaveTextContent("We read files here. We keep settings");
-    for (const repeat of [/never leave/i, /We read files here/i, /on this device/i, /keep everything here/i]) {
-      expect(text.match(new RegExp(repeat.source, "gi"))?.length ?? 0).toBeLessThanOrEqual(1);
-    }
-    expect(text.match(/never leave/gi)).toBeNull();
-    expect(text.match(/on this device/gi)).toBeNull();
+    expect(screen.getAllByText(/We read files here\. We keep settings/).filter((el) => !el.closest("[hidden]"))).toHaveLength(1);
+    expect(document.body.textContent).not.toMatch(/never leave/i);
   });
 
-  it("finds none with the theme menu open and with the panel hidden", async () => {
+  it("finds none with the theme menu open and with each tool open", async () => {
     const user = userEvent.setup();
+    startAt("#settings/colours");
     render(<App />);
     await user.click(screen.getByRole("button", { name: /Colour mode/ }));
     await screen.findByRole("menu");
     expect(await axeViolations()).toEqual([]);
     await user.keyboard("{Escape}");
     await openFixture(user, "notes.md");
-    await user.click(screen.getByRole("button", { name: "Hide panel" }));
-    expect(await axeViolations()).toEqual([]);
+    for (const tool of ["Contents", "Text", "Voice", "Translate", "Cards", "Download"]) {
+      await openTool(user, tool);
+      expect(await axeViolations()).toEqual([]);
+    }
   });
 });

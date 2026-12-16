@@ -1,19 +1,22 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "@/App";
 import { defaultProfile } from "@/core";
-import { openFixture } from "./helpers";
+import { openFixture, openTool, startAt } from "./helpers";
 
 function viewCss(): string {
   return document.querySelector(".zc-view style")?.textContent ?? "";
 }
 
 describe("reading profiles", () => {
+  beforeEach(() => startAt("#settings/reading"));
+
   it("applies a preset from the core to the reading view", async () => {
     const user = userEvent.setup();
     render(<App />);
     await openFixture(user, "notes.md");
+    await openTool(user, "Text");
     const presets = screen.getByRole("radiogroup", { name: "Reading profile" });
     await user.click(within(presets).getByRole("radio", { name: "Low Vision" }));
     const css = viewCss();

@@ -4,12 +4,13 @@ import userEvent from "@testing-library/user-event";
 import App from "@/App";
 import { isWebLink, shownAddress } from "@/lib/links";
 import { sentencesOf, speakLink } from "@/lib/speech";
-import { axeViolations, openFixture, reading } from "./helpers";
+import { axeViolations, openFixture, openTool, reading } from "./helpers";
 import { installSpeech, removeSpeech } from "./speech-mock";
 
 afterEach(() => removeSpeech());
 
 async function paste(user: ReturnType<typeof userEvent.setup>, text: string) {
+  await user.click(screen.getByRole("button", { name: "Paste text" }));
   await user.type(screen.getByLabelText("Paste text or a copied web page"), text);
   await user.click(screen.getByRole("button", { name: "Read pasted text" }));
 }
@@ -99,6 +100,7 @@ describe("links", () => {
     const user = userEvent.setup();
     render(<App />);
     await openFixture(user, "links.html", "text/html");
+    await openTool(user, "Voice");
     const setting = screen.getByRole("switch", { name: "Read web addresses aloud" });
     expect(setting).not.toBeChecked();
     await user.click(screen.getByRole("button", { name: "Play" }));

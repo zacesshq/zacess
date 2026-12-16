@@ -42,7 +42,7 @@ export function Translation({ document, language, translation, onChange }: Props
   const [removing, setRemoving] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const summary = useRef<HTMLElement>(null);
+  const summary = useRef<HTMLHeadingElement>(null);
   const run = useRef(0);
 
   const focusHeading = () => requestAnimationFrame(() => heading.current?.focus());
@@ -115,9 +115,9 @@ export function Translation({ document, language, translation, onChange }: Props
   const other = draft && languages[draft.to];
 
   return (
-    <details className="mt-4 min-w-0 border-t-2 border-fg pt-2 [overflow-wrap:anywhere]">
-      <summary ref={summary} className="min-h-11 cursor-pointer py-2 text-xl font-bold underline">{t("translationHeading")}</summary>
-      <div className="grid min-w-0 gap-3 pt-2">
+    <section aria-labelledby={`${ids}-title`} className="grid min-w-0 gap-3 [overflow-wrap:anywhere]">
+      <h2 ref={summary} id={`${ids}-title`} tabIndex={-1} className="text-xl font-bold">{t("translationHeading")}</h2>
+      <div className="grid min-w-0 gap-3">
         <p role="status" className="empty:hidden">{progress ? progress.message() : notice}</p>
         {error ? <p role="alert" className="font-bold text-danger">{reason(error)}</p> : null}
         {draft && other ? (
@@ -224,6 +224,6 @@ export function Translation({ document, language, translation, onChange }: Props
           </>
         )}
       </div>
-    </details>
+    </section>
   );
 }

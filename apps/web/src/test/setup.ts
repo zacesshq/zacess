@@ -25,6 +25,7 @@ Element.prototype.scrollIntoView ??= function scrollIntoView() {};
 Element.prototype.hasPointerCapture ??= () => false;
 Element.prototype.releasePointerCapture ??= () => {};
 Element.prototype.setPointerCapture ??= () => {};
+window.scrollTo = () => {};
 globalThis.requestAnimationFrame ??= (callback: FrameRequestCallback) => setTimeout(() => callback(0), 0) as unknown as number;
 
 afterEach(() => {
@@ -34,6 +35,7 @@ afterEach(() => {
   } catch {
     // storage may be unavailable, which the app handles
   }
+  history.replaceState(null, "", "/");
   document.documentElement.removeAttribute("data-theme");
   vi.restoreAllMocks();
 });

@@ -1,48 +1,56 @@
 import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "@/App";
-import { openFixture } from "./helpers";
+import { openFixture, openTool } from "./helpers";
 
-describe("the side panel", () => {
-  it("has no toggle until a document is open", () => {
+const tools = () => within(screen.getByRole("group", { name: "Reader tools" })).getAllByRole("button");
+
+describe("the reader's tools", () => {
+  it("has none until a document is open", () => {
     render(<App />);
-    expect(screen.queryByRole("button", { name: "Hide panel" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Reader tools" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Choose a file" })).toBeVisible();
   });
 
-  it("hides and shows the controls, keeping the focus on the toggle", async () => {
+  it("starts with the document alone and opens one tool at a time", async () => {
     const user = userEvent.setup();
     render(<App />);
     await openFixture(user, "notes.md");
-    const toggle = screen.getByRole("button", { name: "Hide panel" });
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
-    for (const id of toggle.getAttribute("aria-controls")!.split(" ")) expect(document.getElementById(id)).not.toBeNull();
+    expect(tools().map((tool) => tool.getAttribute("aria-expanded"))).toEqual(Array(6).fill("false"));
+    for (const tool of tools()) expect(document.getElementById(tool.getAttribute("aria-controls")!)).not.toBeNull();
 
-    await user.click(toggle);
-    const show = screen.getByRole("button", { name: "Show panel" });
-    expect(show).toHaveAttribute("aria-expanded", "false");
-    expect(show).toHaveFocus();
-    expect(screen.queryByRole("button", { name: "Choose a file" })).not.toBeInTheDocument();
+    await openTool(user, "Text");
+    expect(screen.getByRole("region", { name: "Reading settings" })).toBeVisible();
+    await openTool(user, "Download");
     expect(screen.queryByRole("region", { name: "Reading settings" })).not.toBeInTheDocument();
+    expect(tools().filter((tool) => tool.getAttribute("aria-expanded") === "true")).toHaveLength(1);
     expect(screen.getByRole("region", { name: /Document/ })).toBeInTheDocument();
-    expect(window.localStorage.getItem("zacess.panel")).toBe("false");
-
-    await user.click(show);
-    expect(screen.getByRole("button", { name: "Hide panel" })).toHaveFocus();
-    expect(screen.getByRole("button", { name: "Choose a file" })).toBeInTheDocument();
-    expect(window.localStorage.getItem("zacess.panel")).toBe("true");
   });
 
-  it("remembers the choice for the next document", async () => {
-    window.localStorage.setItem("zacess.panel", "false");
+  it("closes with its button or Escape and gives the focus back", async () => {
     const user = userEvent.setup();
     render(<App />);
-    // with nothing open, the way to open a document is always shown
-    expect(screen.getByRole("button", { name: "Choose a file" })).toBeInTheDocument();
     await openFixture(user, "notes.md");
-    expect(screen.getByRole("button", { name: "Show panel" })).toHaveAttribute("aria-expanded", "false");
-    // the status of what was opened stays visible with the panel hidden
-    expect(screen.getByText("Opened notes.md.")).toBeVisible();
+    const text = within(screen.getByRole("group", { name: "Reader tools" })).getByRole("button", { name: "Text" });
+    await user.click(text);
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(text).toHaveFocus();
+    expect(text).toHaveAttribute("aria-expanded", "false");
+    await user.click(text);
+    screen.getByRole("slider", { name: "Text size" }).focus();
+    await user.keyboard("{Escape}");
+    expect(text).toHaveFocus();
+  });
+
+  it("lists the headings of the document", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await openFixture(user, "notes.md");
+    await openTool(user, "Contents");
+    const contents = screen.getByRole("navigation", { name: "Contents" });
+    expect(within(contents).getAllByRole("button").map((b) => b.textContent)).toEqual(
+      [...document.querySelectorAll(".zc-doc :is(h2, h3, h4, h5, h6)")].map((h) => h.textContent),
+    );
   });
 });

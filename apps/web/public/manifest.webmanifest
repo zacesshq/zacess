@@ -3,6 +3,8 @@
   "short_name": "Zacess",
   "description": "Turns PDFs, scans, Word files and web pages into readable, high-contrast documents in your own reading profile.",
   "lang": "en-GB",
+  "id": "./",
+  "dir": "ltr",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

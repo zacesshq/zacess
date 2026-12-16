@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 import axe from "axe-core";
 
@@ -30,4 +30,14 @@ export async function axeViolations(root: Element = document.body) {
     rules: { "color-contrast": { enabled: false } },
   });
   return results.violations.map((v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target.join(" ")).join(", ")})`);
+}
+
+/** Opens one of the tools beside the document. */
+export async function openTool(user: UserEvent, name: string) {
+  await user.click(within(screen.getByRole("group", { name: "Reader tools" })).getByRole("button", { name }));
+}
+
+/** Starts the next render on this page, as a link or a reload would. */
+export function startAt(address: string) {
+  history.replaceState(null, "", address);
 }

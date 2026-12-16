@@ -1,25 +1,25 @@
 import { languages, languageName, readLanguage, type Language } from "@/open/languages";
 import { NativeSelect } from "@/components/ui/native-select";
 import { t } from "@/i18n";
-import { useId, useRef, useState, type ChangeEvent, type ClipboardEvent, type DragEvent } from "react";
-import { Camera, ClipboardPaste, FileUp } from "lucide-react";
+import { useEffect, useId, useRef, useState, type ChangeEvent, type ClipboardEvent } from "react";
+import { flushSync } from "react-dom";
+import { Mic, Camera, ClipboardPaste, FileUp } from "lucide-react";
 import { ACCEPT, CAMERA_ACCEPT } from "@/open";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { useCoarsePointer } from "@/lib/pointer";
-import { Section } from "./Section";
 
 interface Props {
   language: Language;
-  onLanguage: (value: Language) => void;
+  record: () => void;
   busy: boolean;
   onFile: (file: File) => void;
   onImage: (file: File) => void;
   onPaste: (text: string, html: string | null) => void;
 }
 
-export function OpenPanel({ language, onLanguage, busy, onFile, onPaste, onImage }: Props) {
+export function OpenPanel({ language, record, busy, onFile, onPaste, onImage }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
   const touch = useCoarsePointer();
@@ -27,19 +27,25 @@ export function OpenPanel({ language, onLanguage, busy, onFile, onPaste, onImage
   const [text, setText] = useState("");
   // the HTML of a copied web page, kept while the box still holds exactly what was pasted
   const [html, setHtml] = useState<{ html: string; text: string } | null>(null);
-  const languageId = useId();
-  const hintId = useId();
+  const [pasting, setPasting] = useState(false);
   const pasteId = useId();
   const pasteHint = useId();
   const dropHint = useId();
 
-  const drop = (event: DragEvent) => {
-    event.preventDefault();
-    setDragging(false);
-    if (busy) return;
-    const file = event.dataTransfer.files?.[0];
-    if (file) onFile(file);
-  };
+  // a file dropped anywhere in the window opens, so the words say so wherever it is held
+  useEffect(() => {
+    const over = (event: DragEvent) => setDragging(Array.from(event.dataTransfer?.types ?? []).includes("Files"));
+    const out = (event: DragEvent) => { if (!event.relatedTarget) setDragging(false); };
+    const done = () => setDragging(false);
+    window.addEventListener("dragover", over);
+    window.addEventListener("dragleave", out);
+    window.addEventListener("drop", done);
+    return () => {
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("dragleave", out);
+      window.removeEventListener("drop", done);
+    };
+  }, []);
 
   const pasted = (event: ClipboardEvent<HTMLTextAreaElement>) => {
     const image = Array.from(event.clipboardData.files).find((file) => file.type.startsWith("image/"));
@@ -70,60 +76,44 @@ export function OpenPanel({ language, onLanguage, busy, onFile, onPaste, onImage
   const keptHtml = html && html.text.trim() === text.trim() ? html.html : null;
 
   return (
-    <Section title={t("openADocument")}>
-      <div className="grid gap-2">
-        <Label htmlFor={languageId}>{t("documentLanguage")}</Label>
-        <NativeSelect
-          id={languageId}
-          aria-describedby={hintId}
-          disabled={busy}
-          value={language}
-          onChange={(event) => onLanguage(readLanguage(event.target.value))}
-        >
-          {Object.keys(languages).map((code) => (
-            <option key={code} value={code}>{languageName(readLanguage(code))}</option>
-          ))}
-        </NativeSelect>
-        <p id={hintId} className="text-sm text-muted">{t("languageHint")}</p>
-      </div>
+    <>
       <div
-        onDragEnter={(e) => {
-          e.preventDefault();
-          setDragging(true);
-        }}
-        onDragOver={(e) => e.preventDefault()}
-        onDragLeave={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
-        }}
-        onDrop={drop}
         className={cn(
-          "grid min-w-0 justify-items-start gap-3 rounded-md border-[3px] border-dashed border-fg p-4",
-          dragging && "border-solid bg-surface",
+          "grid min-w-0 gap-3 rounded-md outline-offset-8 outline-fg",
+          dragging && "outline-3 outline-dashed",
         )}
       >
-        <p id={dropHint}>
-          {dragging ? (
-            <strong>{t("dropNow")}</strong>
-          ) : (
-            <>
-              {t("dropHint")}
-            </>
-          )}
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="primary" onClick={() => input.current?.click()} disabled={busy} aria-describedby={dropHint}>
+        {/* each small line is read as the description, so the name stays as short as it looks */}
+        <div className="zc-starts">
+          <button type="button" className="zc-start zc-start-main" onClick={() => input.current?.click()} disabled={busy} aria-describedby={`${dropHint}-file ${dropHint}`}>
             <FileUp aria-hidden="true" />
-            {t("chooseAFile")}
-          </Button>
+            <span>{t("chooseAFile")}</span>
+            <small id={`${dropHint}-file`} aria-hidden="true">{t("chooseAFileHint")}</small>
+          </button>
           {/* on a phone or tablet the camera opens straight away; the picture is read like any other
               image, through text recognition */}
           {touch ? (
-            <Button onClick={() => camera.current?.click()} disabled={busy}>
+            <button type="button" className="zc-start" onClick={() => camera.current?.click()} disabled={busy} aria-describedby={`${dropHint}-camera`}>
               <Camera aria-hidden="true" />
-              {t("takeAPhoto")}
-            </Button>
+              <span>{t("takeAPhoto")}</span>
+              <small id={`${dropHint}-camera`} aria-hidden="true">{t("takeAPhotoHint")}</small>
+            </button>
           ) : null}
+          <button type="button" className="zc-start" aria-expanded={pasting} aria-controls={pasteId + "-box"} aria-describedby={`${dropHint}-paste`} onClick={() => {
+            flushSync(() => setPasting(!pasting));
+            if (!pasting) document.getElementById(pasteId)?.focus();
+          }}>
+            <ClipboardPaste aria-hidden="true" />
+            <span>{t("pasteAction")}</span>
+            <small id={`${dropHint}-paste`} aria-hidden="true">{t("pasteActionHint")}</small>
+          </button>
+          <button type="button" className="zc-start" onClick={record} aria-describedby={`${dropHint}-record`}>
+            <Mic aria-hidden="true" />
+            <span>{t("recordAudioAction")}</span>
+            <small id={`${dropHint}-record`} aria-hidden="true">{t("recordAudioHint")}</small>
+          </button>
         </div>
+        <p id={dropHint} className="text-sm text-muted">{dragging ? <strong className="text-fg">{t("dropNow")}</strong> : t("dropHint")}</p>
         <input
           ref={input}
           type="file"
@@ -145,7 +135,7 @@ export function OpenPanel({ language, onLanguage, busy, onFile, onPaste, onImage
         ) : null}
       </div>
 
-      <div className="grid gap-2">
+      <div id={pasteId + "-box"} hidden={!pasting} className="mt-4 grid gap-2">
         <Label htmlFor={pasteId}>{t("pasteLabel")}</Label>
         <p id={pasteHint} className="text-sm text-muted">
           {t("pasteHint")}
@@ -163,12 +153,37 @@ export function OpenPanel({ language, onLanguage, busy, onFile, onPaste, onImage
           className="w-full rounded-md border-2 border-border bg-bg p-3 text-base text-fg"
         />
         <div>
-          <Button onClick={() => onPaste(text, keptHtml)} disabled={busy || !text.trim()}>
+          <Button variant="primary" onClick={() => {
+            onPaste(text, keptHtml);
+            setPasting(false);
+          }} disabled={busy || !text.trim()}>
             <ClipboardPaste aria-hidden="true" />
             {t("readPastedText")}
           </Button>
         </div>
       </div>
-    </Section>
+    </>
+  );
+}
+
+export function DocumentLanguage({ language, busy, onLanguage }: Pick<Props, "language" | "busy"> & { onLanguage: (value: Language) => void }) {
+  const languageId = useId();
+  const hintId = useId();
+  return (
+      <div className="grid gap-2">
+        <Label htmlFor={languageId}>{t("documentLanguage")}</Label>
+        <NativeSelect
+          id={languageId}
+          aria-describedby={hintId}
+          disabled={busy}
+          value={language}
+          onChange={(event) => onLanguage(readLanguage(event.target.value))}
+        >
+          {Object.keys(languages).map((code) => (
+            <option key={code} value={code}>{languageName(readLanguage(code))}</option>
+          ))}
+        </NativeSelect>
+        <p id={hintId} className="text-sm text-muted">{t("languageHint")}</p>
+      </div>
   );
 }

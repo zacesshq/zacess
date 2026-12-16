@@ -11,6 +11,8 @@ const buttonVariants = cva(
         // the highlight is always paired with ink, never shown alone on white
         primary:
           "border-fg bg-fg text-bg hover:border-fg hover:bg-highlight hover:text-ink",
+        // for the one action a page is there for, readable on paper and on ink alike
+        highlight: "border-ink bg-highlight text-ink hover:underline hover:decoration-2 hover:underline-offset-4",
         outline: "border-fg bg-bg text-fg hover:bg-surface",
         ghost: "border-transparent bg-transparent text-fg hover:border-fg",
       },

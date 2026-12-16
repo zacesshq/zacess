@@ -72,7 +72,8 @@ current counts whenever Study opens. The browser sends no notifications.
 
 ## Study in the browser
 
-Save or open a document under **My library**, then open **Study**. Select text in the reader and it becomes
+Save a document to the library, then choose **Cards** beside it in the reader. The **Study** page
+shows what is due today and opens the cards of any saved document. Select text in the reader and it becomes
 the answer. You can also choose a passage and press **Use this passage as the answer**. Shorten the answer
 to the part you want to remember, enter a question and save the card. Words you have typed are never
 replaced by a selection.

@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import App from "@/App";
 import { ACCEPT, CAMERA_ACCEPT } from "@/open";
 import { limitScale, MAX_CANVAS_PIXELS } from "@/open/canvas";
-import { openFixture } from "./helpers";
+import { openFixture, openTool, startAt } from "./helpers";
 import { installSpeech, LOCAL, removeSpeech } from "./speech-mock";
 
 /** Makes the page report a touch screen, as a phone or tablet does. */
@@ -91,6 +91,7 @@ describe("phones and tablets", () => {
       const user = userEvent.setup();
       render(<App />);
       await openFixture(user, "notes.md");
+      await openTool(user, "Download");
       await user.click(screen.getByRole("button", { name: "Download HTML" }));
       expect(open).toHaveBeenCalledWith("blob:zacess-test", "_blank", "noopener");
     } finally {
@@ -100,6 +101,7 @@ describe("phones and tablets", () => {
 
   it("fills the voice list when the voices arrive late without an event, as some WebKit builds do", async () => {
     const { synth } = installSpeech([]);
+    startAt("#settings/voice");
     try {
       render(<App />);
       expect(screen.getByText("No voices have loaded yet.")).toBeInTheDocument();

@@ -66,13 +66,20 @@ async function look(browser, engine, colorScheme, width) {
   }
   // nothing that stays on screen may cover what the keyboard reaches
   await visit(page, "Library");
-  await button(page, "Remove everything").focus();
+  // the button starts at the bottom edge of the window, where the menu is on a phone
+  await button(page, "Remove everything").evaluate((node) => {
+    document.activeElement?.blur();
+    window.scrollBy({ top: node.getBoundingClientRect().bottom - innerHeight, behavior: "instant" });
+    node.focus();
+  });
   const hidden = await page.evaluate(() => {
     const box = document.activeElement.getBoundingClientRect();
     const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-    return !document.activeElement.contains(top);
+    if (document.activeElement.contains(top)) return "";
+    const foot = document.documentElement.style.getPropertyValue("--foot-height");
+    return `${top?.outerHTML.slice(0, 80)} is over ${document.activeElement.outerHTML.slice(0, 80)} at ${Math.round(box.top)} to ${Math.round(box.bottom)} of ${innerHeight}, foot ${foot}, scrolled ${Math.round(scrollY)} of ${document.documentElement.scrollHeight}`;
   });
-  assert.ok(!hidden, `${engine} ${colorScheme} ${width}: the menu covers the focus`);
+  assert.equal(hidden, "", `${engine} ${colorScheme} ${width}: something covers the focus`);
   assert.deepEqual(errors, []);
   await context.close();
   console.log(engine, colorScheme, width, "every page and tool passed");

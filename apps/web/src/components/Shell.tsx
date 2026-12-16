@@ -56,6 +56,20 @@ export function Shell({ route, go, reading, bar, children }: Props) {
     };
   }, []);
 
+  // Safari leaves a control where it is when focus lands on it behind the menu, so we bring it clear
+  useEffect(() => {
+    const clear = ({ target }: FocusEvent) => {
+      // a control being pressed stays still so the press does not miss it
+      if (!(target instanceof HTMLElement) || target.matches(":active")) return;
+      if (menu.current?.contains(target) || foot.current?.contains(target)) return;
+      const { top, bottom } = target.getBoundingClientRect();
+      const edge = window.innerHeight - parseFloat(document.documentElement.style.getPropertyValue("--foot-height") || "0");
+      if (bottom > edge && top < window.innerHeight) window.scrollBy({ top: Math.min(bottom - edge + 16, top), behavior: "instant" });
+    };
+    document.addEventListener("focusin", clear);
+    return () => document.removeEventListener("focusin", clear);
+  }, []);
+
   const item = (page: Page, to: Route, more = "") => {
     const Icon = ICONS[page];
     return (

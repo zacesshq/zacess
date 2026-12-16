@@ -51,7 +51,7 @@ class Recorder extends AudioWorkletProcessor {
       this.weight += left;
     }
     if (++this.quanta % 128 === 0) {
-      this.port.postMessage({ peak: this.peak });
+      this.port.postMessage({ peak: this.peak, filled: this.filled });
       this.peak = 0;
     }
     return true;

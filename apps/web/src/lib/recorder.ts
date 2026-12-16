@@ -2,8 +2,12 @@ import { UserError } from "@/i18n";
 import { addChunk, changeRecording, CHUNK_SECONDS, holdLock, RATE, roomLeft, saveRecording, type Ended } from "./recordings";
 
 export interface RecorderEvents {
-  /** Seconds of sound saved and waiting to be saved. */
+  /** Seconds of sound heard so far, saved or not, a few times a second. */
   time: (seconds: number) => void;
+  /** Seconds of sound there is still room for, after each save. */
+  room: (seconds: number | null) => void;
+  /** Whether the microphone has stopped giving any sound at all. */
+  silent: (silent: boolean) => void;
   /** The loudest sound since the last call, from 0 to 1. */
   level: (peak: number) => void;
   /** The device gave us no sound for a while, as when it sleeps or hides the tab. */
@@ -23,6 +27,8 @@ export interface Recorder {
 const MAX_SECONDS = 2 ** 31 / (RATE * 2);
 /** A silence from the device shorter than this is ordinary jitter. */
 const GAP_SECONDS = 2;
+/** After this long with no sound the person is told, because the clock has stopped too. */
+const SILENT_SECONDS = 4;
 
 async function microphone(): Promise<MediaStream> {
   if (!navigator.mediaDevices?.getUserMedia || typeof AudioWorkletNode === "undefined") throw new UserError("recordUnsupported");
@@ -83,10 +89,21 @@ export async function startRecording(name: string, events: RecorderEvents): Prom
     }
   };
 
+  let silent = false;
+  const silence = (next: boolean) => {
+    if (next !== silent) events.silent(silent = next);
+  };
+  const watch = setInterval(() => {
+    if (state !== "on" || Date.now() - lastSound < SILENT_SECONDS * 1000) return;
+    silence(true);
+    wake();
+  }, 1000);
+
   const sound = () => {
     const now = Date.now();
     const gap = (now - lastSound) / 1000;
     lastSound = now;
+    silence(false);
     if (state === "on" && gap > GAP_SECONDS) {
       missed += gap;
       void changeRecording(id, { missedSeconds: missed }).catch(() => {});
@@ -100,16 +117,19 @@ export async function startRecording(name: string, events: RecorderEvents): Prom
     saving = saving.then(() => addChunk(id, data));
     saving.catch(() => void stop("space"));
     void roomLeft().then((room) => {
+      events.room(room);
       // two chunks are kept back, so there is always room to close the recording
       if ((room !== null && room < CHUNK_SECONDS * 2) || frames / RATE > MAX_SECONDS) void stop("space");
     });
   };
 
-  node.port.onmessage = ({ data }: MessageEvent<{ data?: ArrayBuffer; peak?: number; done?: string }>) => {
+  node.port.onmessage = ({ data }: MessageEvent<{ data?: ArrayBuffer; peak?: number; filled?: number; done?: string }>) => {
     if (data.data) store(data.data);
     if (data.peak !== undefined) {
       sound();
       events.level(data.peak);
+      // without the chunk being filled the clock would jump five seconds at a time
+      events.time((frames + (data.filled ?? 0)) / RATE);
     }
     if (data.done) waiting.get(data.done)?.();
   };
@@ -138,6 +158,7 @@ export async function startRecording(name: string, events: RecorderEvents): Prom
     return ending ??= (async () => {
       if (state !== "paused") await tell("stop");
       state = "over";
+      clearInterval(watch);
       document.removeEventListener("visibilitychange", visible);
       window.removeEventListener("beforeunload", leaving);
       stream!.getTracks().forEach((track) => track.stop());
@@ -165,6 +186,7 @@ export async function startRecording(name: string, events: RecorderEvents): Prom
       if (state !== "on") return;
       await tell("pause");
       state = "paused";
+      silence(false);
     },
     resume: async () => {
       if (state !== "paused") return;

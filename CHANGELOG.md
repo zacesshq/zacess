@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-16
+
 ### Added
 
 - Download the original, the translation or both together as HTML or EPUB. Paired passages sit side by side when there is room. A number that differs keeps its warning.
@@ -16,6 +18,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 - `zacess check` lays out its report for a narrow window, a pipe or a screen reader. The JSON is the same as before.
 - Code blocks in Markdown files keep their lines and spacing.
+
+### Fixed
+
+- The recording clock counts every second. It used to move only when a few seconds of sound were saved.
+- If the microphone stops giving sound during a recording, we say so.
 
 ## [0.4.0] - 2026-12-16
 

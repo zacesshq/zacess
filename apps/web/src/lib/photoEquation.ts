@@ -1,5 +1,41 @@
 import { equationStep } from "@/core";
 
+const balance = (text: string, open: string, close: string) =>
+  [...text].reduce((sum, c) => sum + (open.includes(c) ? 1 : close.includes(c) ? -1 : 0), 0);
+
+const wide = String.raw`(?:~|\\ |\\(?:qquad|quad|enskip)(?![a-zA-Z])|\\(?:textrm|textsc|text)\s*\{\s*\})`;
+// one thin space is only fine spacing, so it takes a wide one or several thin ones to make a column
+const gap = new RegExp(String.raw`(?:\s*(?:${wide}|\\[,;:]\s*\\[,;:]|\;))+(?:\s*\\[,;:])*\s*`, "g");
+
+// split only where no brace is open, so a space inside a fraction stays where it is
+function columnsOf(row: string) {
+  const inner = row.trim().replace(/^\{([\s\S]*)\}$/, (whole, text) => {
+    let depth = 0;
+    for (const c of text) if ((depth += c === "{" ? 1 : c === "}" ? -1 : 0) < 0) return whole;
+    return text;
+  }).trim();
+  const cells: string[] = [];
+  let last = 0;
+  for (const found of inner.matchAll(gap)) {
+    const before = inner.slice(last, found.index);
+    if (balance(before, "{", "}")) continue;
+    if (before.trim()) cells.push(before);
+    last = found.index + found[0].length;
+  }
+  return [...cells, inner.slice(last)].filter(cell => cell.trim());
+}
+
+// the model runs narrow columns together, so every row must agree or the reading is refused
+function table(body: string, head?: string) {
+  let rows = body.split(/\\\\/).filter(row => row.trim()).map(row => row.split(/(?<!\\)&/));
+  if (rows.every(row => row.length === 1)) rows = rows.map(([row]) => columnsOf(row));
+  const columns = Math.max(rows[0]?.length ?? 0, head?.replace(/[^clr]/g, "").length ?? 0);
+  if (!columns || rows.some(row => row.length !== columns)) return null;
+  // a blank table draws the bracket that closes it into a cell
+  if (rows.flat().some(cell => balance(cell, "([", ")]"))) return null;
+  return "\\begin{matrix}" + rows.map(row => row.join(" & ")).join(" \\\\ ") + "\\end{matrix}";
+}
+
 // only the picture decoder puts spaces inside function names and puts the root index first
 export function pictureSource(raw: string) {
   if (raw.length > 2048 || !raw.trim() || /[\u0000-\u001f�]/.test(raw.replace(/\n/g,""))) return null;
@@ -10,16 +46,21 @@ export function pictureSource(raw: string) {
     if (depth < 0 || depth > 48) return null;
   }
   if (depth || /[\\^_]\s*$/.test(raw)) return null;
+  let lost = false;
   let source = raw
     .replace(/\\(?:!|displaystyle\b|textstyle\b|right\.)/g, "")
     .replace(/\\(?:operatorname\*?|mathop|mathit|mathrm)\s*\{([^{}]*)\}/g,
       (_, value) => " " + value.trim().replace(/\s+/g, "") + " ")
-    .replace(/\\begin\s*\{array\}\s*\{[clr\s]+\}/g, "\\begin{matrix}")
-    .replace(/(?:\\\\\s*)?\\end\s*\{array\}/g, "\\end{matrix}")
-    .replace(/\\begin\s*\{cases\}/g, "\\{\\begin{matrix}")
-    .replace(/\\end\s*\{cases\}/g, "\\end{matrix}")
+    .replace(/\\begin\s*\{(array|matrix|cases)\}(?:\s*\{([clr\s]+)\})?((?:(?!\\begin)[\s\S])*?)\\end\s*\{\1\}/g,
+      (_, kind, head, body) => {
+        const found = table(body, kind === "array" ? head : undefined);
+        lost ||= !found;
+        return (kind === "cases" ? "\\{" : "") + (found ?? "");
+      })
     .replace(/(^|[({=+\-])\s*\^\s*(?:\{\s*(\d{1,2})\s*\}|(\d{1,2}))\s*\\sqrt/g,
       (_, before, group, digit) => before + "\\sqrt[" + (group || digit) + "]");
+  // two numbers with a wide space between them are two numbers, never one
+  if (lost || new RegExp(String.raw`\d\s*(?:\\[,;:]\s*)*${wide}\s*\d`).test(source)) return null;
   // an unbraced fraction takes two separate arguments
   if (!/\\frac\s*\d/.test(source)) source = source.replace(/(\d)\s+(?=[.\d])|(\.)\s+(?=\d)/g, "$1$2");
   if (/\\begin\s*\{(?!matrix\})/.test(source)) return null;

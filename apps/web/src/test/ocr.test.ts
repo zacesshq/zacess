@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { recognise } from "@/open/ocr";
+import { recognise, releaseLanguage } from "@/open/ocr";
 import { languages, readLanguage } from "@/open/languages";
 
 const create = vi.hoisted(() => vi.fn());
@@ -24,6 +24,10 @@ it("retries a failed download and queues a worker change after a page", async ()
   await recognise(canvas, () => "scan", vi.fn(), "it");
   expect(create.mock.calls[3][3]).toBe("user_words_suffix \n");
   expect(create.mock.calls[2][3]).toBeUndefined();
+  await releaseLanguage("it");
+  expect(events.at(-1)).toBe("stop");
+  await recognise(canvas, () => "scan", vi.fn(), "it");
+  expect(create).toHaveBeenCalledTimes(5);
   expect(readLanguage("../other")).toBe("en-GB");
 });
 

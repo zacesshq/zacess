@@ -1,4 +1,4 @@
-import { checkLowVision, format } from "zacess-low-vision";
+import { format } from "zacess-low-vision";
 // Opens the built app in headless Chromium and uses it as a person would: opens a text file, a PDF
 // with a text layer and a scanned page through OCR, changes the reading profile and exports HTML,
 // then reads in both high contrast, both deep contrast and both warm themes.
@@ -18,6 +18,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, devices, webkit } from "playwright";
 import { createServer, preview } from "vite";
+import { lowVision, tool, visit } from "./pages.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const web = resolve(here, "..");
@@ -111,6 +112,7 @@ async function charts(page, label) {
 }
 
 async function chooseTheme(page, name, background, label) {
+  await tool(page, "Text");
   const radio = page.getByRole("radiogroup", { name: "Colour theme" }).getByRole("radio", { name: new RegExp(name) });
   await radio.click();
   const css = await page.locator(".zc-view style").textContent();
@@ -134,7 +136,8 @@ async function session(scheme, width) {
   context.on("request", (request) => {
     const url = new URL(request.url());
     const reader = url.pathname.match(/(sheet|rich|codes|package)_reader_bg.*wasm$/);
-    if (reader) readers.add(reader[1]);
+    // installation saves static files without starting the corresponding reader
+    if (reader && !request.serviceWorker()) readers.add(reader[1]);
     if (url.pathname.endsWith(".traineddata.gz")) models.push(url.pathname.split("/").pop());
     if (request.method() !== "GET" || request.postData() || url.search || url.origin !== origin && !["data:", "blob:"].includes(url.protocol)) {
       fail(`${label}: unexpected request during reading`);
@@ -160,11 +163,13 @@ async function session(scheme, width) {
   await openFile(page, join(web, "src/test/fixtures/notes.md"), "Any periodic signal");
   if (await page.locator("#interface-language").count()) fail("production exposes test locales");
   if (!await page.locator('html[lang="en-GB"][dir="ltr"]').count()) fail("production locale");
+  await tool(page, "Text");
   await page.getByRole("radio", { name: "Low Vision" }).click();
   const css = await page.locator(".zc-view style").textContent();
   if (!css.includes("font-size: 24pt")) fail(`${label}: the Low Vision preset did not apply`);
   await page.locator(".zc-view").getByText("Harmonics are whole multiples").hover();
 
+  await tool(page, "Download");
   const [download] = await Promise.all([
     page.waitForEvent("download"),
     page.getByRole("button", { name: "Download HTML" }).click(),
@@ -178,6 +183,7 @@ async function session(scheme, width) {
     console.log(`  exported ${download.suggestedFilename()} (${html.length} bytes)`);
   }
 
+  await tool(page, "Text");
   await axe(page, `${label} document open`);
   await noSideways(page, `${label} document open`);
   await page.screenshot({ path: join(out, `app-${scheme}-${width}.png`), fullPage: true });
@@ -187,7 +193,7 @@ async function session(scheme, width) {
   for (const [name, background] of READING_THEMES) {
     await chooseTheme(page, name, background, label);
     await axe(page, `${label} ${name}`);
-    const findings = await checkLowVision(page, { strict: true });
+    const findings = await lowVision(page);
     if (findings.length) fail(`${label} ${name}\n${format(findings)}`);
     await page.locator("#document").screenshot({ path: join(out, `document-${name.replace(/ /g, "-").toLowerCase()}-${scheme}-${width}.png`) });
   }
@@ -200,6 +206,7 @@ async function session(scheme, width) {
   if (width < 600) await page.locator("#document").screenshot({ path: join(out, `document-96pt-${scheme}-${width}.png`) });
 
   if (scheme === "light" && width > 600) {
+    await tool(page, "Text");
     await page.getByRole("radio", { name: "Standard" }).click();
     if (readers.size) fail("a text document loaded a reader");
     for (const [file, value] of [
@@ -270,7 +277,9 @@ async function session(scheme, width) {
       return canvas.toDataURL().split(",")[1];
     });
     const scan = { name: "sample.png", mimeType: "image/png", buffer: Buffer.from(sample, "base64") };
-    await page.getByLabel("Document language").selectOption("ar");
+    await visit(page, "Settings");
+    await page.getByRole("link", { name: "Languages and offline" }).click();
+    await page.getByLabel("Document language").filter({ visible: true }).selectOption("ar");
     if (models.join() !== "eng.traineddata.gz") fail("choosing Arabic fetched an unused model");
     for (const cached of [false, true]) {
       if (cached) {
@@ -356,9 +365,16 @@ async function testLocales() {
     await page.goto(dev.resolvedUrls.local[0]);
     await openFile(page, join(web, "src/test/fixtures/notes.md"), "Any periodic signal");
     for (const [code, dir, label] of [["en-XA", "ltr", "Chöösë"], ["ar-XB", "rtl", "esoohC"], ["en-GB", "ltr", "Choose"]]) {
+      await page.evaluate(() => { location.hash = "#settings/colours"; });
       await page.locator("#interface-language").selectOption(code);
       await page.locator(`html[lang="${code}"][dir="${dir}"]`).waitFor();
+      await noSideways(page, code + " settings");
+      await axe(page, code + " settings");
+      await page.evaluate(() => { location.hash = "#home"; });
       await page.getByRole("button", { name: new RegExp(label) }).first().waitFor();
+      await noSideways(page, code + " home");
+      await axe(page, code + " home");
+      await page.evaluate(() => { location.hash = "#reader"; });
       await page.locator(".zc-view").getByText("Any periodic signal", { exact: false }).first().waitFor();
       await noSideways(page, code);
       await axe(page, code);

@@ -141,7 +141,7 @@ and snapped to a word start.
 
 ## In the browser
 
-Open a document, then open **Translation** in the panel. Choose the language and add the translated file
+Open a document, then choose **Translate** above it. Choose the language and add the translated file
 or paste its text. Any file type we open can be used. Both files stay on the device.
 
 We lay the passages side by side by number and say how many each file has. When the counts differ the
@@ -155,7 +155,7 @@ translation is missing.
 | Read in (language) | Swaps the language. The sentence being read, the passage last chosen or the first one in view stays at the same height on screen |
 | Show side by side | Puts each passage beside its translation. It is offered from 1,024 pixels wide. A narrower screen shows one language |
 
-Both controls sit in the bar that stays at the top and remain when the panel is hidden. Pressed with
+Both controls sit in the bar that stays at the top, whichever tool is open. Pressed with
 the keyboard or a screen reader, they move the focus to the passage. Reading aloud carries on from the
 same sentence with a voice for that language. We keep one voice choice for each language. Side by side,
 we read down the side the reader is on. With no voice for a language we say so and stop.

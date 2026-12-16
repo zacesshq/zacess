@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { chromium, webkit } from "playwright";
 import { preview } from "vite";
+import { readText, tool, visit } from "./pages.mjs";
 
 const server = await preview({ root: resolve("apps/web"), logLevel: "error", preview: { host: "127.0.0.1", port: 4183, strictPort: false } });
 const base = server.resolvedUrls.local[0];
@@ -19,7 +20,7 @@ async function launch(engine, profile) {
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
   await page.goto(base);
-  await page.getByText("My library", { exact: true }).click();
+  await visit(page, "Library");
   return page;
 }
 
@@ -39,10 +40,11 @@ async function audit(page, state) {
 }
 
 async function read(page) {
-  await page.locator("textarea").first().fill("# Circuits\n\nFirst chapter.\n\nRead from here.");
-  await button(page, "Read pasted text").click();
+  await readText(page, "# Circuits\n\nFirst chapter.\n\nRead from here.");
   await page.locator(".zc-doc").getByText("Read from here.").click();
   await button(page, "Save to library").click();
+  await button(page, "Update saved copy").waitFor();
+  await visit(page, "Library");
   await button(page, "Open Circuits").waitFor();
 }
 
@@ -53,9 +55,7 @@ async function studyProof(page, engine) {
     await control.focus();
     await page.keyboard.press("Enter");
   };
-  const toggle = page.locator("summary").filter({hasText: /^Study$/});
-  await toggle.focus();
-  await page.keyboard.press("Enter");
+  await tool(page, "Cards");
   await page.getByLabel("Choose a passage").focus();
   await page.keyboard.press("f");
   await press("Use this passage as the answer");
@@ -92,9 +92,23 @@ async function studyProof(page, engine) {
   await audit(page, "card removal");
   await press("Keep card");
   await press("Remove Extra");
+  // a slow persistence reply must not steal focus after the next control is reached
+  await page.evaluate(() => {
+    // set on the prototype, as WebKit may drop and remake navigator.storage along with anything added to it
+    const own = StorageManager.prototype.persist;
+    StorageManager.prototype.persist = () => new Promise(resolve => {
+      window.finishStorage = () => { StorageManager.prototype.persist = own; resolve(true); };
+    });
+  });
   await press("Remove card");
   await button(page, "Remove Extra").waitFor({state: "hidden"});
-  await press("Show answer");
+  await button(page, "Show answer").focus();
+  await page.waitForFunction(() => typeof window.finishStorage === "function");
+  await page.evaluate(() => window.finishStorage());
+  await page.waitForFunction(() => [...document.querySelectorAll("button")].some(b => b.textContent === "Save goal" && !b.disabled));
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), "Show answer");
+  await page.keyboard.press("Enter");
+  await button(page, "Good").waitFor();
   await audit(page, "study");
   await page.getByLabel("Number of cards to review").fill("1");
   await press("Save goal");
@@ -118,9 +132,9 @@ async function studyProof(page, engine) {
     }
   }
   await page.reload();
-  await page.getByText("My library", { exact: true }).click();
+  await visit(page, "Library");
   await button(page, "Open Lab").click();
-  await toggle.press("Enter");
+  await tool(page, "Cards");
   await page.getByText(/Your goal is met/).waitFor();
   console.log(engine.name(), "card source, reviews, goal, revision and three exports passed");
 }
@@ -148,9 +162,8 @@ async function bilingualProof(engine) {
     const long = "This sentence is only here to make the passage long enough to scroll on a small screen. ".repeat(3);
     const english = ["# Circuits", ...numbers.map((n) => `Passage ${n} starts here. ${long}It ends at ${n} volts.`)];
     const arabic = ["# الدوائر", ...numbers.map((n) => `الفقرة ${n} تبدأ هنا. ${"هذه جملة قصيرة. ".repeat(3)}وتنتهي عند ${n} فولت.`)];
-    await page.locator("textarea").first().fill(english.join("\n\n"));
-    await button(page, "Read pasted text").click();
-    await page.locator("summary").filter({ hasText: /^Translation$/ }).click();
+    await readText(page, english.join("\n\n"));
+    await tool(page, "Translate");
     await page.getByLabel("Language of the translation").selectOption("ar");
     // one passage was split in two by mistake, so the files do not line up until it is joined again
     const split = [...arabic];
@@ -217,15 +230,15 @@ async function bilingualProof(engine) {
     await page.getByLabel("Translation of Passage 1", { exact: true }).fill("الدوائر 5");
     await button(page, "Use this translation").click();
     await page.getByText("One passage has numbers that differ", { exact: false }).waitFor();
-    await page.getByText("My library", { exact: true }).click();
     await button(page, "Save to library").click();
+    await button(page, "Update saved copy").waitFor();
+    await visit(page, "Library");
     await button(page, "Open Circuits").waitFor();
     await page.reload();
-    await page.getByText("My library", { exact: true }).click();
     await button(page, "Open Circuits").click();
     await button(page, "Read in Arabic").click();
     await page.locator("#b1").getByText("الدوائر 5").waitFor();
-    await page.locator("summary").filter({ hasText: /^Translation$/ }).click();
+    await tool(page, "Translate");
     await button(page, "Remove translation").click();
     await button(page, "Confirm removal").click();
     await button(page, "Read in English (UK)").waitFor({ state: "detached" });
@@ -318,7 +331,6 @@ async function test(engine) {
     await read(page);
     await audit(page, "library");
     await page.reload();
-    await page.getByText("My library", { exact: true }).click();
     await button(page, "Rename Circuits").click();
     await page.getByLabel("Document name").fill("Lab");
     await button(page, "Save name").click();
@@ -327,6 +339,10 @@ async function test(engine) {
     page = await launch(engine, profile);
     await button(page, "Open Lab").click();
     await page.waitForFunction(() => document.activeElement?.textContent === "Read from here.");
+    // a reload comes back to the same copy at the same place
+    await page.reload();
+    await page.waitForFunction(() => document.activeElement?.textContent === "Read from here.");
+    await visit(page, "Library");
     const [download] = await Promise.all([page.waitForEvent("download"), button(page, "Export library").click()]);
     const file = JSON.parse(readFileSync(await download.path(), "utf8"));
     const first = file.documents[0];
@@ -343,6 +359,7 @@ async function test(engine) {
     await importRows([{ ...first, version: 1, profile: { ...first.profile, font_size_pt: 24 } }], 1);
     await button(page, "Open Lab").click();
     await page.waitForFunction(() => document.activeElement?.textContent === "Circuits");
+    await visit(page, "Library");
     await page.evaluate(() => {
       const original = IDBObjectStore.prototype.put;
       let calls = 0;
@@ -354,12 +371,11 @@ async function test(engine) {
     await importRows(["second", "third"].map((id) => ({ ...first, id, name: id })));
     await page.getByText(/not enough space/).waitFor();
     await page.reload();
-    await page.getByText("My library", { exact: true }).click();
     await button(page, "Open Lab").waitFor();
     assert.equal(await button(page, "Open second").count(), 0);
     await button(page, "Remove everything").click();
     await button(page, "Confirm removal").click();
-    await page.getByText("0 documents use about 0 bytes.").waitFor();
+    await page.getByText("Nothing is saved here yet.", { exact: false }).waitFor();
     await importRows(file.documents);
     await button(page, "Open Lab").click();
     await page.waitForFunction(() => document.activeElement?.textContent === "Read from here.");
@@ -379,10 +395,10 @@ async function test(engine) {
         request.onsuccess = () => { request.result.close(); resolve(); };
       }), first);
       await old.goto(base);
-      await old.getByText("My library", { exact: true }).click();
+      await visit(old, "Library");
       await button(old, "Open Lab").click();
       await old.waitForFunction(() => document.activeElement?.textContent === "Circuits");
-      await button(old, "Update saved copy and place").click();
+      await button(old, "Update saved copy").click();
       await old.getByRole("status").filter({hasText:/Saved/}).first().waitFor({timeout:5000});
     } finally { await clean.close(); }
     console.log(engine.name(), "restart, backup, migration and atomic failure passed");

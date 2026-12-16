@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "@/App";
-import { openFixture } from "./helpers";
+import { openFixture, startAt } from "./helpers";
 import { installSpeech, removeSpeech } from "./speech-mock";
 
 describe("keyboard", () => {
@@ -21,29 +21,30 @@ describe("keyboard", () => {
         const el = document.activeElement as HTMLElement;
         reached.push(el.getAttribute("aria-label") || el.textContent?.trim() || el.id || el.tagName);
       }
-      const names = [
-        "System",
-        "Choose a file",
-        "Standard",
-        "Dark text on white",
-        "Download HTML",
-        "Download EPUB",
-      ];
-      for (const name of names) expect(reached.some((r) => r.includes(name))).toBe(true);
+      const names = ["Home", "Library", "Recordings", "Study", "Settings", "Save to library", "Contents", "Text", "Voice", "Translate", "Cards", "Download", "Play"];
+      // the menu comes first, then the document's own tools, then the controls beside its words
+      const found = names.map((name) => reached.indexOf(name));
+      expect(found).not.toContain(-1);
+      expect(found).toEqual([...found].sort((a, b) => a - b));
     } finally {
       removeSpeech();
     }
   });
 
-  it("follows the skip link to the document", async () => {
+  it("follows the skip link to the document without leaving the page", async () => {
     const user = userEvent.setup();
     render(<App />);
     await openFixture(user, "notes.md");
     expect(screen.getByRole("link", { name: "Skip to the document" })).toHaveAttribute("href", "#document");
-    expect(document.getElementById("document")).toHaveAttribute("tabindex", "-1");
+    const address = location.hash;
+    screen.getByRole("link", { name: "Skip to the document" }).focus();
+    await user.keyboard("{Enter}");
+    expect(document.getElementById("document")).toHaveFocus();
+    expect(location.hash).toBe(address);
   });
 
   it("changes the app colours from a menu with the keyboard", async () => {
+    startAt("#settings/colours");
     const user = userEvent.setup();
     render(<App />);
     const button = screen.getByRole("button", { name: /^Colour mode: ?System$/ });
@@ -73,6 +74,7 @@ describe("keyboard", () => {
   });
 
   it("turns the reading ruler on with the space bar and picks presets with the arrows", async () => {
+    startAt("#settings/reading");
     const user = userEvent.setup();
     render(<App />);
     const ruler = screen.getByRole("switch", { name: "Reading ruler" });

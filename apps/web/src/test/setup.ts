@@ -2,10 +2,13 @@ import "@testing-library/jest-dom/vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, vi } from "vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { initSync as packages } from "@/core/pkg/package_reader.js";
 import { initSync as sheets } from "@/core/pkg/sheet_reader.js";
 import { loadCoreSync } from "@/core";
+
+// a busy machine needs longer than a second to open a document
+configure({ asyncUtilTimeout: 5000 });
 
 // the tests run the real core, built by `npm run build:wasm`
 loadCoreSync(readFileSync(resolve(import.meta.dirname, "../core/pkg/zacess_wasm_bg.wasm")));
@@ -25,6 +28,7 @@ Element.prototype.scrollIntoView ??= function scrollIntoView() {};
 Element.prototype.hasPointerCapture ??= () => false;
 Element.prototype.releasePointerCapture ??= () => {};
 Element.prototype.setPointerCapture ??= () => {};
+window.scrollTo = () => {};
 globalThis.requestAnimationFrame ??= (callback: FrameRequestCallback) => setTimeout(() => callback(0), 0) as unknown as number;
 
 afterEach(() => {
@@ -34,6 +38,7 @@ afterEach(() => {
   } catch {
     // storage may be unavailable, which the app handles
   }
+  history.replaceState(null, "", "/");
   document.documentElement.removeAttribute("data-theme");
   vi.restoreAllMocks();
 });

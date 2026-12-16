@@ -1,0 +1,90 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { locale, t, type MessageKey } from "@/i18n";
+
+/** Every page of the app and the words that name it. */
+export const pages = {
+  home: "home",
+  library: "libraryPage",
+  recordings: "recordingsHeading",
+  study: "studyHeading",
+  settings: "settingsPage",
+  reader: "readerPage",
+} as const satisfies Record<string, MessageKey>;
+export type Page = keyof typeof pages;
+
+/** Where the person is. The part is a saved copy's own id or a section of the settings. */
+export interface Route {
+  page: Page;
+  part?: string;
+}
+
+/** Reads an address. Null when it names no page, such as a link to a place inside a document. */
+export function readRoute(hash: string): Route | null {
+  const [page, part] = hash.replace(/^#/, "").split("/");
+  if (!page) return { page: "home" };
+  if (!Object.hasOwn(pages, page)) return null;
+  return { page: page as Page, part: part || undefined };
+}
+
+export const addressOf = ({ page, part }: Route) => `#${page}${part ? `/${part}` : ""}`;
+
+/**
+ * Moves between pages without loading anything. Only a page and an opaque id ever reach the address
+ * or the history, so neither says what somebody reads.
+ */
+export function usePages(leaving: (from: Route) => void) {
+  const [route, setRoute] = useState<Route>(() => readRoute(location.hash) ?? { page: "home" });
+  const now = useRef(route);
+  const before = useRef(leaving);
+  before.current = leaving;
+  const scrolls = useRef(new Map<Page, number>());
+  // what to do once the new page is drawn
+  const after = useRef<{ top: number; focus: boolean } | null>(null);
+
+  const turn = useCallback((next: Route, kept: boolean, focus: boolean) => {
+    const from = now.current;
+    if (from.page !== next.page) {
+      before.current(from);
+      scrolls.current.set(from.page, window.scrollY);
+    }
+    after.current = { top: kept ? (scrolls.current.get(next.page) ?? 0) : 0, focus };
+    now.current = next;
+    setRoute(next);
+  }, []);
+
+  /** Goes to a page. Focus is left alone when the caller has a better place for it. */
+  const go = useCallback((next: Route, { replace = false, focus = true }: { replace?: boolean; focus?: boolean } = {}) => {
+    const same = addressOf(next) === addressOf(now.current);
+    if (!same || replace) history[replace || same ? "replaceState" : "pushState"](null, "", addressOf(next));
+    // the document keeps its place, every other page starts at its heading
+    turn(next, next.page === "reader" || next.page === now.current.page, focus);
+  }, [turn]);
+
+  useEffect(() => {
+    if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+    const moved = () => {
+      const next = readRoute(location.hash);
+      if (next && addressOf(next) !== addressOf(now.current)) turn(next, true, true);
+    };
+    window.addEventListener("popstate", moved);
+    window.addEventListener("hashchange", moved);
+    return () => {
+      window.removeEventListener("popstate", moved);
+      window.removeEventListener("hashchange", moved);
+    };
+  }, [turn]);
+
+  useLayoutEffect(() => {
+    document.title = t("pageTitle", { page: t(pages[route.page]) });
+  }, [route, locale]);
+
+  useLayoutEffect(() => {
+    const { current } = after;
+    after.current = null;
+    if (!current) return;
+    if (current.focus) document.querySelector<HTMLElement>("[data-page]:not([hidden]) h1")?.focus({ preventScroll: true });
+    window.scrollTo({ top: current.top, behavior: "auto" });
+  }, [route]);
+
+  return { route, go };
+}

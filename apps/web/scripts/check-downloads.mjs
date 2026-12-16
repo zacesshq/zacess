@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { chromium, webkit } from "playwright";
 import { preview } from "vite";
 import Zip from "jszip";
+import { tool } from "./pages.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const results = join(root, "test-results", "editions");
@@ -65,10 +66,12 @@ try {
       await page.getByTestId("file-input").setInputFiles(join(fixtures,"paired-en.md"));
       await page.locator(".zc-view").getByText("Voltage").first().waitFor();
       assert.equal(await page.locator("#export-choice").count(),0);
-      await page.locator("summary").filter({hasText:/^Translation$/}).press("Enter");
+      await tool(page,"Translate");
       await page.getByLabel("Language of the translation").selectOption("ar");
       await page.getByTestId("translation-input").setInputFiles(join(fixtures,"paired-ar.md"));
       await page.getByRole("button",{name:"Use this translation"}).press("Enter");
+      await page.getByText("Translation added.",{exact:false}).waitFor();
+      await tool(page,"Download");
       const picker = page.getByLabel("Passages to download");
       assert.equal(await picker.inputValue(),"original");
       assert.ok((await picker.boundingBox()).height>=44);

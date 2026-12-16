@@ -10,7 +10,7 @@ describe("opening documents", () => {
     render(<App />);
     await openFixture(user, "notes.md", "text/markdown");
     const view = reading();
-    // the app's lockup is the only h1, so the document's headings start at h2
+    // the page's title is the only h1, so the document's headings start at h2
     expect(within(view).getByRole("heading", { level: 2, name: "Fourier series" })).toBeInTheDocument();
     expect(within(view).getByRole("heading", { level: 3, name: "Three things to remember" })).toBeInTheDocument();
     expect(within(view).getAllByRole("listitem")).toHaveLength(3);
@@ -43,6 +43,10 @@ describe("opening documents", () => {
   it("reads pasted text", async () => {
     const user = userEvent.setup();
     render(<App />);
+    const choice = screen.getByRole("button", { name: "Paste text" });
+    expect(choice).toHaveAttribute("aria-expanded", "false");
+    await user.click(choice);
+    expect(screen.getByLabelText("Paste text or a copied web page")).toHaveFocus();
     await user.type(screen.getByLabelText("Paste text or a copied web page"), "First line of the handout.");
     await user.click(screen.getByRole("button", { name: "Read pasted text" }));
     expect(reading()).toHaveTextContent("First line of the handout.");

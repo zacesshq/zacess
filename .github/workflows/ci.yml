@@ -137,8 +137,10 @@ jobs:
         run: |
           npx playwright install --with-deps chromium webkit
           node apps/web/scripts/check-photo.mjs
+          node apps/web/scripts/check-pages.mjs
           node apps/web/scripts/check-browser.mjs
           node apps/web/scripts/check-local.mjs
+          node apps/web/scripts/check-offline.mjs
           node apps/web/scripts/check-downloads.mjs
           ZACESS_ENGINE=chromium node apps/web/scripts/check-recording.mjs
       - name: Clip local pages and check the Firefox build

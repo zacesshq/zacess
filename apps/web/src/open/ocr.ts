@@ -1,4 +1,5 @@
 import { percent, t, UserError } from "@/i18n";
+import { coreFile } from "@/lib/offline";
 import { languages, type Language } from "./languages";
 import type { OcrInput } from "@/core";
 import { ownAsset, type ProgressListener } from "./progress";
@@ -9,6 +10,17 @@ let active: { language: Language; worker: Worker } | undefined;
 let queue = Promise.resolve();
 let progress: ((status: string, fraction: number) => void) | undefined;
 
+// release a live copy as well so the next scan respects removal from storage
+export function releaseLanguage(language: Language) {
+  queue = queue.then(async () => {
+    if (active?.language !== language) return;
+    const worker = active.worker;
+    active = undefined;
+    await worker.terminate();
+  });
+  return queue;
+}
+
 async function startWorker(language: Language): Promise<Worker> {
   const { createWorker, OEM } = await import("tesseract.js");
   // the Italian model names an optional word list that its package does not supply
@@ -17,7 +29,7 @@ async function startWorker(language: Language): Promise<Worker> {
   return new Promise<Worker>((resolve, reject) => {
     createWorker(languages[language].model, OEM.LSTM_ONLY, {
       workerPath: ownAsset("ocr/worker.min.js"),
-      corePath: ownAsset("ocr/core/"),
+      corePath: ownAsset(coreFile()),
       langPath: ownAsset("ocr/lang"),
       gzip: true,
       cacheMethod: "write",
@@ -87,6 +99,7 @@ export async function recognise(
         active = undefined;
         onProgress({ message: () => t("loadingOcr") });
         active = { language, worker: await startWorker(language) };
+        window.dispatchEvent(new Event("zacess-language"));
       }
       const { data } = await active.worker.recognize(canvas, {}, { blocks: true, text: false });
       return toOcrInput(data.blocks as unknown as TesseractBlocks[], canvas.width, canvas.height);

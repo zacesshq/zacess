@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import App from "@/App";
 import { availableVoices, pickVoice, sentencesOf } from "@/lib/speech";
 import { nearestScroll, revealSentence } from "@/lib/scroll";
-import { openFixture, reading } from "./helpers";
+import { openFixture, openTool, reading, startAt } from "./helpers";
 import { installSpeech, LOCAL, LOCAL_2, ONLINE, removeSpeech } from "./speech-mock";
 
 afterEach(() => removeSpeech());
@@ -29,6 +29,7 @@ describe("voices", () => {
     const user = userEvent.setup();
     render(<App />);
     await openFixture(user, "notes.md");
+    await openTool(user, "Voice");
     const toggle = screen.getByRole("switch", { name: "Show online voices" });
     expect(toggle).not.toBeChecked();
     expect(toggle).toHaveAccessibleDescription("Off by default. An online voice sends the text it reads to the company that provides the voice.");
@@ -47,6 +48,7 @@ describe("voices", () => {
 
   it("points to the switch when off and remembers the choice", async () => {
     installSpeech([ONLINE]);
+    startAt("#settings/voice");
     const user = userEvent.setup();
     const view = render(<App />);
     expect(screen.getByText(/turn on Show online voices/i)).toBeVisible();
@@ -137,6 +139,7 @@ describe("read aloud", () => {
   });
 
   it("says so when the browser has no speech", () => {
+    startAt("#settings/voice");
     render(<App />);
     expect(screen.getByText(/no speech voices/)).toBeInTheDocument();
   });

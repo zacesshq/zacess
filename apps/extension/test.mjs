@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
-import { checkLowVision } from "zacess-low-vision";
+import { lowVision } from "../web/scripts/pages.mjs";
 const axe = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 const extension = process.env.ZACESS_EXTENSION_OUT
   ? process.env.ZACESS_EXTENSION_OUT + "/chromium"
@@ -47,7 +47,7 @@ async function audit(page, name) {
     const { violations } = await window.axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] } });
     return violations.map((v) => v.id);
   });
-  const findings = await checkLowVision(page, { strict: true });
+  const findings = await lowVision(page);
   console.log(name, "axe", violations.length, "strict", findings.length);
   if (violations.length || findings.length) problems.push({ name, violations, findings });
 }
@@ -79,7 +79,7 @@ try {
       browser.waitForEvent("page"),
       session.send("Extensions.triggerAction", { id, targetId: target.targetId }),
     ]);
-    await reader.waitForURL("chrome-extension://" + id + "/index.html");
+    await reader.waitForURL("chrome-extension://" + id + "/index.html#" + (name === "restricted" ? "home" : "reader"));
     if (name === "restricted") {
       await reader.getByRole("alert").filter({ hasText: "could not clip" }).waitFor();
     } else {
@@ -101,6 +101,7 @@ try {
     }
     await audit(reader, name);
     if (name === "restricted") {
+      await reader.getByRole("button", { name: "Paste text", exact: true }).click();
       const paste = reader.locator("textarea").first();
       await paste.evaluate((box) => {
         const data = new DataTransfer();

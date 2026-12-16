@@ -14,7 +14,7 @@ the one item that cannot be checked here.
 2. Opening shows its progress in a polite live region and any failure as an alert that says what
    happened and what can be opened.
 3. The reading view is real HTML built by the core from the document (headings, lists, tables,
-   image descriptions and equations), with the app's lockup as the only `h1`.
+   image descriptions and equations), under the document's name as the only `h1`.
 4. The core's presets and the controls for text size (up to 96 pt), line spacing, letter spacing,
    column width and colour theme change the reading view at once, are fully keyboard operable and
    are kept in this browser. The text reflows at every size and the page never scrolls sideways.
@@ -24,9 +24,9 @@ the one item that cannot be checked here.
    selected.
 7. Accessible HTML and EPUB 3 downloads come from the core, in the current reading profile.
 8. Links in a PDF, a web page, a Word file or a pasted address work as described under
-   [Links](#links): real links, never shown by colour alone, listed in a panel, read with a cue and
+   [Links](#links): real links, never shown by colour alone, listed above the document, read with a cue and
    never fetched by the app.
-9. The app says once, in its footer, that every file is read in the browser and nothing is
+9. The app says on its home page and under About Zacess that every file is read in the browser and nothing is
    uploaded, makes no request to any other origin and keeps no account, cookie or analytics.
 10. axe-core finds no WCAG 2.2 A or AA violations on the main screens, in jsdom and in Chromium.
     It finds no AAA contrast violation in the reading view either. Every control is labelled, focus is always
@@ -37,14 +37,33 @@ the one item that cannot be checked here.
 
 ## Layout
 
+The app is a set of pages with one menu. From 896 pixels wide the menu sits down the side. On a smaller screen
+it moves to the bottom, where a thumb reaches it. On a very low screen, such as a phone on its side or a page
+zoomed a long way in, it scrolls with the page so it never covers the words. The current page has a filled
+background and an underline.
+
+| Page | Address | What it holds |
+| --- | --- | --- |
+| Home | `#home` | Choose a file, take a photo on a touch screen, paste text or record audio. Below them are the last three saved documents with how far each has been read and the cards due today |
+| Library | `#library` | Every saved document with its kind, when it was last opened and how far it has been read. Search, order, open, rename, remove and back up |
+| Recordings | `#recordings` | The recorder and its recordings |
+| Study | `#study` | Cards due today and the cards of each document, which have an address of their own |
+| Reader | `#reader` | The open document |
+| Settings | `#settings` | Reading settings, app colours, read aloud, languages and offline, storage and about, each with its own address |
+
+A saved document's address holds its identifier and nothing else, so neither the address nor the browser's
+history says what somebody reads. The back button, a reload and a new tab all work. Each page has one `h1`,
+which takes the focus when the page opens. The tab is named after the page. A file can be dropped anywhere in the window.
+
+In the reader the document comes first. Contents, Text, Voice, Translate, Cards and Download are buttons above it.
+Each opens one tool beside the document on a wide screen or above it on a narrow one. Escape or Close puts it away
+and gives the focus back. No tool is open to begin with.
+
 | Part | What it shows |
 | --- | --- |
-| Header | The Zacess lockup, which links to [zacess.com](https://zacess.com) as "Zacess home", an "About Zacess" text link to the same site and the colour mode control, on one row from 320 pixels wide. Below 640 pixels the lockup is smaller and the link reads "About" (still named "About Zacess" for screen readers); below 375 pixels the colour mode button shows only its icon and keeps its spoken name |
 | Colour mode | One button naming the current mode (System, Light or Dark) with its icon and a chevron. It opens a menu of the three modes with their icons. The chosen one carries a tick and is announced as checked. System is the default. The menu is a Radix dropdown with radio items: the arrow keys, Home and End move through it, Enter or Space chooses, Escape closes it and the focus returns to the button. The choice is kept under `zacess.theme` |
-| Panel | Interface language, document language, opening a document, reading settings, read aloud and export. From 768 pixels wide (an iPad in portrait) it sits beside the document; on phones it comes before and after it |
-| Read aloud bar | With a document open, Play (Pause or Resume once reading), Stop, Previous sentence, Next sentence, Speed and the status line sit in one bar above the document that stays at the top of the viewport while the document is on screen, so they are reachable without scrolling. Every button is at least 44 pixels square and named; below 640 pixels the button names are for screen readers only so the five buttons fit one row at 320 pixels wide. The bar comes before the document in the tab order. The focus stays on the button pressed (Play becomes Pause in place). The page scrolls only when the sentence being read leaves the viewport, by the least distance that brings it back below the bar. It never scrolls when the sentence is already in view. Scrolling is instant so it follows the reduced motion setting. The bar hides with the panel. The local voice and web address controls stay in the panel |
-| Hide panel | Once a document is open, a "Hide panel" button above the layout hides the whole panel so the document takes the full width. "Show panel" brings it back. The button carries `aria-expanded` and `aria-controls`, keeps the focus when pressed and works the same on phones. The choice is kept under `zacess.panel`. With no document open the panel is always shown. Progress messages and errors stay visible and announced while the panel is hidden. Nothing animates |
-| Footer | The one statement of how files are handled, then the copyright line and the licence. A footer navigation links, in this order, to Docs, Privacy, Accessibility, Security and Contact on [zacess.com](https://zacess.com) and to the source code and the issue forms on GitHub. Every footer link leaves the app, carries `rel="noreferrer"` and is at least 44 pixels tall and wide |
+| Read aloud bar | With a document open, Play (Pause or Resume once reading), Stop, Previous sentence, Next sentence, Speed and the status line sit in one bar above the document that stays at the top of the viewport while the document is on screen, so they are reachable without scrolling. Every button is at least 44 pixels square and named; below 640 pixels the button names are for screen readers only so the five buttons fit one row at 320 pixels wide. The bar comes before the document in the tab order. The focus stays on the button pressed (Play becomes Pause in place). The page scrolls only when the sentence being read leaves the viewport, by the least distance that brings it back below the bar. It never scrolls when the sentence is already in view. Scrolling is instant so it follows the reduced motion setting. The voice and web address controls are under **Voice** |
+| Recording bar | While a recording runs, its clock, level, Pause and Stop and save stay at the bottom of every page |
 
 Links to the website are plain navigation, so the Content Security Policy needs no change for them.
 
@@ -118,9 +137,10 @@ npx wrangler deploy --autoconfig=false
 
 ## Browser library
 
-Choose My library and Save to library. We store the reader document, its language,
+Choose **Save to library** in the reader. We store the reader document, its language,
 profile and reading place under a stable identifier. We do not keep the original
-file. Choose a passage and use Update saved copy and place to change the snapshot.
+file. The reading place is kept as you go. Use **Update saved copy** to keep new reading settings
+or a translation.
 Remove and Remove everything require confirmation. The space shown is the byte
 length of the serialised backup, excluding database overhead. A backup is readable
 JSON. Transfer it privately and choose Import library on another device.
@@ -134,8 +154,55 @@ The extension and each site have separate libraries.
 
 Saved documents can hold [study cards and a revision path](study.md#study-in-the-browser) and
 [a translation](bilingual.md#in-the-browser) to read beside the original.
-[Lecture recordings](recording.md#in-the-browser) are kept in a store of their own.
+[Recordings](recording.md#in-the-browser) are kept in a store of their own.
 [Equations](maths.md#in-the-browser) can be stepped through with the keyboard.
+
+## Reading offline
+
+Open the reader while connected and wait for **Ready to use offline**.
+We keep about 11.2 MB of app files in this browser. You can then close the tab,
+open the same address without a connection and read, save or export documents.
+You can add the reader to the home screen from your browser's menu.
+
+For scans and photos, open **Settings** then **Languages and offline**, choose **Document language** and use **Keep** before
+going offline. The button shows the download size including the recognition
+engine if needed. You can cancel a download. The first scan also keeps that
+language when storage is available. **Remove** clears the language data.
+The shared engine stays for other languages. For speech without a connection
+choose an on-device voice.
+
+Keep a backup of saved documents and export recordings you need. Clearing
+site data removes them along with the offline files. A private window can
+forget them when closed. A browser that refuses storage can still use the
+reader with a connection.
+
+An update waits while the reader is open. Finish any recording or conversion
+and save your work before closing the reader tabs. The next visit uses the
+update. In a single idle tab you can choose **Update and reload**. We never
+reload a tab automatically.
+
+### How the offline copy works
+
+The build writes a list of files and SHA-256 checks into `sw.js`. We keep only
+complete releases. The worker looks up exact addresses under its own scope.
+It stores responses with the original security headers. We never put documents,
+recordings, posted data or addresses with search parameters in the app cache.
+The worker handles the app only on HTTPS or a local test server. The extension
+has its own packaged files.
+
+The recognition engine loads separately. We use Tesseract's existing IndexedDB
+entry for each language. We leave language downloads out of the app cache.
+Optional picture equation files have their own controls.
+
+To retire the worker in a later release, stop registering it in the new page
+and serve a small replacement at the same `sw.js` address and scope. Let it
+wait for old tabs to close. On activation delete only the `zacess-app-` and
+`zacess-ocr-` caches for that scope and call `self.registration.unregister()`.
+Give it no fetch handler. Keep serving that replacement with revalidation so
+people who were offline can receive it. Leave IndexedDB and local settings alone.
+
+Run `node apps/web/scripts/check-offline.mjs` from the repository root after
+a normal build. It stops the local server before reloading the reader.
 
 ## Privacy
 
@@ -151,9 +218,9 @@ Saved documents can hold [study cards and a revision path](study.md#study-in-the
 - Show online voices is off by default. An online voice sends the text it reads to its
   provider. We save the preference and only offer voices matching the document language.
   On-device voices come first.
-- The microphone is used only by Record a lecture, after the browser has asked. The sound is written to this
+- The microphone is used only by Recordings, after the browser has asked. The sound is written to this
   browser's storage and nowhere else. The security headers allow the microphone to this origin alone.
-- Settings (the reading profile, the app colours, whether the panel is hidden, a voice for each language, speed,
+- Settings (the reading profile, the app colours, a voice for each language, speed,
   link reading and whether each part of an equation is spoken) are kept in `localStorage`. Every read and write is guarded so the app still works when storage is blocked.
 
 ### Document language
@@ -227,7 +294,7 @@ The app is laid out and operated for touch as well as for a mouse and keyboard.
 - The colour mode menu keeps 8 pixels from the screen edge. The full address of a document link
   shows on focus, so tapping the link in the links list shows it too.
 - A web app manifest, an apple-touch-icon and light and dark theme colours let the app be added to
-  a home screen. There is no service worker.
+  a home screen. The service worker keeps the app available offline.
 - pdf.js, tesseract.js and mammoth still load only on the first file that needs them.
 
 ### What was checked
@@ -242,9 +309,8 @@ both WebKit (the engine every iPhone and iPad browser uses) and Chromium:
 | Zoom | 200% page zoom on a 390 pixel phone (195 pixels of layout) and 200% text on a 390 pixel phone |
 
 At every size: no sideways scroll, no control under 44 pixels, no text field under 16 pixels, the
-header on one row from 320 pixels (very large zoom or text wraps it deliberately under the
-lockup), axe-core with no WCAG 2.2 A or AA violation, the colour mode menu opened and chosen by tap
-without leaving the screen and the panel hidden and shown by tap. On an iPhone and an iPad profile
+menu in reach from 320 pixels, axe-core with no WCAG 2.2 A or AA violation, the colour mode menu opened and chosen by tap
+without leaving the screen and each reader tool opened and closed by tap. On an iPhone and an iPad profile
 in both engines: a photo through the camera input and OCR, a PDF, a Word file, Markdown, a web page
 and pasted text opened, a profile chosen by tap, the links list tapped to the address, read aloud
 started from the tap, both downloads and no request to another origin. In Chromium a touch on a
@@ -258,8 +324,9 @@ app and the real voices.
 | Check | Where |
 | --- | --- |
 | The wasm-facing functions | `cargo test -p zacess-wasm` (native) |
-| Opening text, HTML and Word fixtures, profiles, exports, voices, read aloud, links, the colour mode menu, hiding the panel, the single privacy statement and keyboard use | `apps/web/src/test/*.test.tsx` with Vitest and Testing Library |
-| axe-core, WCAG 2.0, 2.1 and 2.2 A and AA, on the first screen, an open document, the dark theme, an error, the colour mode menu, the hidden panel and the links list | `apps/web/src/test/a11y.test.tsx` and `links.test.tsx` (jsdom has no layout, so contrast is checked in Chromium) |
+| Opening text, HTML and Word fixtures, profiles, exports, voices, read aloud, links, the colour mode menu, moving between pages, the reader's tools, the privacy statement and keyboard use | `apps/web/src/test/*.test.tsx` with Vitest and Testing Library |
+| axe-core, WCAG 2.0, 2.1 and 2.2 A and AA, on every page, an open document, each reader tool, the dark theme, an error, the colour mode menu and the links list | `apps/web/src/test/a11y.test.tsx` and `links.test.tsx` (jsdom has no layout, so contrast is checked in Chromium) |
+| Every page and reader tool in Chromium and WebKit at 320, 390, 768 and 1440 pixels, light and dark: axe, one `h1`, no sideways scroll, controls at least 44 pixels and nothing covering the focus. Then addresses, history, reload, the reading place and a recording that runs across every page | `apps/web/scripts/check-pages.mjs` |
 | The built app in Chromium at 1280 and 375 pixels, light and dark: opening a text file, a PDF with a link annotation and a scan through OCR, a preset change, an HTML export, both high contrast, both deep contrast and both warm themes, axe including AAA contrast in the reading view, no sideways scroll at 96 pt and no request to another origin. Then WebKit on iPhone SE, iPhone 14, iPad Mini and iPad Pro 11 landscape profiles in light and dark, then Chromium on a Galaxy S9+: axe on the first screen, an open document and both high contrast themes, no sideways scroll, every control at least 44 pixels, text fields at least 16 pixels and the camera control | `apps/web/scripts/check-browser.mjs` |
 | The library, study cards, reading in two languages and stepping through every equation of six formats with the keyboard, in Chromium and WebKit, with axe and 44 pixel targets | `apps/web/scripts/check-local.mjs` |
 | A recording that survives a killed browser, then plays, exports and is removed, in Chromium and WebKit | `apps/web/scripts/check-recording.mjs` |
@@ -270,7 +337,8 @@ half by hand before a release.
 
 ## Sizes
 
-Measured on 16 December 2026, before compression on the server.
+The sizes below are approximate. The last column gives the first use of each component.
+The offline copy includes the app code, fonts and pdf.js files from the first visit.
 
 | Part | Size | Gzipped | Loaded |
 | --- | --- | --- | --- |
@@ -278,9 +346,9 @@ Measured on 16 December 2026, before compression on the server.
 | App JavaScript (React, Radix and the app) | 500 KB | 157 KB | At start |
 | pdf.js and its worker | 420 KB and 1.2 MB | 125 KB and 366 KB | On the first PDF |
 | mammoth | 301 KB | 92 KB | On the first Word file |
-| tesseract.js and its worker | 17 KB and 109 KB | | On the first OCR |
-| One tesseract engine (of three copied, chosen by the browser's SIMD support) | 3.9 MB | | On the first OCR |
-| OCR data | About 0.7 to 3 MB per language (compressed) | | On the first OCR, then cached |
+| tesseract.js and its worker | 17 KB and 109 KB | | When keeping a language or opening a scan |
+| One tesseract engine (of three copied, chosen by the browser's SIMD support) | 3.9 MB | | When keeping a language or opening a scan |
+| OCR data | About 0.7 to 3 MB per language (compressed) | | When keeping a language or opening a scan |
 
 ## Known limits
 
@@ -294,7 +362,7 @@ Measured on 16 December 2026, before compression on the server.
   to the system sans-serif font.
 - Pausing cancels the current sentence and resuming starts it again, because pause and resume are
   unreliable in several browsers.
-- Nothing is kept between visits apart from settings unless the person saves it or records.
+- The browser can remove offline files under storage pressure. Reconnect to keep them again.
 - The Content Security Policy for workers is set by the `_headers` file on the host; a server
   without it relies on the policy in the page.
 

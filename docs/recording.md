@@ -140,7 +140,7 @@ start. The hardware checks are in [issue 3](https://github.com/zacesshq/zacess/i
 
 ## In the browser
 
-**Record a lecture** in the panel of the browser version uses the browser's own microphone and storage,
+**Recordings** in the browser version suits a lesson, a meeting, a talk or anything else. It uses the browser's own microphone and storage,
 because the store above needs a file system. It keeps the same promises where a browser allows them.
 
 - The screen asks the person to check they may record before it starts. Only the browser's own question
@@ -154,8 +154,8 @@ because the store above needs a file system. It keeps the same promises where a 
 - Pausing keeps no sound. Recording stops by itself and is kept when the space is nearly gone, the
   microphone is unplugged or the file reaches the largest size a WAV file allows, which is more than 18
   hours.
-- The level meter, the time and the space left are given in words. While the panel is hidden a line still
-  says that recording is on.
+- The level meter, the time and the space left are given in words. They stay at the bottom of every
+  page with Pause and Stop and save.
 - The screen is asked to stay awake. If the device stops the sound anyway, as a phone does when it locks or
   another app takes the microphone, the app says how much was missed.
 - A recording can be renamed, played, moved through, exported as a WAV file and removed. Removing it says

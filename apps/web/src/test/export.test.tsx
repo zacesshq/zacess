@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "@/App";
-import { openFixture } from "./helpers";
+import { openFixture, openTool } from "./helpers";
 
 function captureDownloads() {
   const blobs: Blob[] = [];
@@ -21,8 +21,8 @@ function captureDownloads() {
 describe("export", () => {
   it("is unavailable until a document is open", () => {
     render(<App />);
-    expect(screen.getByRole("button", { name: "Download HTML" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Download EPUB" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Download HTML" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Download EPUB" })).toBeNull();
   });
 
   it("saves accessible HTML in the current profile", async () => {
@@ -30,7 +30,9 @@ describe("export", () => {
     const { blobs, names } = captureDownloads();
     render(<App />);
     await openFixture(user, "notes.md");
+    await openTool(user, "Text");
     await user.click(screen.getByRole("radio", { name: "Low Vision" }));
+    await openTool(user, "Download");
     await user.click(screen.getByRole("button", { name: "Download HTML" }));
     expect(names).toEqual(["fourier-series.html"]);
     expect(blobs[0].type).toBe("text/html");
@@ -48,6 +50,7 @@ describe("export", () => {
     render(<App />);
     await user.selectOptions(screen.getByLabelText("Document language"), "ur");
     await openFixture(user, "notes.md");
+    await openTool(user, "Download");
     await user.click(screen.getByRole("button", { name: "Download HTML" }));
     expect(await blobs[0].text()).toContain('lang="ur"');
   });
@@ -57,6 +60,7 @@ describe("export", () => {
     const { blobs, names } = captureDownloads();
     render(<App />);
     await openFixture(user, "notes.md");
+    await openTool(user, "Download");
     await user.click(screen.getByRole("button", { name: "Download EPUB" }));
     expect(names).toEqual(["fourier-series.epub"]);
     expect(blobs[0].type).toBe("application/epub+zip");

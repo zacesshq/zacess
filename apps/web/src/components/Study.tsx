@@ -28,6 +28,12 @@ interface Props {
 export function Study({ row, busy, commit, download, show }: Props) {
   const ids = useId();
   const [clock, refresh] = useState(0);
+  // a card can come due while the page stays open, so the list is read again when the person returns
+  useEffect(() => {
+    const look = () => refresh(Date.now());
+    window.addEventListener("focus", look);
+    return () => window.removeEventListener("focus", look);
+  }, []);
   const data = useMemo<StudyData | null>(() => {
     try {
       return JSON.parse(study(row, { kind: "view" }));
@@ -76,6 +82,11 @@ export function Study({ row, busy, commit, download, show }: Props) {
   const progress = data.progress[0];
   const goal = Number(target);
 
+  // a storage reply can arrive after the reader has moved to a different control
+  const returnToReview = (button: HTMLButtonElement) => {
+    if (document.activeElement === button || document.activeElement === document.body) review.current?.focus();
+  };
+
   const clear = () => {
     setQuestion("");
     setAnswer("");
@@ -83,35 +94,8 @@ export function Study({ row, busy, commit, download, show }: Props) {
   };
 
   return (
-    <details onToggle={(e) => { if (e.currentTarget.open) refresh(Date.now()); }}>
-      <summary className="min-h-11 cursor-pointer py-2 text-lg font-bold underline">{t("studyHeading")}</summary>
-      <div className="grid min-w-0 gap-3">
-        <p>{t("studyStored", { name: row.name })}</p>
-
-        <h3 ref={make} tabIndex={-1} className="font-bold">{t(editing === null ? "makeCard" : "changeCard")}</h3>
-        {editing === null && <>
-          <p>{t("selectionHelp")}</p>
-          <label htmlFor={`${ids}-passage`}>{t("choosePassage")}</label>
-          <NativeSelect id={`${ids}-passage`} value={source} onChange={(e) => setSource(Number(e.target.value))}>
-            {passages.map((item) => <option key={item.id} value={item.id}>{item.text.slice(0, 100)}</option>)}
-          </NativeSelect>
-          <Button disabled={!passages.length} onClick={() => setAnswer(passages.find((item) => item.id === source)?.text ?? "")}>{t("useText")}</Button>
-        </>}
-        <label htmlFor={`${ids}-front`}>{t("cardFront")}</label>
-        <input id={`${ids}-front`} dir="auto" lang={row.language} className={field} value={question} onChange={(e) => setQuestion(e.target.value)} />
-        <label htmlFor={`${ids}-back`}>{t("cardBack")}</label>
-        <textarea id={`${ids}-back`} dir="auto" lang={row.language} rows={4} className={field} value={answer} onChange={(e) => setAnswer(e.target.value)} />
-        <Button disabled={busy || !question.trim() || !answer.trim() || !passages.length} onClick={async () => {
-          const words = { front: question, back: answer };
-          if (await commit(editing === null ? { kind: "add", ...words, block: source } : { kind: "edit", ...words, card: editing })) {
-            clear();
-            setShown(false);
-            review.current?.focus();
-          }
-        }}>{t(editing === null ? "addCard" : "saveCard")}</Button>
-        {editing !== null && <Button onClick={() => { clear(); make.current?.focus(); }}>{t("cancelLibrary")}</Button>}
-
-        <h3 ref={review} tabIndex={-1} className="font-bold">{t("reviewCards", { count: data.ready.length })}</h3>
+    <div className="grid min-w-0 gap-3 [overflow-wrap:anywhere]">
+        <h3 ref={review} tabIndex={-1} className="text-xl font-bold">{cards.length ? t("reviewCards", { count: data.ready.length }) : t("noCardsYet")}</h3>
         {!due && cards.length > 0 && (
           <p>{t("nextCard", {
             date: new Intl.DateTimeFormat(locale, { dateStyle: "full" }).format(Math.min(...cards.map((card) => card.due)) * 1000),
@@ -124,17 +108,42 @@ export function Study({ row, busy, commit, download, show }: Props) {
             <p id={`${ids}-rating`}>{t("ratingHelp")}</p>
             <div role="group" aria-labelledby={`${ids}-rating`} className="flex flex-wrap gap-2">
               {(["again", "hard", "good", "easy"] as const).map((rating) =>
-                <Button key={rating} disabled={busy} onClick={async () => {
+                <Button key={rating} disabled={busy} onClick={async (event) => {
+                  const button = event.currentTarget;
                   if (await commit({ kind: "review", rating, card: due.id })) {
                     setShown(false);
-                    review.current?.focus();
+                    returnToReview(button);
                   }
                 }}>{t(rating)}</Button>)}
             </div>
           </> : <Button onClick={() => setShown(true)}>{t("showAnswer")}</Button>}
         </>}
 
-        <h3 className="font-bold">{t("goalHeading")}</h3>
+        <h3 ref={make} tabIndex={-1} className="mt-4 border-t-2 border-fg pt-4 text-lg font-bold">{t(editing === null ? "makeCard" : "changeCard")}</h3>
+        {editing === null && <>
+          <p>{t("selectionHelp")}</p>
+          <label htmlFor={`${ids}-passage`}>{t("choosePassage")}</label>
+          <NativeSelect id={`${ids}-passage`} value={source} onChange={(e) => setSource(Number(e.target.value))}>
+            {passages.map((item) => <option key={item.id} value={item.id}>{item.text.slice(0, 100)}</option>)}
+          </NativeSelect>
+          <Button disabled={!passages.length} onClick={() => setAnswer(passages.find((item) => item.id === source)?.text ?? "")}>{t("useText")}</Button>
+        </>}
+        <label htmlFor={`${ids}-front`}>{t("cardFront")}</label>
+        <input id={`${ids}-front`} dir="auto" lang={row.language} className={field} value={question} onChange={(e) => setQuestion(e.target.value)} />
+        <label htmlFor={`${ids}-back`}>{t("cardBack")}</label>
+        <textarea id={`${ids}-back`} dir="auto" lang={row.language} rows={4} className={field} value={answer} onChange={(e) => setAnswer(e.target.value)} />
+        <Button disabled={busy || !question.trim() || !answer.trim() || !passages.length} onClick={async (event) => {
+          const button = event.currentTarget;
+          const words = { front: question, back: answer };
+          if (await commit(editing === null ? { kind: "add", ...words, block: source } : { kind: "edit", ...words, card: editing })) {
+            clear();
+            setShown(false);
+            returnToReview(button);
+          }
+        }}>{t(editing === null ? "addCard" : "saveCard")}</Button>
+        {editing !== null && <Button onClick={() => { clear(); make.current?.focus(); }}>{t("cancelLibrary")}</Button>}
+
+        <h3 className="mt-4 border-t-2 border-fg pt-4 text-lg font-bold">{t("goalHeading")}</h3>
         <label htmlFor={`${ids}-goal`}>{t("cardGoal")}</label>
         <input className={field} id={`${ids}-goal`} type="number" min={1} max={10000} value={target} onChange={(e) => setTarget(e.target.value)} />
         <label htmlFor={`${ids}-period`}>{t("goalPeriod")}</label>
@@ -147,7 +156,7 @@ export function Study({ row, busy, commit, download, show }: Props) {
         {progress && <p role="status">{progress.done >= progress.goal.target ? t("goalMet") :
           t(progress.goal.period === "day" ? "goalDayLeft" : "goalWeekLeft", { count: progress.goal.target - progress.done })}</p>}
 
-        <h3 className="font-bold">{t("revisionPath")}</h3>
+        <h3 className="mt-4 border-t-2 border-fg pt-4 text-lg font-bold">{t("revisionPath")}</h3>
         <p role="status">{t("stepsLeft", { count: steps.length - position })}</p>
         <ol className="grid gap-2">
           {steps.map((step, index) => (
@@ -162,7 +171,7 @@ export function Study({ row, busy, commit, download, show }: Props) {
         {steps[position] && <Button disabled={busy} onClick={() => void commit({ kind: "advance" })}>{t("nextStep")}</Button>}
 
         {cards.length > 0 && <>
-          <h3 className="font-bold">{t("yourCards", { count: cards.length })}</h3>
+          <h3 className="mt-4 border-t-2 border-fg pt-4 text-lg font-bold">{t("yourCards", { count: cards.length })}</h3>
           <ul className="grid gap-3">
             {cards.map((card) => (
               <li key={card.id} className="grid min-w-0 gap-2 border-t-2 pt-3">
@@ -171,11 +180,12 @@ export function Study({ row, busy, commit, download, show }: Props) {
                   <p id={`${ids}-loss`}>{t("loseCard")}</p>
                   <div className="flex flex-wrap gap-2">
                     <Button autoFocus onClick={() => { setRemoving(null); review.current?.focus(); }}>{t("keepCard")}</Button>
-                    <Button disabled={busy} aria-describedby={`${ids}-loss`} onClick={async () => {
+                    <Button disabled={busy} aria-describedby={`${ids}-loss`} onClick={async (event) => {
+                      const button = event.currentTarget;
                       if (await commit({ kind: "remove", card: card.id })) {
                         setRemoving(null);
                         if (editing === card.id) clear();
-                        review.current?.focus();
+                        returnToReview(button);
                       }
                     }}>{t("removeCard")}</Button>
                   </div>
@@ -196,11 +206,11 @@ export function Study({ row, busy, commit, download, show }: Props) {
           </ul>
         </>}
 
-        <h3 className="font-bold">{t("studyExports")}</h3>
+        <h3 className="mt-4 border-t-2 border-fg pt-4 text-lg font-bold">{t("studyExports")}</h3>
         <Button disabled={!cards.length} onClick={() => download("anki.txt", study(row, { kind: "anki" }), "text/plain")}>{t("ankiDeck")}</Button>
         <Button disabled={!cards.length} onClick={() => download("notion.csv", study(row, { kind: "csv" }), "text/csv")}>{t("notionDeck")}</Button>
         <Button onClick={() => download("revision.md", study(row, { kind: "checklist" }), "text/markdown")}>{t("notionPath")}</Button>
-      </div>
-    </details>
+        <p className="text-sm text-muted">{t("studyStored", { name: row.name })}</p>
+    </div>
   );
 }

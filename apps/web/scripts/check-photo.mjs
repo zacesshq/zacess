@@ -3,6 +3,7 @@ import {execFileSync} from "node:child_process";
 import {readFileSync, writeFileSync, statSync, readdirSync} from "node:fs";
 import {join, resolve} from "node:path";
 import {chromium, webkit} from "playwright";
+import { tool } from "./pages.mjs";
 import {preview} from "vite";
 
 const web = resolve(import.meta.dirname,"..");
@@ -143,6 +144,7 @@ async function run(name,browser) {
   assert.ok(await button(/Accept and/).isDisabled());
   await edit.fill("q^{29}");
   const download = async () => {
+    await tool(page,"Download");
     const pending = page.waitForEvent("download");
     await press(page.getByRole("button",{name:"Download HTML"}));
     return readFileSync(await (await pending).path(),"utf8");

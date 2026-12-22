@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-22
+
 ### Added
 
 - We read Word SmartArt as lists in the browser. Open a Moodle backup (.mbz) or Common Cartridge (.imscc) to read the course outline and its pages.

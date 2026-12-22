@@ -37,18 +37,14 @@ function contentSecurityPolicy(): Plugin {
   };
 }
 
-const photo = process.env.ZACESS_PHOTO_MATH === "1";
-
 export default defineConfig({
-  define: { __PHOTO__: JSON.stringify(photo) },
   // relative paths, so the same build works at app.zacess.com or under any folder
   base: "./",
-  plugins: [photoBuild(photo), pageMessages(), react(), tailwindcss(), contentSecurityPolicy(), offlineBuild()],
+  plugins: [photoBuild(), pageMessages(), react(), tailwindcss(), contentSecurityPolicy(), offlineBuild()],
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },
   build: {
-    ...(photo ? { outDir: "../../target/photo/build" } : {}),
     target: "es2022",
     sourcemap: false,
     chunkSizeWarningLimit: 1200,

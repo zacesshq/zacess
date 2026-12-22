@@ -37,6 +37,8 @@ it("keeps every column of a table or refuses the reading", () => {
   expect(cells("\\begin{matrix} { x ^ { \\, 2 } } \\\\ { y } \\\\ \\end{matrix}")).toBe(2);
   expect(pictureSource("( \\textsc { } 7 \\textrm { } 8 \\textrm { } 9 )")).toBeNull();
   expect(pictureSource("( 7 \\, \\enskip 8 )")).toBeNull();
+  expect(pictureSource("( \\, 7 \\, \\, 8 \\, \\, 9 \\, )")).toBeNull();
+  expect(pictureSource("\\left( 1 \\ \\, 2 \\atop 3 \\ \\, 4 \\right)")).toBeNull();
   // what it wrote for a pair of brackets with nothing between them
   expect(pictureSource("( \\begin{array} { l } { \\ ) } \\\\ \\end{array}")).toBeNull();
   expect(pictureSource("\\begin{array} { c c } { x y } \\\\ { z } \\\\ \\end{array}")).toBeNull();

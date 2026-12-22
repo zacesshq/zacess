@@ -43,11 +43,11 @@ export default function Photo({doc,file,accept,say}: Props) {
   useEffect(() => () => { controller.current?.abort(); worker.current?.terminate(); }, []);
   useEffect(() => {
     let current = true;
-    if (file) pictures(file,pages).then(items => {
+    if (file) pictures(file,pages,doc.source.format).then(items => {
       if (current) setList(items);
     }).catch(() => current && setStatus("photoMathFailed"));
     return () => { current = false; };
-  }, [file,pages]);
+  }, [file,pages,doc.source.format]);
 
   useEffect(() => {
     if (!answer || !arrived.current) return;

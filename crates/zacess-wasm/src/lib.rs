@@ -168,7 +168,7 @@ pub fn document_from_html(
     };
     let mut document = html_to_document(html, &options)
         .map_err(text_error)?
-        .ok_or("Nothing readable was found in the file.")?;
+        .ok_or("emptyFile")?;
     document.source.file_name = file_name.to_string();
     document.source.format = format;
     if document.title.trim().is_empty() {

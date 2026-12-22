@@ -81,5 +81,6 @@ describe("filling the page", () => {
   it("stops the build for a key the catalogue lacks", () => {
     expect(() => fillMessages("<p>{{t:nothing}}</p>", english)).toThrow(/nothing/);
     expect(() => fillMessages("<p>{{t:lines}}</p>", english)).toThrow(/lines/);
+    expect(() => fillMessages("<p>{{t:pageNoScript}}</p>", Object.create(english))).toThrow(/pageNoScript/);
   });
 });

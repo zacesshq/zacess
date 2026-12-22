@@ -1,8 +1,8 @@
-import { Fragment, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffectEvent, useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, Columns2, Languages, Save } from "lucide-react";
 import { Direction } from "radix-ui";
 import type { Document } from "@/core";
-import { chooseLocale, locales, reason, t, type MessageKey } from "@/i18n";
+import { chooseLocale, locales, reason, t, withParts } from "@/i18n";
 import { languageName, languages, type Language } from "@/open/languages";
 import { save } from "@/lib/storage";
 import { useReaderSession, download } from "@/lib/useReaderSession";
@@ -34,15 +34,6 @@ import { Translation } from "@/components/Translation";
 import { ErrorMessage } from "@/components/ErrorMessage";
 
 const READ_ALOUD_BAR = "read-aloud-bar";
-
-/** A message with elements in its slots, so a translation still decides where they stand. */
-function withParts(key: MessageKey, parts: Record<string, ReactNode>): ReactNode[] {
-  const names = Object.keys(parts);
-  // private use characters hold the places of the parts. sentence-order.test.tsx keeps them out of every message
-  const marked = t(key, Object.fromEntries(names.map((name, index) => [name, String.fromCodePoint(0xe000 + index)])));
-  return marked.split(/([\ue000-\uf8ff])/u).map((piece, index) =>
-    index % 2 ? <Fragment key={index}>{parts[names[piece.codePointAt(0)! - 0xe000]]}</Fragment> : piece);
-}
 
 /** Where a clipped or pasted copy came from, as one message whatever the clip holds. */
 function clipSource({ via, url, page_title: title, file_name: name, selection_only: part }: NonNullable<Document["clip"]>): ReactNode {
@@ -112,8 +103,6 @@ export default function App() {
   const openSaved = (row: Entry) => {
     if (row.id === entry?.id && document_) {
       go({ page: "reader", part: partOf(row) });
-      if (landing.current !== null) showBlock(landing.current);
-      landing.current = null;
       return;
     }
     const at = landing.current;
@@ -121,28 +110,35 @@ export default function App() {
     reopen(at === null ? row : { ...row, place: { block: at, part: 0 } });
     void saved.touch({ opened: row.id });
   };
-  const showBlock = (block: number) => requestAnimationFrame(() => view.current?.go({ block, part: 0 }));
+  // the passage becomes focusable when the reader is visible again
+  useEffect(() => {
+    if (route.page !== "reader" || landing.current === null) return;
+    const block = landing.current;
+    landing.current = null;
+    view.current?.go({ block, part: 0 });
+  }, [route, view]);
 
+  const openFromAddress = useEffectEvent(openSaved);
   // an address can name a copy after a reload, in a new tab or on the way back
   useEffect(() => {
     if (route.page !== "reader" || !saved.rows) return;
     if (route.part) {
       if (entry && partOf(entry) === route.part && document_) return;
       const row = saved.rows.find((item) => partOf(item) === route.part);
-      if (row) openSaved(row);
+      if (row) openFromAddress(row);
       else {
         setMissing(true);
         go({ page: "library" }, { replace: true });
       }
     } else if (!document_ && !busy) go({ page: "home" }, { replace: true });
-  }, [route, saved.rows]);
+  }, [route, saved.rows, go, entry, document_, busy]);
 
   useEffect(() => {
     if (route.page === "study" && route.part && saved.rows && !saved.rows.some((row) => partOf(row) === route.part)) {
       setMissing(true);
       go({ page: "library" }, { replace: true });
     }
-  }, [route, saved.rows]);
+  }, [route, saved.rows, go]);
 
   const keep = async () => {
     const row = snapshot();
@@ -172,6 +168,11 @@ export default function App() {
         // the address belongs to the pages, so the jump is made here
         event.preventDefault();
         const target = document.getElementById(skipTo);
+        if (target && skipTo === "document") {
+          const bar = barRef.current;
+          const height = bar && getComputedStyle(bar).position === "sticky" ? bar.getBoundingClientRect().height : 0;
+          target.style.scrollMarginTop = (height + 8) + "px";
+        }
         target?.focus();
         target?.scrollIntoView?.({ block: "start" });
       }}>
@@ -319,7 +320,8 @@ export default function App() {
                 {document_?.clip ? (
                   <p className="my-3 [overflow-wrap:anywhere]" data-testid="source">{clipSource(document_.clip)}</p>
                 ) : null}
-                {__PHOTO__ && Photo && document_ ? (
+                {/* the clipper package has no model files and cannot fetch them from the web */}
+                {document_ && ["https:", "http:"].includes(location.protocol) ? (
                   <Suspense fallback={null}>
                     <Photo key={shownAt} doc={document_} file={opened?.file}
                       accept={document => setOpened(was => was && { ...was, document })} say={say} />
@@ -337,5 +339,4 @@ export default function App() {
   );
 }
 
-declare const __PHOTO__: boolean;
-const Photo = __PHOTO__ ? lazy(() => import("./components/Photo")) : null;
+const Photo = lazy(() => import("./components/Photo"));

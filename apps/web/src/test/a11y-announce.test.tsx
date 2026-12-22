@@ -71,11 +71,13 @@ describe("what is announced", () => {
       await openFixture(user, "notes.md");
       await openTool(user, "Voice");
       const bar = screen.getByRole("group", { name: "Read aloud controls" });
-      await waitFor(() => expect(barStatus(bar).textContent).not.toBe(""));
-      // read in one step, since the notice changes when the voices stop loading after three seconds
-      const notice = barStatus(bar).textContent ?? "";
-      expect(screen.getAllByText(notice).filter((node) => !node.closest("[hidden]"))).toHaveLength(2);
-      expect(speaking(notice)).toHaveLength(1);
+      // both regions must agree in the same render, even when the voice list times out mid-check
+      await waitFor(() => {
+        const notice = barStatus(bar).textContent ?? "";
+        expect(notice).not.toBe("");
+        expect(screen.getAllByText(notice).filter((node) => !node.closest("[hidden]"))).toHaveLength(2);
+        expect(speaking(notice)).toHaveLength(1);
+      });
       // the bar's region is the only place the notice is shown when the Voice tool is closed
       expect(barStatus(bar)).not.toHaveClass("sr-only");
       expect(born.length).toBeGreaterThan(0);

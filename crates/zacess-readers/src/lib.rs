@@ -1,25 +1,96 @@
 #[cfg(feature = "codes")]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen)]
+#[derive(Default)]
+pub struct CodeScan {
+    values: Vec<String>,
+    regions: Vec<f32>,
+}
+
+#[cfg(feature = "codes")]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen)]
+impl CodeScan {
+    pub fn values(self) -> Vec<String> {
+        self.values
+    }
+
+    // coordinates are fractions of the picture so OCR can run at a different scale
+    pub fn regions(&self) -> Vec<f32> {
+        self.regions.clone()
+    }
+}
+
+#[cfg(feature = "codes")]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen)]
 pub fn decode(luma: Vec<u8>, width: u32, height: u32) -> Vec<String> {
+    scan_codes(luma, width, height).values()
+}
+
+#[cfg(feature = "codes")]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn scan_codes(luma: Vec<u8>, width: u32, height: u32) -> CodeScan {
+    let mut scan = CodeScan::default();
     if width < 8
         || height < 8
         || width.checked_mul(height) != Some(luma.len() as u32)
         || luma.len() > 12_000_000
     {
-        return Vec::new();
+        return scan;
     }
-    let mut codes = Vec::new();
     for result in rxing::helpers::detect_multiple_in_luma(luma, width, height).unwrap_or_default() {
         let payload = result.getText().trim();
-        if !payload.is_empty() && !codes.iter().any(|s| s == payload) {
-            codes.push(payload.to_owned());
+        if payload.is_empty() {
+            continue;
+        }
+        if !scan.values.iter().any(|s| s == payload) {
+            scan.values.push(payload.to_owned());
+        }
+        // the QR detector gives all four corners, while a barcode can give just two points on a line
+        let points = result.getPoints();
+        if *result.getBarcodeFormat() == rxing::BarcodeFormat::QR_CODE && points.len() == 4 {
+            let mut bounds = [1.0_f32, 1.0, 0.0, 0.0];
+            for point in points {
+                let x = point.x / width as f32;
+                let y = point.y / height as f32;
+                bounds[0] = bounds[0].min(x);
+                bounds[1] = bounds[1].min(y);
+                bounds[2] = bounds[2].max(x);
+                bounds[3] = bounds[3].max(y);
+            }
+            scan.regions.extend(bounds);
         }
     }
-    codes
+    scan
 }
 
 #[cfg(any(feature = "package", feature = "sheet"))]
 mod chart;
+
+#[cfg(all(
+    target_arch = "wasm32",
+    any(feature = "package", feature = "sheet", feature = "course")
+))]
+thread_local! {
+    static WORDS: std::cell::RefCell<std::collections::HashMap<String,String>> = std::cell::RefCell::default();
+}
+
+#[cfg(all(
+    target_arch = "wasm32",
+    any(feature = "package", feature = "sheet", feature = "course")
+))]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn set_reader_words(names: Vec<String>, values: Vec<String>) {
+    WORDS.with(|words| *words.borrow_mut() = names.into_iter().zip(values).collect());
+}
+
+#[cfg(any(feature = "package", feature = "sheet", feature = "course"))]
+fn word(english: &str) -> String {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(value) = WORDS.with(|words| words.borrow().get(english).cloned()) {
+        return value;
+    }
+    english.into()
+}
+
 #[cfg(feature = "course")]
 mod course;
 #[cfg(feature = "package")]

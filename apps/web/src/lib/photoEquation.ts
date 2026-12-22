@@ -38,7 +38,7 @@ function table(body: string, head?: string) {
 
 // only the picture decoder puts spaces inside function names and puts the root index first
 export function pictureSource(raw: string) {
-  if (raw.length > 2048 || !raw.trim() || /[\u0000-\u001f�]/.test(raw.replace(/\n/g,""))) return null;
+  if (raw.length > 2048 || !raw.trim() || /[\p{Cc}�]/u.test(raw.replace(/\n/g,""))) return null;
   let depth = 0;
   for (const token of raw.match(/\\[{}]|[{}]/g) ?? []) {
     if (token === "{") depth++;
@@ -57,10 +57,12 @@ export function pictureSource(raw: string) {
         lost ||= !found;
         return (kind === "cases" ? "\\{" : "") + (found ?? "");
       })
-    .replace(/(^|[({=+\-])\s*\^\s*(?:\{\s*(\d{1,2})\s*\}|(\d{1,2}))\s*\\sqrt/g,
+    .replace(/(^|[({=+-])\s*\^\s*(?:\{\s*(\d{1,2})\s*\}|(\d{1,2}))\s*\\sqrt/g,
       (_, before, group, digit) => before + "\\sqrt[" + (group || digit) + "]");
   // two numbers with a wide space between them are two numbers, never one
   if (lost || new RegExp(String.raw`\d\s*(?:\\[,;:]\s*)*${wide}\s*\d`).test(source)) return null;
+  // some printed matrices come back as stacked numbers or repeated thin spaces without cell marks
+  if (/\\atop\b|\d\s*\\[,;:]\s*\\[,;:]\s*\d/.test(source)) return null;
   // an unbraced fraction takes two separate arguments
   if (!/\\frac\s*\d/.test(source)) source = source.replace(/(\d)\s+(?=[.\d])|(\.)\s+(?=\d)/g, "$1$2");
   if (/\\begin\s*\{(?!matrix\})/.test(source)) return null;

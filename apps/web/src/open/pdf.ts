@@ -108,7 +108,7 @@ export async function readPdf(data: ArrayBuffer, onProgress: ProgressListener, l
         canvas.width = Math.ceil(scaled.width);
         canvas.height = Math.ceil(scaled.height);
         await page.render({ canvas, viewport: scaled }).promise;
-        entry.codes = await codes(canvas);
+        entry.codes = await codes(canvas, true);
         if (!items.length) {
           try {
             entry.ocr = await recognise(canvas, () => t("page", { number, total: pdf.numPages }), onProgress, language);

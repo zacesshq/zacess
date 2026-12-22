@@ -208,12 +208,28 @@ impl Assistant {
         let Some(asset) = asset else {
             return Outcome::NothingToWorkOn("the image has no file to look at".into());
         };
-        let image = asset_dir.join(asset);
+        let path = Path::new(asset);
+        if path.is_absolute()
+            || asset.contains('\\')
+            || path
+                .components()
+                .any(|part| matches!(part, std::path::Component::ParentDir))
+        {
+            return Outcome::NothingToWorkOn("the image is outside the asset folder".into());
+        }
+        let image = asset_dir.join(path);
         if !image.is_file() {
             return Outcome::NothingToWorkOn(format!(
                 "the image file {} is missing",
                 image.display()
             ));
+        }
+        // a link in a backup can point outside the folder even when its name looks local
+        let (Ok(root), Ok(image)) = (asset_dir.canonicalize(), image.canonicalize()) else {
+            return Outcome::NothingToWorkOn("the image file is missing".into());
+        };
+        if !image.starts_with(root) {
+            return Outcome::NothingToWorkOn("the image is outside the asset folder".into());
         }
         let context = alt_text.clone().unwrap_or_default();
 
@@ -497,6 +513,26 @@ mod tests {
         };
         assert_eq!(a.text, "Read aloud, this says: P equals I squared R.");
         assert_eq!(a.provenance.helper, "equation reader");
+    }
+
+    #[test]
+    fn a_diagram_cannot_refer_outside_its_assets() {
+        let mut d = doc();
+        let dir = tempfile::tempdir().unwrap();
+        let assets = dir.path().join("assets");
+        std::fs::create_dir(&assets).unwrap();
+        std::fs::write(dir.path().join("outside.png"), b"picture").unwrap();
+        if let BlockKind::Image { asset, .. } = &mut d.block_mut(BlockId(3)).unwrap().kind {
+            *asset = Some("../outside.png".into());
+        }
+        let assistant = Assistant::new(Policy {
+            enabled: true,
+            ..Policy::default()
+        });
+        assert!(matches!(
+            assistant.describe_diagram(&mut d, BlockId(3), &assets, 0),
+            Outcome::NothingToWorkOn(_)
+        ));
     }
 
     #[test]

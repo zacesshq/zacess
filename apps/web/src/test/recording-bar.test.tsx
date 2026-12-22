@@ -25,7 +25,9 @@ afterEach(async () => {
   const stop = screen.queryAllByRole("button", { name: "Stop and save" });
   if (stop.length) {
     await userEvent.setup().click(stop[0]);
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Stop and save" })).toBeNull());
+    await waitFor(() => {
+      if (screen.queryByRole("button", { name: "Stop and save" })) throw Error("recording still active");
+    });
   }
   bar.remove();
   notices.remove();
@@ -191,7 +193,7 @@ describe("the space left in the recording bar", () => {
     const user = userEvent.setup();
     show();
     const region = await record(user);
-    await within(region).findByText("There is room for at least 100 more hours.");
+    expect(await within(region).findByText("There is room for at least 100 more hours.")).toBeVisible();
   });
 
   it("says nothing by itself while the clock and the room change", async () => {

@@ -207,6 +207,7 @@ jobs:
             cargo clippy -p zacess-readers --no-default-features --features "$feature" --target wasm32-unknown-unknown -- -D warnings
           done
       - run: npm ci
+      - run: npm run lint -w apps/web
       - name: Build the core and the app
         run: npm run build -w apps/web
       - name: Test the app, with axe on the main screens

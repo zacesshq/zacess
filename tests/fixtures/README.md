@@ -110,6 +110,15 @@ is new, a repeat (the same writing in different light with a small shift) or a c
 a line rubbed out and rewritten, a wiped board with the next topic) and what is written on it.
 Nothing was photographed.
 
+## Printed equations
+
+We keep the expected LaTeX for two printed equations in `photo/baseline.json`. The PNGs show
+`1 + 2 = 3` and `y = 2x + 1` in 42 pixel Times with 10 pixels of white space on every side.
+The variables are upright. We check the exact tokens apart from spaces in both browsers and
+require a reading that can be accepted as MathML. The browser check also reads the first photo
+again offline. From the repository root run `npm run build` then `node apps/web/scripts/check-photo.mjs`.
+The browser runs the model, so these checks run separately from the native importer scores.
+
 ## Slide frames
 
 `slides/` holds the frames of a short lecture as a phone would take them, drawn with Pillow by

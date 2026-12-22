@@ -169,6 +169,51 @@ fn a_scanned_pdf_is_recognised_when_the_tools_are_installed() {
 }
 
 #[test]
+fn the_qr_pattern_is_not_read_as_words_but_the_caption_survives() {
+    struct Reader;
+    impl ocr::OcrEngine for Reader {
+        fn name(&self) -> String {
+            "test".into()
+        }
+        fn recognise(&self, _: &Path) -> Result<ocr::OcrPage, ImportError> {
+            Ok(ocr::OcrPage {
+                width: 1000.0,
+                height: 1000.0,
+                paragraphs: vec![ocr::OcrParagraph {
+                    lines: [("Caption", 0.0), ("Noise", 500.0)]
+                        .into_iter()
+                        .map(|(text, top)| ocr::OcrLine {
+                            left: 450.0,
+                            top,
+                            width: 100.0,
+                            height: 16.0,
+                            words: vec![ocr::OcrWord::tesseract(
+                                text.into(),
+                                99.0,
+                                [450.0, top, 100.0, 16.0],
+                            )],
+                        })
+                        .collect(),
+                }],
+            })
+        }
+    }
+    let tools = Tools {
+        ocr: Some(&Reader),
+        ..Default::default()
+    };
+    let text = import_file_with(&fixture("lesson.png"), &tools)
+        .unwrap()
+        .document
+        .plain_text();
+    assert!(
+        text.contains("Caption") && text.contains("https://example.org/lesson"),
+        "{text}"
+    );
+    assert!(!text.contains("Noise"), "{text}");
+}
+
+#[test]
 fn codes_can_be_read_without_an_ocr_engine() {
     for (file, expected) in [
         ("lesson.png", "https://example.org/lesson"),
@@ -176,6 +221,12 @@ fn codes_can_be_read_without_an_ocr_engine() {
     ] {
         let result = import_file_with(&fixture(file), &Tools::default()).unwrap();
         assert_eq!(result.document.plain_text().trim(), expected);
+        let mut result = result;
+        result.pages_needing_ocr = vec![1, 2];
+        add_codes(&mut result, 1, vec![]);
+        assert_eq!(result.pages_needing_ocr, [1, 2]);
+        add_codes(&mut result, 1, vec!["Reading".into()]);
+        assert_eq!(result.pages_needing_ocr, [2]);
     }
 }
 

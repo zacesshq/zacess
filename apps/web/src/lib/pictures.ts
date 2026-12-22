@@ -23,8 +23,8 @@ export function image(blob: Blob): Picture {
   }};
 }
 
-export async function pictures(file: File, pages: number): Promise<Picture[]> {
-  if (/\.pdf$/i.test(file.name)) {
+export async function pictures(file: File, pages: number, format?: string): Promise<Picture[]> {
+  if (format === "pdf" || /\.pdf$/i.test(file.name)) {
     return Array.from({length:pages}, (_,index)=>({
       page:index+1,
       async draw(canvas) {
@@ -45,7 +45,7 @@ export async function pictures(file: File, pages: number): Promise<Picture[]> {
       }
     }));
   }
-  if (/\.(docx|pptx|xlsx|odt|odp|ods|epub)$/i.test(file.name)) {
+  if (format === "docx" || /\.(docx|pptx|xlsx|odt|odp|ods|epub)$/i.test(file.name)) {
     const zip = await openArchive(file);
     // each picture is unpacked only when drawn and never past the limit a part may really reach
     return zip.file(/\.(?:png|jpe?g|webp|gif)$/i).slice(0, MAX_PICTURES).map(entry=>({

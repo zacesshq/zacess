@@ -1,3 +1,4 @@
+import { readerWords } from "./readerWords";
 import type JSZip from "jszip";
 import { UserError } from "@/i18n";
 
@@ -99,6 +100,16 @@ interface WordFile { exists(name: string): boolean; read(name: string, encoding:
  * as a space and accepts text a browser refuses. Without that reader every part keeps the limit for
  * one part.
  */
+// mammoth builds a tree in memory. Count opening tags before it parses even the relationships.
+// a literal less-than in a comment can only make this bound more conservative
+const MAX_ELEMENTS = 500_000;
+function elements(text: string, remaining: number) {
+  for (let at = text.indexOf("<"); at !== -1; at = text.indexOf("<", at + 1)) {
+    if (!"/!?".includes(text[at + 1]) && --remaining < 0) throw new UserError("archiveTooLarge");
+  }
+  return remaining;
+}
+
 async function parsedParts(zip: JSZip): Promise<string[] | undefined> {
   const file: WordFile = {
     exists: (name) => zip.file(name) !== null,
@@ -107,7 +118,9 @@ async function parsedParts(zip: JSZip): Promise<string[] | undefined> {
       // the reader parses all it is given, so a relationships part is refused before it reaches the parser
       const { chunks } = await unpack(entry, Math.min(ARCHIVE.part, claimed(entry)));
       const decoder = new TextDecoder(encoding);
-      return chunks.map((chunk) => decoder.decode(chunk, { stream: true })).join("") + decoder.decode();
+      const xml = chunks.map((chunk) => decoder.decode(chunk, { stream: true })).join("") + decoder.decode();
+      elements(xml, MAX_ELEMENTS);
+      return xml;
     },
   };
   try {
@@ -133,28 +146,20 @@ async function parsedParts(zip: JSZip): Promise<string[] | undefined> {
 export async function checkArchive(zip: JSZip): Promise<void> {
   const parsed = await parsedParts(zip);
   let left = ARCHIVE.total;
+  let remaining = MAX_ELEMENTS;
   for (const entry of Object.values(zip.files)) {
     if (entry.dir) continue;
     const text = !parsed || parsed.includes(entry.name) || entry.name === "mammoth/style-map" || /\.(?:xml|rels)$/i.test(entry.name);
-    left -= await measure(entry, text ? Math.min(ARCHIVE.part, left) : left);
+    if ((parsed?.includes(entry.name) || /\.(?:xml|rels)$/i.test(entry.name)) && entry.name !== "mammoth/style-map") {
+      const {chunks, size} = await unpack(entry, Math.min(ARCHIVE.part, left, claimed(entry)));
+      const decoder = new TextDecoder();
+      const xml = chunks.map(chunk => decoder.decode(chunk, {stream:true})).join("") + decoder.decode();
+      remaining = elements(xml, remaining);
+      left -= size;
+    } else {
+      left -= await measure(entry, text ? Math.min(ARCHIVE.part, left) : left);
+    }
   }
-}
-
-const DIGITS = new TextEncoder().encode("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/");
-
-/** Bytes as base64 text, the same text mammoth gives when it reads a picture as base64. */
-function base64(bytes: Uint8Array): string {
-  // a missing third or second byte of the last group is shown as =
-  const out = new Uint8Array(Math.ceil(bytes.length / 3) * 4).fill(0x3d);
-  for (let from = 0, to = 0; from < bytes.length; from += 3, to += 4) {
-    const left = bytes.length - from;
-    const group = (bytes[from] << 16) | (left > 1 ? bytes[from + 1] << 8 : 0) | (left > 2 ? bytes[from + 2] : 0);
-    out[to] = DIGITS[group >> 18];
-    out[to + 1] = DIGITS[(group >> 12) & 63];
-    if (left > 1) out[to + 2] = DIGITS[(group >> 6) & 63];
-    if (left > 2) out[to + 3] = DIGITS[group & 63];
-  }
-  return new TextDecoder().decode(out);
 }
 
 // Word files become HTML with mammoth, which keeps headings, lists, tables and image descriptions,
@@ -167,6 +172,7 @@ export async function docxToHtml(data: ArrayBuffer): Promise<{ html: string; war
   const { convertToHtml: convert, images } = mammoth.default ?? mammoth;
   const reader = await import("@/core/pkg/package_reader.js");
   await reader.default();
+  readerWords(reader);
   const bytes = new Uint8Array(data);
   let maths: ReturnType<typeof reader.word_maths>;
   try {
@@ -197,15 +203,15 @@ export async function docxToHtml(data: ArrayBuffer): Promise<{ html: string; war
         if (left < 0) throw new UserError("archiveTooLarge");
         const { codeParagraphs } = await import("./codes");
         paragraphs.push(await codeParagraphs(picture));
-        // made from the bytes already read, since asking mammoth for base64 would unpack the picture again
-        return { src: "data:" + image.contentType + ";base64," + base64(picture) };
+        // the core keeps the description alone. Embedding pixels would spend the HTML limit on unused data
+        return { src: "" };
       }),
     });
     // mammoth carries on past a picture it could not convert, so the file is refused here
     if (left < 0) throw new UserError("archiveTooLarge");
     const html = maths ? maths.place(result.value) : result.value;
     return {
-      html: html + paragraphs.join("") + reader.word_charts(bytes),
+      html: html + paragraphs.join("") + reader.word_charts(bytes) + reader.word_diagrams(bytes),
       warnings: result.messages.filter((m) => m.type === "warning").map((m) => m.message),
     };
   } finally {

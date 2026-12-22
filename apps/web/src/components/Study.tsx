@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { decimal, list, locale, t } from "@/i18n";
+import { decimal, list, locale, t, withParts } from "@/i18n";
 import { study, type Entry } from "@/lib/library";
 import { blockOf } from "@/lib/place";
 import { Button } from "./ui/button";
@@ -43,6 +43,7 @@ export function Study({ row, busy, commit, download, show }: Props) {
     } catch {
       return null;
     }
+  // oxlint-disable-next-line react/exhaustive-deps -- the date changes which cards are due even when the saved row stays the same
   }, [row, clock]);
   const passages = data?.passages ?? [];
   const [source, setSource] = useState(() => passages[0]?.id ?? 0);
@@ -201,10 +202,12 @@ export function Study({ row, busy, commit, download, show }: Props) {
         <ol className="grid gap-2">
           {steps.map((step, index) => (
             <li key={index}>
-              <strong>{t(index < position ? "stepDone" : index === position ? "stepNext" : "stepLater")}</strong>{" "}
-              {step.kind === "read" ? <Button onClick={() => show(step.from)}>{t("stepRead", { name: step.heading })}</Button>
-                : step.kind === "review" ? t("stepReview", { name: step.heading, count: step.cards.length })
-                : t("recap", { names: list(step.headings) })}
+              {withParts("revisionStep", {
+                status: <strong>{t(index < position ? "stepDone" : index === position ? "stepNext" : "stepLater")}</strong>,
+                action: step.kind === "read" ? <Button onClick={() => show(step.from)}>{t("stepRead", { name: step.heading })}</Button>
+                  : step.kind === "review" ? t("stepReview", { name: step.heading, count: step.cards.length })
+                  : t("recap", { names: list(step.headings) }),
+              })}
             </li>
           ))}
         </ol>
@@ -219,6 +222,7 @@ export function Study({ row, busy, commit, download, show }: Props) {
                 {removing === card.id ? <>
                   <p id={`${ids}-loss`}>{t("loseCard")}</p>
                   <div className="flex flex-wrap gap-2">
+                    {/* oxlint-disable-next-line jsx-a11y/no-autofocus -- the person opened this prompt and needs focus on the safe action or the name field */}
                     <Button autoFocus onClick={() => { setRemoving(null); after.current = { card: card.id, act: "remove" }; }}>{t("keepCard")}</Button>
                     <Button disabled={busy} aria-describedby={`${ids}-loss`} onClick={async (event) => {
                       const button = event.currentTarget;

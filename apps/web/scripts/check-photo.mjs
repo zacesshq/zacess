@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
-import {readFileSync, writeFileSync, statSync, readdirSync} from "node:fs";
+import {readFileSync, writeFileSync, statSync, readdirSync, mkdirSync} from "node:fs";
 import {join, resolve} from "node:path";
 import {chromium, webkit} from "playwright";
 import { tool } from "./pages.mjs";
@@ -9,11 +9,13 @@ import {preview} from "vite";
 const web = resolve(import.meta.dirname,"..");
 const repo = resolve(web,"../..");
 const review = join(repo,"target/photo");
-const trial = join(repo,"target/photo/trial");
 const engine = process.argv[2];
-const outDir = engine ? join(review,process.env.ZACESS_PHOTO_DIR ?? "build") : join(web,"dist");
+const outDir = join(web,"dist");
+mkdirSync(review, {recursive:true});
+const fixtures = join(repo, "tests/fixtures/photo");
+const results = JSON.parse(readFileSync(join(fixtures,"baseline.json")));
 const files = readdirSync(outDir,{recursive:true});
-if (!engine) assert.deepEqual(files.filter(f=>/photo|\.onnx$|encoder\.bin|decoder-.*bin|ort-wasm/i.test(f)),[]);
+assert.ok(files.includes("photo/worker.mjs"), "photo maths must ship in the normal build");
 for(const f of files) assert.ok(statSync(join(outDir,f)).size <= 25*1024*1024,f);
 const server = await preview({root:web,build:{outDir},preview:{host:"127.0.0.1",port:0},logLevel:"error"});
 const base = server.resolvedUrls.local[0];
@@ -71,22 +73,15 @@ async function run(name,browser) {
   const panel = page.getByTestId("photo");
   const button = text=>panel.getByRole("button",{name:text});
   const press = locator=>locator.press("Enter");
-  if (!engine) {
-    assert.equal(await panel.count(),0);
-    assert.equal(await page.getByText("Read this as an equation").count(),0);
-    assert.equal(requests.size,0);
-    assert.deepEqual(errors,[]);
-    console.log(name,"no control, model or requests");
-    return;
-  }
+  assert.equal(requests.size,0);
+  await page.evaluate(() => navigator.serviceWorker.ready);
   await press(panel.locator("summary"));
   const initial = memory();
   let peak = initial;
   const rows = [];
-  const results = JSON.parse(readFileSync(join(trial,"results.json")));
   const read = button("Read this as an equation");
   const edit = panel.locator("textarea");
-  const path = join(review,name+(process.env.ZACESS_PHOTO_DIR ?? "")+".json");
+  const path = join(review,name+".json");
   const input = panel.locator('input[type="file"]');
   async function recognise(file,label,box) {
     await input.setInputFiles(file);
@@ -108,7 +103,18 @@ async function run(name,browser) {
   }
   const lost = [], refused = [];
   if (!process.env.ZACESS_PHOTO_SMOKE) {
-    if (!process.env.ZACESS_PHOTO_TABLES) for(const result of results) await recognise(join(trial,"images",result.name),result.name);
+    for (const {name, latex} of results) {
+      const row = await recognise(join(fixtures,name),name);
+      assert.equal(row.got.replace(/\s/g, ""), latex, name);
+      assert.ok(row.accepted, name);
+    }
+    await page.context().setOffline(true);
+    await page.reload();
+    await open(join(web,"src/test/fixtures/notes.md"));
+    await press(panel.locator("summary"));
+    const offline = await recognise(join(fixtures,results[0].name),"offline");
+    assert.equal(offline.got.replace(/\s/g, ""), results[0].latex);
+    await page.context().setOffline(false);
     for(const [label,cells,html] of tables) {
       const sample=await browser.newPage();
       await sample.setContent('<div style="width:fit-content;font:40px serif;padding:12px"><math>'+html+'</math></div>');
@@ -137,7 +143,7 @@ async function run(name,browser) {
   await press(read);
   await press(button("Cancel recognition"));
   await panel.getByText(/stopped reading/).waitFor();
-  await input.setInputFiles(join(trial,"images",results[0].name));
+  await input.setInputFiles(join(fixtures,results[0].name));
   await panel.locator('canvas[data-source="' + results[0].name + '"]').waitFor();
   await press(read);
   await edit.fill("{");
@@ -170,13 +176,13 @@ async function run(name,browser) {
   await press(button("Choose picture 1"));
   await read.waitFor();
   assert.ok(await panel.locator("canvas").isVisible());
-  assert.ok(await page.evaluate(()=>caches.has("zacess-equations-1")));
+  assert.ok(await page.evaluate(()=>caches.has("zacess-equations-2")));
   await press(button(/Remove the equation reader/));
   await panel.getByText(/removed the saved/).waitFor();
-  assert.ok(!await page.evaluate(()=>caches.has("zacess-equations-1")));
+  assert.ok(!await page.evaluate(()=>caches.has("zacess-equations-2")));
   // a corrupt cached decoder must fail before a new worker can use it
   await page.evaluate(async ()=>{
-    const cache=await caches.open("zacess-equations-1");
+    const cache=await caches.open("zacess-equations-2");
     const url=new URL("photo/decoder-2.bin",document.baseURI);
     await cache.put(url,new Response(new Uint8Array([0])));
   });
@@ -185,7 +191,7 @@ async function run(name,browser) {
   assert.equal(await edit.count(),0);
   await press(button(/Remove the equation reader/));
   await panel.getByText(/removed the saved/).waitFor();
-  assert.ok(!await page.evaluate(()=>caches.has("zacess-equations-1")));
+  assert.ok(!await page.evaluate(()=>caches.has("zacess-equations-2")));
   assert.deepEqual(errors,[]);
   console.log(name,"keyboard, edit, export, cancellation and removal passed");
 }

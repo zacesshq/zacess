@@ -199,12 +199,13 @@ impl Library {
             }
             ready.push((item.info, versions));
         }
-        let mut imported = 0;
+        // a full disk part way through a restore must leave the existing library intact
+        let tx = self.conn.transaction()?;
         for (info, versions) in &ready {
-            self.insert_item(info, versions)?;
-            imported += 1;
+            Self::insert_item(&tx, info, versions)?;
         }
-        Ok(imported)
+        tx.commit()?;
+        Ok(ready.len())
     }
 }
 
@@ -688,6 +689,23 @@ mod tests {
             .collect();
         whole.items.push(item);
         std::fs::write(&file, serde_json::to_string(&whole).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_store_failure_rolls_back_every_item_in_the_import() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("n.json"), r#"{"title":"A","text":"b"}"#).unwrap();
+        manifest(dir.path(), ItemKind::Note, "first", &["n.json"]);
+        add_item(dir.path(), "second", &["n.json"]);
+        let mut lib = Library::open_in_memory().unwrap();
+        lib.conn
+            .execute_batch(
+                "CREATE TEMP TRIGGER stop_second BEFORE INSERT ON items
+            WHEN NEW.id = 'second' BEGIN SELECT RAISE(ABORT, 'full'); END",
+            )
+            .unwrap();
+        assert!(lib.import_all(dir.path()).is_err());
+        assert!(lib.items(None).unwrap().is_empty());
     }
 
     #[test]

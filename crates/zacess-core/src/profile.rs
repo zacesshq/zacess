@@ -549,6 +549,15 @@ impl ProfiledDocument<'_> {
     }
 }
 
+// a font name from a backup must stay inside its CSS string and the style element
+pub(crate) fn font_family(family: &str) -> String {
+    let kept: String = family
+        .chars()
+        .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_'))
+        .collect();
+    kept.trim().to_string()
+}
+
 /// The CSS for a profile. Class names are shared with the HTML export.
 pub fn profile_css(p: &ReadingProfile) -> String {
     let palette = p.contrast.palette();
@@ -562,10 +571,11 @@ pub fn profile_css(p: &ReadingProfile) -> String {
         FontFallback::Serif => "serif",
         FontFallback::Monospace => "monospace",
     };
-    let family = if p.font.family.is_empty() {
+    let name = font_family(&p.font.family);
+    let family = if name.is_empty() {
         format!("system-ui, {fallback}")
     } else {
-        format!("\"{}\", {fallback}", p.font.family.replace(['"', '\\'], ""))
+        format!("\"{name}\", {fallback}")
     };
     let mut css = format!(
         ":root {{ color-scheme: {scheme}; }}\n\

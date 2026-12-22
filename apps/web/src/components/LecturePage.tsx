@@ -446,6 +446,7 @@ function SlideView({ slide, reading, picture, standard, top }: SlideProps) {
   const rtl = reading?.state === "read" && languages[reading.language].dir === "rtl";
   const text = useMemo(
     () => (reading?.state === "read" ? slideHtml(reading.page, slide.id, rtl, standard, unclear, locale, top) : null),
+  // oxlint-disable-next-line react/exhaustive-deps -- the translated words change through the catalogue when the language changes
     [reading, slide.id, rtl, standard, unclear, top, locale],
   );
   return (

@@ -27,7 +27,9 @@ const LINKED = "<h1>Sources</h1>" + Array.from({ length: 30 }, (_, i) => `<h2>So
 async function audit(page, state) {
   await page.evaluate(axe);
   const issues = await page.evaluate(async () => {
-    const result = await window.axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] } });
+    // axe reads author colours against the system background under emulation. Measure the rendered pair below
+    const forced = matchMedia("(forced-colors: active)").matches;
+    const result = await window.axe.run(document, { rules: {"color-contrast": {enabled: !forced}}, runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] } });
     const shown = document.querySelectorAll("[data-page]:not([hidden]) h1");
     const small = [...document.querySelectorAll("a[href], button, summary, input, select, textarea, [role=slider], [role=switch], [role=radio], [role=menuitemradio]")].filter((el) => {
       if (el.closest(".zc-doc, .skip-link") || (el.tagName === "A" && getComputedStyle(el).display === "inline")) return false;
@@ -42,16 +44,65 @@ async function audit(page, state) {
     ];
   });
   assert.deepEqual(issues, [], state);
+  const barriers = await page.evaluate(() => {
+    const problems = [];
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const forced = matchMedia("(forced-colors: active)").matches;
+    if (forced) {
+      const light = rgb => {
+        const [r,g,b] = rgb.match(/\d+/g).map(Number).map(n => n <= 10 ? n / 3294.6 : ((n/255 + .055) / 1.055) ** 2.4);
+        return .2126*r + .7152*g + .0722*b;
+      };
+      for (const el of document.querySelectorAll("body *")) {
+        if (!el.getClientRects().length || el.closest(":disabled") ||
+            !Array.from(el.childNodes).some(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim())) continue;
+        let bg = el;
+        while (bg && getComputedStyle(bg).backgroundColor === "rgba(0, 0, 0, 0)") bg = bg.parentElement;
+        const a = light(getComputedStyle(el).color);
+        const b = bg ? light(getComputedStyle(bg).backgroundColor) : matchMedia("(prefers-color-scheme: dark)").matches ? 0 : 1;
+        if ((Math.max(a,b)+.05)/(Math.min(a,b)+.05) < 7) problems.push("low contrast " + el.outerHTML.slice(0,80));
+      }
+    }
+    const controls = document.querySelectorAll("button, input, select, textarea, summary, .zc-menu li a, [role=switch], [role=slider]");
+    for (const el of controls) {
+      if (!el.getClientRects().length) continue;
+      const style = getComputedStyle(el);
+      if (forced && style.forcedColorAdjust === "none") problems.push("fixed colour " + el.outerHTML.slice(0,80));
+      if (el.closest(".zc-menu") && el.hasAttribute("aria-current") &&
+          !getComputedStyle(el.querySelector("span")).textDecorationLine.includes("underline")) problems.push("current page has no underline");
+      if (el.matches("button, .zc-menu li a, summary") && el.scrollWidth > el.clientWidth + 1) problems.push("clipped " + el.textContent);
+    }
+    if (reduced) {
+      for (const el of document.querySelectorAll("body *")) {
+        if (!el.getClientRects().length) continue;
+        const style = getComputedStyle(el);
+        if (style.animationName !== "none" || style.scrollBehavior === "smooth" ||
+            style.transitionDuration.split(",").some(time => parseFloat(time) > 0)) problems.push("moving " + el.outerHTML.slice(0,80));
+      }
+    }
+    return problems;
+  });
+  assert.deepEqual(barriers, [], state);
 }
 
-async function look(browser, engine, colorScheme, width) {
-  const context = await browser.newContext({ colorScheme, reducedMotion: "reduce", viewport: { width, height: width < 600 ? 780 : 900 } });
+async function look(browser, engine, colorScheme, width, zoom = false, forced = false) {
+  const context = await browser.newContext({ colorScheme, forcedColors: forced ? "active" : "none", reducedMotion: "reduce", viewport: { width, height: zoom ? 256 : width < 600 ? 780 : 900 } });
   const page = await context.newPage();
   page.setDefaultTimeout(10_000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(base);
   await page.locator("h1").first().waitFor();
+  if (zoom) {
+    // a 1280 by 1024 window at 400 percent with the WCAG text spacing overrides applied together
+    await page.addStyleTag({content: "* { line-height: 1.5 !important; letter-spacing: .12em !important; word-spacing: .16em !important } p { margin-bottom: 2em !important }"});
+    assert.equal(await page.evaluate(() => getComputedStyle(document.body).letterSpacing !== "normal"), true);
+  }
+  if (forced) {
+    assert.ok(await page.evaluate(() => matchMedia("(forced-colors: active)").matches));
+    await page.keyboard.press("Tab");
+    assert.ok(await page.evaluate(() => parseFloat(getComputedStyle(document.activeElement).outlineWidth) >= 2), "visible keyboard focus in forced colours");
+  }
   for (const name of PAGES) {
     await page.evaluate((hash) => { location.hash = hash; }, name);
     await page.waitForFunction((page) => document.querySelector("[data-page]:not([hidden])").dataset.page === page, name.split("/")[0]);
@@ -67,18 +118,45 @@ async function look(browser, engine, colorScheme, width) {
       await page.keyboard.press("Escape");
     }
   }
+  if (zoom) {
+    await page.getByTestId("file-input").setInputFiles({
+      name: "long.md", mimeType: "text/markdown", buffer: Buffer.from("# Algebra\n\n$$" + "x+".repeat(90) + "1$$"),
+    });
+    const equation = page.locator(".zc-view .zc-equation").first();
+    await equation.waitFor();
+    assert.ok(await equation.evaluate(el => el.scrollWidth > el.clientWidth && getComputedStyle(el).overflowX === "auto" &&
+      el.closest(".zc-view").scrollWidth <= el.closest(".zc-view").clientWidth + 1), "only the formula scrolls sideways");
+  }
   await readText(page, WORDS);
   await audit(page, `${engine} ${colorScheme} ${width} reader`);
+  await page.locator(".skip-link").focus();
+  await page.keyboard.press("Enter");
+  assert.ok(await page.evaluate(() => {
+    const bar = document.querySelector("#read-aloud-bar");
+    const top = document.querySelector("#document").getBoundingClientRect().top;
+    return !bar || getComputedStyle(bar).position !== "sticky" || top >= bar.getBoundingClientRect().bottom - 1;
+  }), "skip link leaves the document below the reading bar");
   for (const name of TOOLS) {
     await tool(page, name);
     await audit(page, `${engine} ${colorScheme} ${width} ${name}`);
   }
+  const photo = page.getByTestId("photo");
+  await photo.locator("summary").click();
+  await audit(page, "photo before a picture");
+  await photo.locator("summary").click();
   await button(page, "Save to library").click();
   await button(page, "Update saved copy").waitFor();
   for (const name of ["Home", "Library", "Study"]) {
     await visit(page, name);
     await audit(page, `${engine} ${colorScheme} ${width} ${name} with a document`);
   }
+  await visit(page, "Library");
+  await page.getByLabel("Search your library").fill("no such copy");
+  await audit(page, "empty library search");
+  await page.getByLabel("Search your library").fill("");
+  await button(page, "Remove everything").click();
+  await audit(page, "confirm removal");
+  await button(page, "Keep saved copies").click();
   // nothing that stays on screen may cover what the keyboard reaches
   await visit(page, "Library");
   // the button starts at the bottom edge of the window, where the menu is on a phone
@@ -275,7 +353,7 @@ async function moves(browser, engine) {
 
 async function recording() {
   const browser = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required"] });
-  for (const width of [390, 1440]) {
+  for (const width of [320, 390, 1440]) {
     const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width, height: 800 } });
     page.setDefaultTimeout(10_000);
     await page.goto(base);
@@ -352,6 +430,8 @@ async function recording() {
 try {
   for (const engine of [chromium, webkit]) {
     const browser = await engine.launch();
+    await look(browser, engine.name(), "light", 320, true);
+    if (engine === chromium) await look(browser, engine.name(), "dark", 390, false, true);
     for (const scheme of ["light", "dark"]) for (const width of [320, 390, 768, 1440]) await look(browser, engine.name(), scheme, width);
     await moves(browser, engine.name());
     await shortParts(browser, engine.name());

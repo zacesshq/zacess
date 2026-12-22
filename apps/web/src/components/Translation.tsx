@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { reason, t, UserError } from "@/i18n";
 import type { Document } from "@/core";
 import { addTranslation, pairsOf, passagesOf, removeTranslation, type Passage } from "@/lib/bilingual";
@@ -46,7 +46,13 @@ export function Translation({ document, language, translation, onChange }: Props
   const summary = useRef<HTMLHeadingElement>(null);
   const run = useRef(0);
 
-  const focusHeading = () => requestAnimationFrame(() => heading.current?.focus());
+  // a frame requested while setting the draft can run before the new heading exists
+  const focus = useRef<"heading" | "summary" | null>(null);
+  useEffect(() => {
+    if (focus.current === "heading") heading.current?.focus();
+    if (focus.current === "summary") summary.current?.focus();
+    focus.current = null;
+  }, [draft, page]);
 
   const lay = (other: Document) => {
     const found = passagesOf(document, other, to);
@@ -54,7 +60,7 @@ export function Translation({ document, language, translation, onChange }: Props
     setPage(0);
     setOnlyCheck(false);
     setText("");
-    focusHeading();
+    focus.current = "heading";
   };
 
   async function add(read: () => Promise<Document> | Document) {
@@ -85,7 +91,7 @@ export function Translation({ document, language, translation, onChange }: Props
     setPage(0);
     setOnlyCheck(false);
     setNotice("");
-    focusHeading();
+    focus.current = "heading";
   };
 
   const change = (texts: string[]) => {
@@ -102,8 +108,8 @@ export function Translation({ document, language, translation, onChange }: Props
     const differ = pairsOf(next, draft.to).filter((pair) => pair.numbers_differ).length;
     onChange(next);
     setDraft(null);
-    setNotice([t("translationAdded"), ...(differ ? [t("numbersDiffer", { count: differ })] : [])].join(" "));
-    requestAnimationFrame(() => summary.current?.focus());
+    setNotice(differ ? t("numbersDiffer", { count: differ }) : t("translationAdded"));
+    focus.current = "summary";
   };
 
   const rows = draft
@@ -181,13 +187,13 @@ export function Translation({ document, language, translation, onChange }: Props
               <div className="grid gap-2">
                 <p role="status">{t("pairsPage", { page: page + 1, pages })}</p>
                 <div className="flex flex-wrap gap-2">
-                  <Button disabled={page === 0} onClick={() => { setPage(page - 1); focusHeading(); }}>{t("previousPassages")}</Button>
-                  <Button disabled={page + 1 >= pages} onClick={() => { setPage(page + 1); focusHeading(); }}>{t("nextPassages")}</Button>
+                  <Button disabled={page === 0} onClick={() => { setPage(page - 1); focus.current = "heading"; }}>{t("previousPassages")}</Button>
+                  <Button disabled={page + 1 >= pages} onClick={() => { setPage(page + 1); focus.current = "heading"; }}>{t("nextPassages")}</Button>
                 </div>
               </div>
             )}
             <Button variant="primary" disabled={left > 0 || supplied === 0} onClick={use}>{t("useTranslation")}</Button>
-            <Button onClick={() => { setDraft(null); requestAnimationFrame(() => summary.current?.focus()); }}>{t("cancelLibrary")}</Button>
+            <Button onClick={() => { setDraft(null); focus.current = "summary"; }}>{t("cancelLibrary")}</Button>
           </div>
         ) : translation ? (
           <>
@@ -196,6 +202,7 @@ export function Translation({ document, language, translation, onChange }: Props
             {removing ? (
               <div className="grid gap-2 rounded-md border-2 p-3">
                 <p id={`${ids}-loss`}>{t("loseTranslation")}</p>
+                {/* oxlint-disable-next-line jsx-a11y/no-autofocus -- the person opened this prompt and needs focus on the safe action or the name field */}
                 <Button autoFocus onClick={() => { setRemoving(false); summary.current?.focus(); }}>{t("keepTranslation")}</Button>
                 <Button aria-describedby={`${ids}-loss`} onClick={() => {
                   onChange(removeTranslation(document, translation.to));

@@ -17,7 +17,7 @@ export function offlineBuild(): Plugin {
       // the opt-in picture reader controls its own storage and the host consumes _headers
       const files = readdirSync(root, { recursive: true, encoding: "utf8" }).sort()
         .map(path => path.replaceAll("\\", "/"))
-        .filter(path => !["_headers", "sw.js"].includes(path) && !path.startsWith("photo/") && statSync(join(root, path)).isFile());
+        .filter(path => !["_headers", "sw.js"].includes(path) && (!path.startsWith("photo/") || path.endsWith(".mjs")) && statSync(join(root, path)).isFile());
       const table = JSON.stringify(Object.fromEntries(files.map(path => {
         const bytes = readFileSync(join(root, path));
         return [path, [bytes.length, "sha256-" + digest(bytes)]];

@@ -24,7 +24,7 @@ fn title(node: Node<'_, '_>) -> String {
         })
         .unwrap_or_default();
     if name.trim().is_empty() {
-        "Chart".into()
+        crate::word("Chart")
     } else {
         name
     }
@@ -49,14 +49,14 @@ fn table(out: &mut String, title: &str, rows: &[Vec<String>]) -> Result<(), Stri
         for (j, value) in row.iter().enumerate() {
             let text = if i == 0 && value.trim().is_empty() {
                 if j == 0 {
-                    "Category".into()
+                    crate::word("Category")
                 } else {
-                    format!("Series {j}")
+                    crate::word("Series {number}").replace("{number}", &j.to_string())
                 }
             } else {
-                escape(value)
+                value.clone()
             };
-            push(out, &format!("<{tag}>{text}</{tag}>"))?;
+            push(out, &format!("<{tag}>{}</{tag}>", escape(&text)))?;
         }
         push(out, "</tr>")?;
     }
@@ -120,7 +120,9 @@ fn office(xml: &str, lookup: &mut Lookup<'_>, out: &mut String) -> Result<(), St
             .into_iter()
             .next()
             .filter(|v| !v.is_empty())
-            .unwrap_or_else(|| format!("Series {}", i + 1));
+            .unwrap_or_else(|| {
+                crate::word("Series {number}").replace("{number}", &(i + 1).to_string())
+            });
         let heading = if child(series, "xVal").is_some() {
             "X"
         } else if categories.is_empty() {
@@ -128,7 +130,7 @@ fn office(xml: &str, lookup: &mut Lookup<'_>, out: &mut String) -> Result<(), St
         } else {
             "Category"
         };
-        let mut rows = vec![vec![heading.into(), label]];
+        let mut rows = vec![vec![crate::word(heading), label]];
         for (i, value) in values.into_iter().enumerate() {
             let key = if categories.is_empty() {
                 (i + 1).to_string()
@@ -242,8 +244,10 @@ fn od_chart(node: Node<'_, '_>, lookup: &mut Lookup<'_>, out: &mut String) -> Re
             let values = lookup(address);
             let label = attr(ser, "label-cell-address")
                 .and_then(|s| lookup(s).into_iter().next())
-                .unwrap_or_else(|| format!("Series {}", i + 1));
-            let mut rows = vec![vec!["Category".into(), label]];
+                .unwrap_or_else(|| {
+                    crate::word("Series {number}").replace("{number}", &(i + 1).to_string())
+                });
+            let mut rows = vec![vec![crate::word("Category"), label]];
             for (j, value) in values.into_iter().enumerate() {
                 rows.push(vec![
                     cats.get(j).cloned().unwrap_or_else(|| (j + 1).to_string()),

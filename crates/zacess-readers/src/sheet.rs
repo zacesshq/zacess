@@ -4,6 +4,23 @@ use std::io::Cursor;
 
 const MAX_CELLS: usize = 250_000;
 
+// a separator inside a quoted header belongs to the field, including after a doubled quote
+fn separator(bytes: &[u8]) -> u8 {
+    let mut quoted = false;
+    let mut commas = 0;
+    let mut semis = 0;
+    for &byte in bytes {
+        match byte {
+            b'"' => quoted = !quoted,
+            b',' if !quoted => commas += 1,
+            b';' if !quoted => semis += 1,
+            b'\r' | b'\n' if !quoted && commas + semis > 0 => break,
+            _ => {}
+        }
+    }
+    if semis > commas { b';' } else { b',' }
+}
+
 fn table(
     html: &mut String,
     name: &str,
@@ -40,7 +57,12 @@ pub fn read_sheet(bytes: &[u8], ext: &str, name: &str) -> Result<String, String>
     if matches!(ext, "csv" | "tsv") {
         let mut reader = csv::ReaderBuilder::new()
             .has_headers(false)
-            .delimiter(if ext == "tsv" { b'\t' } else { b',' })
+            .flexible(ext == "csv")
+            .delimiter(if ext == "tsv" {
+                b'\t'
+            } else {
+                separator(bytes)
+            })
             .from_reader(bytes);
         // rows stream straight into the table, so its cell budget stops a long file before it is held
         let rows = reader.records().map(|record| {
@@ -215,6 +237,18 @@ mod tests {
             32 * 1024 * 1024 + "</table>".len()
         );
         assert_eq!(read(fits + 1), Err("table too large".into()));
+    }
+
+    #[test]
+    fn uneven_rows_and_semicolons_keep_their_cells() {
+        let html =
+            super::read_sheet(b"Name;Mark\n\"A,B\";9\nB\nC;10;other", "csv", "marks").unwrap();
+        assert!(html.contains("<th>Name</th><th>Mark</th>"));
+        assert!(html.contains("<td>A,B</td><td>9</td>"));
+        assert!(html.contains("<td>B</td></tr>"));
+        assert!(html.contains("<td>10</td><td>other</td>"));
+        let comma = super::read_sheet(b"\"Name;group\",Age\nA,20", "csv", "names").unwrap();
+        assert!(comma.contains("<th>Name;group</th><th>Age</th>"));
     }
 
     #[test]

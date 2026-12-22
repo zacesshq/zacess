@@ -89,7 +89,7 @@ export function Recorder({ onActive, download, bar, notices, page }: Props) {
     return () => void engine.current?.stop();
   }, []);
   useEffect(() => () => { if (playing) URL.revokeObjectURL(playing.url); }, [playing]);
-  useEffect(() => onActive(state === "on" || state === "paused" ? state : null), [state]);
+  useEffect(() => onActive(state === "on" || state === "paused" ? state : null), [state, onActive]);
 
   useEffect(() => setNotice(""), [page]);
 
@@ -130,7 +130,8 @@ export function Recorder({ onActive, download, bar, notices, page }: Props) {
 
   const live = state === "on" || state === "paused" || state === "saving";
   // the button that was pressed is gone, so the focus goes to the one that took its place
-  useEffect(() => { if (state === "asking" || live) first.current?.focus(); }, [state === "asking", live]);
+  const asking = state === "asking";
+  useEffect(() => { if (asking || live) first.current?.focus(); }, [asking, live]);
 
   async function begin() {
     save("recording.reminded", true);
@@ -279,6 +280,7 @@ export function Recorder({ onActive, download, bar, notices, page }: Props) {
                 {removing === row.id ? (
                   <div key="ask" className="grid gap-2 rounded-md border-2 p-3">
                     <p id={`${ids}-loss`}>{t("loseRecording", { name: row.name })}</p>
+                    {/* oxlint-disable-next-line jsx-a11y/no-autofocus -- the person opened this prompt and needs focus on the safe action or the name field */}
                     <Button autoFocus onClick={() => { back({ id: row.id, act: "remove" }); setRemoving(null); }}>{t("keepIt")}</Button>
                     <Button aria-describedby={`${ids}-loss`} onClick={() => {
                       if (playing?.row.id === row.id) setPlaying(null);
@@ -297,6 +299,7 @@ export function Recorder({ onActive, download, bar, notices, page }: Props) {
                   }}>
                     <label htmlFor={`${ids}-name`}>{t("recordingNameLabel")}</label>
                     <p id={`${ids}-limit`} className="text-sm text-muted">{t("nameLimit", { count: NAME_LIMIT })}</p>
+                    {/* oxlint-disable-next-line jsx-a11y/no-autofocus -- the person opened this prompt and needs focus on the safe action or the name field */}
                     <input autoFocus required id={`${ids}-name`} maxLength={NAME_LIMIT} aria-describedby={`${ids}-limit`}
                       className="min-h-11 min-w-0 rounded border-2 bg-bg p-2" value={naming.name}
                       onChange={(e) => setNaming({ ...naming, name: e.target.value })} />
@@ -346,6 +349,7 @@ function Player({ name, url, length, close }: { name: string; url: string; lengt
   return (
     <div role="group" aria-label={t("playerControls", { name })} className="grid gap-3 rounded-md border-2 border-fg p-3">
       <strong><bdi>{name}</bdi></strong>
+      {/* oxlint-disable-next-line jsx-a11y/media-has-caption -- the player holds the recording the person just made and has no caption file */}
       <audio ref={audio} src={url} onTimeUpdate={(e) => setAt(e.currentTarget.currentTime)} onPlay={() => setOn(true)}
         onPause={() => setOn(false)} onEnded={() => setOn(false)} />
       <div className="flex flex-wrap gap-2">

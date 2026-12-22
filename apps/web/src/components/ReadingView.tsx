@@ -184,6 +184,7 @@ export const ReadingView = forwardRef<ReadingViewHandle, Props>(function Reading
     const observer = new ResizeObserver(() => markScrollable(root));
     observer.observe(root);
     return () => observer.disconnect();
+  // oxlint-disable-next-line react/exhaustive-deps -- the translated words change through the catalogue when the language changes
   }, [html, locale]);
 
   // refresh the spoken labels in place so a language change keeps focus and the reading position
@@ -213,6 +214,7 @@ export const ReadingView = forwardRef<ReadingViewHandle, Props>(function Reading
         marker.setAttribute("aria-label", t("pageMarker", { number: Number(number) }));
       }
     });
+  // oxlint-disable-next-line react/exhaustive-deps -- the translated words change through the catalogue when the language changes
   }, [html, locale, summary?.uncertain]);
 
   const showTip = (target: EventTarget | null) => {
@@ -261,11 +263,11 @@ export const ReadingView = forwardRef<ReadingViewHandle, Props>(function Reading
       {summary ? (
         <div className="grid gap-1 text-sm">
           <p>
-            {list([
+            {t("documentSummary", { details: list([
               t("blocks", { count: summary.blocks }),
               ...(summary.pages ? [t("pages", { count: summary.pages })] : []),
               ...(summary.images_without_alt ? [t("missingAlt", { count: summary.images_without_alt })] : []),
-            ])}.
+            ]) })}
           </p>
           {summary.uncertain > 0 ? createElement("zacess-confidence", { ref: overlay }) : null}
         </div>
@@ -309,6 +311,7 @@ export const ReadingView = forwardRef<ReadingViewHandle, Props>(function Reading
           block.focus({ preventScroll: true });
           element.scrollIntoView({ block: "center" });
         }} />
+      {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- the container listens for events from its children without adding another tab stop */}
       <div
         ref={view}
         lang={html ? language : undefined}

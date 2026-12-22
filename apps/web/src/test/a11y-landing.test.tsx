@@ -53,6 +53,17 @@ describe("landing on an opened document", () => {
     await waitFor(() => expect(document.activeElement?.id).toBe("document"));
   });
 
+  it("focuses the translation heading when a frame runs before the draft is drawn", async () => {
+    framesAtOnce();
+    const user = userEvent.setup();
+    render(<App />);
+    await user.upload(screen.getByTestId("file-input"), fixture("notes.md"));
+    await user.click(await screen.findByRole("button", {name:"Translate"}));
+    fireEvent.change(screen.getByLabelText(/Or paste the translated text/), {target:{value:"Les notes"}});
+    await user.click(screen.getByRole("button", {name:"Use pasted translation"}));
+    expect(await screen.findByRole("heading", {name:"Check that the passages match"})).toHaveFocus();
+  });
+
   // someone who moves on before the frame arrives keeps the focus where they put it
   it("leaves the focus where the person moved it while the document was landing", async () => {
     const runFrames = framesHeld();

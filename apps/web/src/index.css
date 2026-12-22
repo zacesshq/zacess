@@ -134,6 +134,25 @@ body {
   font-weight: 700;
   text-decoration: underline;
 }
+@media (forced-colors: active) {
+  .skip-link:focus {
+    background: Canvas;
+    color: CanvasText;
+    border-color: ButtonText;
+    outline: 3px solid Highlight;
+  }
+  .zc-start-main > *, .zc-menu li a[aria-current] span {
+    background: Canvas;
+    color: CanvasText;
+  }
+  .zc-menu a:focus-visible, [role="switch"]:focus-visible {
+    outline: 3px solid Highlight;
+  }
+  [role="switch"][aria-checked="true"] {
+    border: 3px double Highlight;
+  }
+}
+
 .skip-link:focus {
   top: max(1rem, env(safe-area-inset-top));
   transform: none;
@@ -187,6 +206,14 @@ body {
 }
 .zc-view pre {
   white-space: pre-wrap;
+}
+.zc-view .zc-equation {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+}
+#document > *, .zc-view .zc-doc {
+  min-width: 0;
 }
 .zc-view .zc-table-scroll {
   max-width: 100%;

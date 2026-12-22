@@ -358,7 +358,7 @@ describe("a backup restored in another browser", () => {
     };
     // every setting is off its default, so a restore that drops or resets any one of them is caught
     const moved = new Map(settings(profile));
-    for (const [path, value] of settings(defaultProfile())) if (path !== "schema_version") expect(moved.get(path), path).not.toBe(value);
+    for (const [path, value] of [...settings(defaultProfile())].filter(([key]) => key !== "schema_version")) expect(moved.get(path), path).not.toBe(value);
     const copy: Entry = {
       version: 2, revision: 0, id: crypto.randomUUID(), name: "Signals and systems", document, profile,
       language: "fr", place: { block: 1, part: 2 },

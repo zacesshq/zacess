@@ -545,6 +545,10 @@ fn mark_equations(xml: &str, equations: &mut Vec<String>) -> Result<String, Stri
         if range.start < done {
             continue;
         }
+        // the root namespace is copied into each run. Bound its expansion before allocating the next mark
+        if words.len() > 256 {
+            return Err("Word namespace too long".into());
+        }
         out.push_str(&xml[done..range.start]);
         out.push_str(&format!(
             "<r xmlns=\"{}\"><t>{MARK_START}{}{MARK_END}</t></r>",
@@ -574,6 +578,17 @@ mod tests {
         );
         // a mark that points at nothing disappears and the text around it stays
         assert_eq!(maths.place("a \u{f8f0}9\u{f8f1} b"), "a 9\u{f8f1} b");
+    }
+
+    #[test]
+    fn a_long_namespace_cannot_multiply_with_the_number_of_marks() {
+        let xml = format!(
+            "<w:p xmlns:w='{}' xmlns:m='M'>{}</w:p>",
+            "W".repeat(4096),
+            "<m:oMath><m:r><m:t>x</m:t></m:r></m:oMath>".repeat(1000)
+        );
+        let marked = mark_equations(&xml, &mut Vec::new());
+        assert!(marked.is_err() || marked.unwrap().len() < xml.len() * 4);
     }
 
     #[test]

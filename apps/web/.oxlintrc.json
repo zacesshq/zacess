@@ -1,0 +1,16 @@
+{
+  "plugins": ["typescript", "unicorn", "oxc", "react", "jsx-a11y", "vitest", "import", "promise"],
+  "categories": {"correctness": "error"},
+  "rules": {
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "error",
+    "react/refs": "off",
+    "react/immutability": "off",
+    "react/set-state-in-effect": "off",
+    "jsx-a11y/prefer-tag-over-role": "off",
+    "vitest/require-mock-type-parameters": "off",
+    "vitest/valid-expect": ["error", {"maxArgs": 2}],
+    "vitest/expect-expect": ["error", {"assertFunctionNames": ["expect", "expectStandalonePage", "expectStandaloneBook"]}]
+  },
+  "ignorePatterns": ["src/core/pkg/**"]
+}

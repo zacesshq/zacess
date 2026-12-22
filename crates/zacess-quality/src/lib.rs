@@ -736,7 +736,24 @@ mod tests {
         // every category the baseline scores must still have a fixture behind it, so a lost
         // manifest entry can never quietly drop a category from the comparison
         let baseline: Report = read_json(&dir.join("baseline.json")).unwrap();
-        assert!(!baseline.categories.is_empty());
+        // a category missing from both files would pass a comparison between them
+        for required in [
+            "barcode",
+            "charts",
+            "courses",
+            "diagrams",
+            "documents",
+            "equations",
+            "numbers",
+            "qr",
+            "scanned",
+            "sheets",
+            "slides",
+            "spacing",
+            "textbook",
+        ] {
+            assert!(categories.contains(required), "missing category {required}");
+        }
         for needed in baseline.categories.keys() {
             assert!(
                 categories.contains(needed.as_str()),
@@ -751,6 +768,7 @@ mod tests {
                 "the {category} category has no score in baseline.json"
             );
         }
+        assert_eq!(suite.len(), baseline.fixtures.len());
         for e in &suite {
             assert!(
                 baseline.fixtures.contains_key(&e.name),
@@ -797,6 +815,11 @@ mod tests {
         let suite = load_suite(&dir).unwrap();
         let current = run_suite(&dir, &suite);
         let baseline: Report = read_json(&dir.join("baseline.json")).unwrap();
+        // a better result also needs recording or the next run could lose it without failing
+        assert!(
+            compare(&current, &baseline).is_empty(),
+            "the baseline is missing improved scores"
+        );
         let drops = compare(&baseline, &current);
         assert!(
             drops.is_empty(),

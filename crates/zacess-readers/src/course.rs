@@ -423,7 +423,11 @@ impl Out {
         }
         self.push("<ul>")?;
         for (name, kind) in files {
-            self.push(&format!("<li>{} ({})</li>", escape(name), escape(kind)))?;
+            self.push(&format!(
+                "<li>{} ({})</li>",
+                escape(name),
+                escape(&crate::word(kind))
+            ))?;
         }
         self.push("</ul>")
     }
@@ -566,9 +570,9 @@ fn moodle(archive: &Archive, out: &mut Out) -> Result<(), String> {
             } else {
                 let number = child_text(root, "number");
                 name = if number == "0" {
-                    "General".into()
+                    crate::word("General")
                 } else {
-                    format!("Section {number}")
+                    crate::word("Section {number}").replace("{number}", number)
                 };
             }
             summary = child_text(root, "summary").to_owned();

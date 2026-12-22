@@ -18,6 +18,7 @@ pub fn check_pdf_bytes(bytes: &[u8]) -> std::result::Result<String, wasm_bindgen
 pub mod bilingual;
 pub mod clip;
 pub mod equation;
+pub mod lecture;
 pub mod links;
 pub mod study;
 
@@ -511,6 +512,7 @@ pub fn reading_html(document_json: &str, profile_json: &str) -> Result<String> {
     let profile = read_profile(profile_json)?;
     let options = ExportOptions {
         profile: Some(&profile),
+        self_contained: true,
         ..ExportOptions::default()
     };
     Ok(inside_the_app(
@@ -547,6 +549,9 @@ fn export_options<'a>(
         profile: Some(profile),
         language: language.to_string(),
         modified,
+        // the browser has no asset files. A document restored from a backup may name a
+        // remote image, so a download refers to no file and refuses every resource request
+        self_contained: true,
         ..ExportOptions::default()
     }
 }
@@ -583,7 +588,8 @@ mod tests;
 
 pub fn check_pdf(bytes: &[u8]) -> Result<String> {
     let report = zacess_core::import::pdf::check::check_pdf(bytes).map_err(text_error)?;
-    serde_json::to_string(&report).map_err(text_error)
+    // the page shows each finding in the reader's language, so it gets the codes as well
+    serde_json::to_string(&report.coded()).map_err(text_error)
 }
 
 /// Only a translated download needs this choice. The original export API stays unchanged.

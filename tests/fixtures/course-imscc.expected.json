@@ -1,0 +1,71 @@
+{
+  "name": "course-imscc",
+  "category": "courses",
+  "file": "cartridge.imscc",
+  "has_text_layer": true,
+  "pages": 1,
+  "blocks": [
+    {
+      "page": 1,
+      "type": "heading",
+      "level": 1,
+      "text": "Control Engineering"
+    },
+    {
+      "page": 1,
+      "type": "heading",
+      "level": 2,
+      "text": "Week 1"
+    },
+    {
+      "page": 1,
+      "type": "heading",
+      "level": 3,
+      "text": "Introduction"
+    },
+    {
+      "page": 1,
+      "type": "paragraph",
+      "text": "Control systems hold an output at a set point."
+    },
+    {
+      "page": 1,
+      "type": "heading",
+      "level": 3,
+      "text": "Worksheet"
+    },
+    {
+      "page": 1,
+      "type": "list_item",
+      "text": "worksheet.pdf (PDF)"
+    },
+    {
+      "page": 1,
+      "type": "heading",
+      "level": 2,
+      "text": "Week 2"
+    },
+    {
+      "page": 1,
+      "type": "heading",
+      "level": 3,
+      "text": "Discussion: stability"
+    },
+    {
+      "page": 1,
+      "type": "paragraph",
+      "text": "Post one example of an unstable system."
+    },
+    {
+      "page": 1,
+      "type": "heading",
+      "level": 3,
+      "text": "Reference site"
+    },
+    {
+      "page": 1,
+      "type": "list_item",
+      "text": "https://www.example.org/control (link)"
+    }
+  ]
+}

@@ -153,7 +153,7 @@ translation is missing.
 | Control | What it does |
 | --- | --- |
 | Read in (language) | Swaps the language. The sentence being read, the passage last chosen or the first one in view stays at the same height on screen |
-| Show side by side | Puts each passage beside its translation. It is offered from 1,024 pixels wide. A narrower screen shows one language |
+| Show side by side | Shows each passage with its translation. The two sit side by side when each column has room for about 20 characters at the reading size and letter spacing. Otherwise one sits above the other. It is offered from 1,024 pixels wide. A narrower screen shows one language |
 
 Both controls sit in the bar that stays at the top, whichever tool is open. Pressed with
 the keyboard or a screen reader, they move the focus to the passage. Reading aloud carries on from the

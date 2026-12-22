@@ -9,6 +9,47 @@ import { tool, visit } from "./pages.mjs";
 const root = resolve("apps/web/dist");
 const asset = path => readFileSync(join(root, path));
 const headers = Object.fromEntries([...asset("_headers").toString().split("\n/")[1].matchAll(/^ +([\w-]+): (.+)$/gm)].map(m => m.slice(1)));
+// the host reads these from the built file, so a header lost in the build is caught here and not on the live site.
+// this proves what the file says: only the host can show that it sends them.
+// the host joins every value from every matching rule with a comma, so each security header must appear once
+// for each path and a later entry in the permissions policy must not be able to widen an earlier one
+const rules = asset("_headers").toString().split("\n").reduce((all, line) => {
+  if (/^\//.test(line)) all.push({ pattern: line.trim(), lines: [] });
+  else if (/^ +[\w-]+: /.test(line) && all.length) all.at(-1).lines.push(line.trim());
+  return all;
+}, []);
+const matches = (pattern, path) => (pattern.endsWith("*") ? path.startsWith(pattern.slice(0, -1)) : path === pattern);
+const policyEntries = value => value.split(",").map(entry => entry.trim()).filter(Boolean).map(entry => entry.split("="));
+for (const path of ["/", "/index.html", "/sw.js", "/assets/index.js", "/ocr/lang/eng.traineddata"]) {
+  const sent = {};
+  for (const rule of rules.filter(rule => matches(rule.pattern, path))) {
+    for (const line of rule.lines) {
+      const at = line.indexOf(": ");
+      (sent[line.slice(0, at)] ??= []).push(line.slice(at + 2));
+    }
+  }
+  const one = name => {
+    assert.equal(sent[name]?.length, 1, `${path} sends ${name} once`);
+    return sent[name][0];
+  };
+  for (const [name, value] of Object.entries({
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+  })) assert.equal(one(name), value, `${path} ${name}`);
+  assert.match(one("Content-Security-Policy"), /frame-ancestors 'none'/, `${path} frame-ancestors`);
+  const entries = policyEntries(one("Permissions-Policy"));
+  const names = entries.map(([name]) => name);
+  assert.equal(new Set(names).size, names.length, `${path} names each feature once in Permissions-Policy`);
+  const allowed = Object.fromEntries(entries);
+  // lecture mode needs the camera. Only this origin may ask for it
+  for (const kept of ["camera", "microphone", "screen-wake-lock"]) assert.equal(allowed[kept], "(self)", `${path} ${kept}`);
+  for (const denied of ["geolocation", "display-capture", "usb", "payment", "serial", "hid", "bluetooth", "midi"]) {
+    assert.equal(allowed[denied], "()", `${path} ${denied}`);
+  }
+}
 const mime = { ".js": "text/javascript", ".mjs": "text/javascript", ".html": "text/html", ".css": "text/css",
   ".wasm": "application/wasm", ".woff": "font/woff", ".webmanifest": "application/manifest+json", ".png":"image/png", ".svg":"image/svg+xml" };
 const files = readdirSync(root, { recursive:true }).filter(f => statSync(join(root, f)).isFile() && f !== "_headers");

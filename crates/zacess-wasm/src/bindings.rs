@@ -120,3 +120,42 @@ pub fn translated_download(
     crate::translated_download(document, profile, edition, modified.map(|n| n as u64))
         .map_err(|e| JsError::new(&e))
 }
+
+/// Slides found from lecture camera frames. Not to be confused with `capture`, which clips a web
+/// page.
+#[wasm_bindgen(js_name = LectureSlides)]
+pub struct LectureSlides(crate::lecture::LectureSlides);
+
+#[wasm_bindgen(js_class = LectureSlides)]
+impl LectureSlides {
+    #[wasm_bindgen(constructor)]
+    pub fn new(config: &str) -> Result<LectureSlides, JsError> {
+        crate::lecture::LectureSlides::new(config)
+            .map(LectureSlides)
+            .map_err(|e| JsError::new(&e))
+    }
+
+    #[wasm_bindgen(js_name = pushFrame)]
+    pub fn push_frame(
+        &mut self,
+        name: &str,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+        taken_at: f64,
+    ) -> Result<String, JsError> {
+        js(self.0.push_frame(name, width, height, rgba, taken_at))
+    }
+
+    pub fn finish(&mut self) -> Result<String, JsError> {
+        js(self.0.finish())
+    }
+
+    pub fn state(&self) -> Result<String, JsError> {
+        js(self.0.state())
+    }
+
+    pub fn events(&self) -> Result<String, JsError> {
+        js(self.0.events())
+    }
+}

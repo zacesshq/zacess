@@ -1,7 +1,7 @@
 {
   "overall": {
-    "character_accuracy": 0.9974,
-    "number_symbol_accuracy": 0.9761,
+    "character_accuracy": 0.998,
+    "number_symbol_accuracy": 0.9817,
     "reading_order": 1.0,
     "heading_detection": 1.0,
     "equation_structure": 1.0
@@ -19,6 +19,20 @@
       "number_symbol_accuracy": 1.0,
       "reading_order": 1.0,
       "heading_detection": null,
+      "equation_structure": null
+    },
+    "courses": {
+      "character_accuracy": 1.0,
+      "number_symbol_accuracy": 1.0,
+      "reading_order": 1.0,
+      "heading_detection": 1.0,
+      "equation_structure": null
+    },
+    "diagrams": {
+      "character_accuracy": 1.0,
+      "number_symbol_accuracy": null,
+      "reading_order": 1.0,
+      "heading_detection": 1.0,
       "equation_structure": null
     },
     "documents": {
@@ -86,6 +100,46 @@
     }
   },
   "fixtures": {
+    "course-imscc": {
+      "category": "courses",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": 1.0,
+        "reading_order": 1.0,
+        "heading_detection": 1.0,
+        "equation_structure": null
+      }
+    },
+    "course-mbz": {
+      "category": "courses",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": 1.0,
+        "reading_order": 1.0,
+        "heading_detection": 1.0,
+        "equation_structure": null
+      }
+    },
+    "diagram-docx": {
+      "category": "diagrams",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": null,
+        "reading_order": 1.0,
+        "heading_detection": 1.0,
+        "equation_structure": null
+      }
+    },
+    "diagram-pptx": {
+      "category": "diagrams",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": null,
+        "reading_order": 1.0,
+        "heading_detection": 1.0,
+        "equation_structure": null
+      }
+    },
     "equations-docx": {
       "category": "equations",
       "scores": {
@@ -196,6 +250,26 @@
         "equation_structure": null
       }
     },
+    "reader-lesson-pdf": {
+      "category": "qr",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": 1.0,
+        "reading_order": 1.0,
+        "heading_detection": null,
+        "equation_structure": null
+      }
+    },
+    "reader-lesson-png": {
+      "category": "qr",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": 1.0,
+        "reading_order": 1.0,
+        "heading_detection": null,
+        "equation_structure": null
+      }
+    },
     "reader-lesson-pptx": {
       "category": "qr",
       "scores": {
@@ -248,6 +322,36 @@
     },
     "reader-modules-xlsx": {
       "category": "sheets",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": 1.0,
+        "reading_order": 1.0,
+        "heading_detection": null,
+        "equation_structure": null
+      }
+    },
+    "reader-outline-rtf": {
+      "category": "documents",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": 1.0,
+        "reading_order": 1.0,
+        "heading_detection": 1.0,
+        "equation_structure": null
+      }
+    },
+    "reader-room-pdf": {
+      "category": "barcode",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": 1.0,
+        "reading_order": 1.0,
+        "heading_detection": null,
+        "equation_structure": null
+      }
+    },
+    "reader-room-png": {
+      "category": "barcode",
       "scores": {
         "character_accuracy": 1.0,
         "number_symbol_accuracy": 1.0,

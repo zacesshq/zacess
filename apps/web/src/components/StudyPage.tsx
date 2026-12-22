@@ -9,6 +9,7 @@ import { DocumentRow } from "./DocumentRow";
 import { PageLink } from "./Shell";
 import { Study } from "./Study";
 import { Button } from "./ui/button";
+import { ErrorMessage } from "./ErrorMessage";
 
 interface Props {
   part?: string;
@@ -25,7 +26,7 @@ export function StudyPage({ part, saved, go, show, open, download }: Props) {
   const chosen = part ? rows.find((row) => partOf(row) === part) : undefined;
   const messages = <>
     <p role="status" className="empty:hidden">{saved.notice && t(saved.notice)}</p>
-    {saved.error && <p role="alert" className="font-bold text-danger">{reason(saved.error)}</p>}
+    {saved.error && <ErrorMessage>{reason(saved.error)}</ErrorMessage>}
   </>;
 
   if (chosen) return (

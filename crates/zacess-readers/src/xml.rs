@@ -1,14 +1,18 @@
 use roxmltree::{Document, Node};
+#[cfg(any(feature = "package", feature = "sheet"))]
 use std::{
     collections::HashMap,
     io::{Cursor, Read},
 };
+#[cfg(any(feature = "package", feature = "sheet"))]
 use zip::ZipArchive;
 // repeated spine entries must share the expansion budget too
+#[cfg(any(feature = "package", feature = "sheet"))]
 pub(crate) struct Parts<'a> {
     pub(crate) zip: ZipArchive<Cursor<&'a [u8]>>,
     pub(crate) left: usize,
 }
+#[cfg(any(feature = "package", feature = "sheet"))]
 impl Parts<'_> {
     pub(crate) fn bytes(&mut self, path: &str) -> Result<Vec<u8>, String> {
         let file = self.zip.by_name(path).map_err(|e| e.to_string())?;
@@ -70,6 +74,7 @@ pub(crate) fn resolve(base: &str, reference: &str) -> Option<String> {
     Some(parts.join("/").replace("%20", " "))
 }
 
+#[cfg(any(feature = "package", feature = "sheet"))]
 pub(crate) fn relations(xml: &str, base: &str) -> Result<HashMap<String, String>, String> {
     Ok(parse(xml)?
         .descendants()

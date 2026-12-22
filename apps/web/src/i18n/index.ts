@@ -50,15 +50,41 @@ export function chooseLocale(value: string): Locale {
   return locale;
 }
 
+// development and the tests stop on a broken message, so it is fixed before it ships. A built page
+// has to keep working, so there the message shows what it can and never the word "undefined"
+function broken(problem: string) {
+  if (import.meta.env.DEV) throw new Error(problem);
+}
+
+// only what the object holds itself counts, so a name every object inherits, such as "toString",
+// is never taken for a message or a value
+function own<T extends object>(object: T, name: string): T[keyof T] | undefined {
+  return Object.hasOwn(object, name) ? object[name as keyof T] : undefined;
+}
+
 export function t(key: MessageKey, values: Values = {}): string {
   const messages: Catalogue = locales[locale].messages;
-  const message = messages[key] ?? english[key];
+  // a key from a variable that was never set arrives here as undefined, whatever the type says
+  const named = typeof key === "string";
+  const local = named ? own(messages, key) : undefined;
+  const message: string | Plurals | undefined = local ?? (named ? own(english, key) : undefined);
+  if (message === undefined) {
+    broken(named ? `unknown message key "${key}"` : `a message key must be text, not ${typeof key}`);
+    // the key still names a control for a screen reader, where an empty string would leave it
+    // unnamed. A key that is not text would only ever be read out as "undefined"
+    return named ? key : "";
+  }
   // a fallback sentence still needs English grammar even when its numbers use another script
-  const plural = () => new Intl.PluralRules(messages[key] ? locale : "en-GB").select(Number(values.count));
-  const template = typeof message === "string" ? message : (message as Plurals)[plural()] ?? message.other;
+  const plural = () => new Intl.PluralRules(local ? locale : "en-GB").select(Number(own(values, "count")));
+  const template = typeof message === "string" ? message : message[plural()] ?? message.other;
   return template.replace(/\{(\w+)\}/g, (_, name: string) => {
-    const value = values[name];
-    return typeof value === "number" ? new Intl.NumberFormat(locale).format(value) : value;
+    const value = own(values, name);
+    // only text and real numbers can be shown: null, NaN or an object would be read out as code
+    if (typeof value === "string") return value;
+    if (typeof value === "number" && !Number.isNaN(value)) return new Intl.NumberFormat(locale).format(value);
+    broken(`message "${key}" has no value for {${name}}`);
+    // the rest of the sentence still reads, where the slot itself would be read out as code
+    return "";
   });
 }
 
@@ -91,7 +117,8 @@ export function reason(error: unknown) {
 
 /** A length of time as a clock shows it and as a person says it. */
 export function duration(seconds: number): { shown: string; spoken: string } {
-  const whole = Math.floor(seconds);
+  // a length the browser could not measure (NaN or Infinity) or a negative one shows as no time at all
+  const whole = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
   const parts = [["hour", Math.floor(whole / 3600)], ["minute", Math.floor(whole / 60) % 60], ["second", whole % 60]] as const;
   const digits = new Intl.NumberFormat(locale, { minimumIntegerDigits: 2 });
   const said = parts.filter(([unit, value]) => value || (unit === "second" && whole < 60))

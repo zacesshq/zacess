@@ -11,6 +11,7 @@
   },
   "devDependencies": {
     "@playwright/test": "1.66.0",
-    "zacess-low-vision": "0.1.0"
+    "web-ext": "10.10.0",
+    "zacess-low-vision": "0.2.1"
   }
 }

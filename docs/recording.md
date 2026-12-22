@@ -154,15 +154,33 @@ because the store above needs a file system. It keeps the same promises where a 
 - Pausing keeps no sound. Recording stops by itself and is kept when the space is nearly gone, the
   microphone is unplugged or the file reaches the largest size a WAV file allows, which is more than 18
   hours.
+- A chunk that cannot be saved stops the recording with the reason. A full disk keeps everything saved
+  before it. A recording removed in another tab or by clearing site data is gone. The message says so
+  instead of blaming the space, also when Stop and save is pressed before the next chunk or during a
+  pause. Any other refusal from the browser says the newest part was not saved.
 - The level meter, the time and the space left are given in words. They stay at the bottom of every
-  page with Pause and Stop and save.
+  page with Pause and Stop and save. When less than ten minutes of room is left, the bar says once that
+  space is running low. The warning has no number in it, so it is not repeated as the room shrinks.
+  A browser that cannot say how much space is left gets no space line at all rather than a wrong one.
+  Nor does one whose answer makes no sense. A browser that takes more than a second to answer still
+  starts the recording.
+- A device with room for less than ten seconds of sound does not start a recording. Before the microphone
+  is asked for, it says there is no space left to record and asks for some to be freed.
 - The screen is asked to stay awake. If the device stops the sound anyway, as a phone does when it locks or
   another app takes the microphone, the app says how much was missed.
-- A recording can be renamed, played, moved through, exported as a WAV file and removed. Removing it says
-  what is lost and needs a second press.
+- A recording can be renamed, played, moved through, exported as a WAV file and removed. A name holds up to
+  120 characters, counted as the browser's text field counts them, so an emoji takes two or more. A
+  longer name is cut between whole characters. A name with nothing visible in what is kept leaves the
+  old name in place. Removing it says what is lost and needs a second press.
+- The Library lists recordings in a section of their own, newest first or by name. Its search finds
+  them by name, with or without accents. Each finished one with sound can be exported from there as a WAV
+  file. The list is read again when a recording stops and when the tab comes back to the front, so a
+  recording removed in another tab drops out. Exporting one that has gone says so instead of saving an
+  empty file and moves the focus to the section's heading, since its row is about to go. That message
+  is cleared once the person leaves the Library.
 
-Nothing is uploaded. There is no transcription and no cloud copy. Recordings are kept apart from the
-library and are not part of its export. Clearing site data removes them, so export anything that matters.
+Nothing is uploaded. There is no transcription and no cloud copy. Recordings are stored apart from the
+library's documents and are not part of its export. Clearing site data removes them, so export anything that matters.
 
 ### What was measured
 
@@ -176,7 +194,10 @@ recording. `ZACESS_RECORD_SECONDS` sets the length.
 | Chromium, a test microphone | 19.0 s | 17.0 s | 4 |
 | WebKit, a test tone in place of the microphone | 19.0 s | 17.0 s | 4 |
 
-Each run lost no more than the chunk being filled. CI runs the short test in Chromium on every change.
+Each run lost no more than the chunk being filled. CI runs the short test in Chromium and WebKit on every change.
+WebKit records the test tone there, so its microphone permission is never asked for. The checks for a refused
+microphone, a silent one and what the player's controls do run in Chromium only. WebKit still opens the player
+and presses them.
 
 These were not tested: a real microphone in a lecture room, Safari on an iPhone or iPad, Chrome on Android,
 Firefox, a phone that locks part way through and a battery that dies. A browser tab on a phone cannot record

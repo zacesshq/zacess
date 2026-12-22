@@ -952,7 +952,10 @@ pub(crate) mod tests {
     #[test]
     fn whisper_runs_the_sample_when_it_is_installed() {
         let Some(engine) = detect_engine() else {
-            eprintln!("skipped: whisper-cli with ZACESS_WHISPER_MODEL is not installed");
+            crate::test_tools::missing(
+                "whisper",
+                "whisper-cli with ZACESS_WHISPER_MODEL is not installed",
+            );
             return;
         };
         let meta = sidecar();

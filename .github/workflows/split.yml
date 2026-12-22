@@ -45,6 +45,22 @@ jobs:
           else
             echo "SPLIT_TOKEN is not set, nothing was published" >> "$GITHUB_STEP_SUMMARY"
           fi
+      - name: Check for the author settings
+        if: steps.token.outputs.present == 'true'
+        env:
+          SPLIT_SOURCE_EMAIL: ${{ vars.SPLIT_SOURCE_EMAIL }}
+          SPLIT_AUTHOR_NAME: ${{ vars.SPLIT_AUTHOR_NAME }}
+          SPLIT_AUTHOR_EMAIL: ${{ vars.SPLIT_AUTHOR_EMAIL }}
+        run: |
+          missing=""
+          [ -n "$SPLIT_SOURCE_EMAIL" ] || missing="$missing SPLIT_SOURCE_EMAIL"
+          [ -n "$SPLIT_AUTHOR_NAME" ] || missing="$missing SPLIT_AUTHOR_NAME"
+          [ -n "$SPLIT_AUTHOR_EMAIL" ] || missing="$missing SPLIT_AUTHOR_EMAIL"
+          if [ -n "$missing" ]; then
+            echo "Nothing was published: these repository variables are not set:$missing" >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::repository variables not set:$missing"
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.token.outputs.present == 'true'
         with:
@@ -52,23 +68,49 @@ jobs:
           ref: main
           fetch-depth: 0
           persist-credentials: false
-      - name: Split and push
+      - name: Split and credit the automation account
         if: steps.token.outputs.present == 'true'
         env:
-          SPLIT_TOKEN: ${{ secrets.SPLIT_TOKEN }}
+          # the address to replace and the name and address that replace it are repository variables,
+          # so no address is written in this file
+          SPLIT_SOURCE_EMAIL: ${{ vars.SPLIT_SOURCE_EMAIL }}
+          SPLIT_AUTHOR_NAME: ${{ vars.SPLIT_AUTHOR_NAME }}
+          SPLIT_AUTHOR_EMAIL: ${{ vars.SPLIT_AUTHOR_EMAIL }}
           FOLDER: ${{ matrix.folder }}
           REPO: ${{ matrix.repo }}
           FILTER_BRANCH_SQUELCH_WARNING: "1"
         run: |
           git subtree split --prefix="$FOLDER" --branch "publish-$REPO"
+          before="$(git rev-parse "publish-$REPO")"
           git filter-branch --env-filter '
-            if [ "$GIT_AUTHOR_EMAIL" = "code@isaacadjei.me" ]; then
-              export GIT_AUTHOR_NAME="Zac Bot" GIT_AUTHOR_EMAIL="automation@isaacadjei.me"
+            if [ "$GIT_AUTHOR_EMAIL" = "$SPLIT_SOURCE_EMAIL" ]; then
+              export GIT_AUTHOR_NAME="$SPLIT_AUTHOR_NAME" GIT_AUTHOR_EMAIL="$SPLIT_AUTHOR_EMAIL"
             fi
-            if [ "$GIT_COMMITTER_EMAIL" = "code@isaacadjei.me" ]; then
-              export GIT_COMMITTER_NAME="Zac Bot" GIT_COMMITTER_EMAIL="automation@isaacadjei.me"
+            if [ "$GIT_COMMITTER_EMAIL" = "$SPLIT_SOURCE_EMAIL" ]; then
+              export GIT_COMMITTER_NAME="$SPLIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$SPLIT_AUTHOR_EMAIL"
             fi
           ' "publish-$REPO"
+          # every folder holds commits from the source address, so an unchanged history means the
+          # variable is wrong. stopping here keeps that address out of the copies
+          if [ "$(git rev-parse "publish-$REPO")" = "$before" ]; then
+            echo "Nothing was published: SPLIT_SOURCE_EMAIL matched no commit" >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::SPLIT_SOURCE_EMAIL matched no commit"
+            exit 1
+          fi
+      - name: Push
+        if: steps.token.outputs.present == 'true'
+        env:
+          # only this step holds the token
+          SPLIT_TOKEN: ${{ secrets.SPLIT_TOKEN }}
+          REPO: ${{ matrix.repo }}
+        run: |
+          # git asks the helper for the password and the helper reads it from the environment, so the
+          # token is never part of a URL, a command line or the saved configuration. the empty helper
+          # first clears any other. both last for this one command. the helper answers for github.com
+          # alone, so a redirect to another host gets nothing
           # the copies are read-only mirrors of this history, so the push replaces their main
           # outright: after a rewrite here the split commits change too and a plain push is refused
-          git push --force "https://x-access-token:${SPLIT_TOKEN}@github.com/zacesshq/${REPO}.git" "publish-$REPO:main"
+          # shellcheck disable=SC2016 # the single quotes keep the token out of the command line
+          git -c credential.helper= \
+            -c 'credential.https://github.com.helper=!f() { test "$1" = get && printf "username=x-access-token\npassword=%s\n" "$SPLIT_TOKEN"; }; f' \
+            push --force "https://github.com/zacesshq/${REPO}.git" "publish-$REPO:main"

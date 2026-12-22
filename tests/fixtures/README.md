@@ -18,9 +18,19 @@ and fails if any score goes down.
 | `spacing-one-and-a-half.pdf` | Spacing | The same write-up at 1.5 times spacing, on 19 pt leading |
 | `spacing-double.pdf` | Spacing | The same write-up at double spacing, on 25 pt leading. All three share one answer, so a paragraph split into its printed lines lowers the reading order score |
 | `equations.docx`, `.pptx`, `.odt` and `.epub` | Equations | The same ten equations, two more in a sentence and one in a list item, written by pandoc. See [Equations](#equations) |
+| `outline.rtf` | Documents | RTF saved by LibreOffice with heading styles, a nested bulleted list, a numbered list and a table. See [Structured RTF](#structured-rtf) |
+| `volts.odt`, `signal.odp`, `course.rtf` and `chapter.epub` | Documents | OpenDocument text with a heading, a one-slide OpenDocument deck, flat RTF with no headings and a book whose two chapters are stored in reverse filename order. See [Other readers](#other-readers) |
+| `lesson.pptx`, `.png` and `.pdf` | QR | A QR code for a web address: in a deck with two slide titles, as a picture on its own and below a line of text in a PDF. See [Other readers](#other-readers) |
+| `room.pptx`, `.png` and `.pdf` | Barcode | A Code 128 barcode for a room code in the same three forms |
+| `modules.xlsx`, `.xls`, `.ods`, `.csv` and `.tsv` | Sheets | The same two-column module list in five spreadsheet formats, read as one table with a header row |
+| `visits.pptx`, `.docx`, `.xlsx`, `.odt`, `.odp` and `.ods` | Charts | One chart of weekly visits in six formats, read as a captioned table. See [Chart data](#chart-data) |
+| `diagram.pptx` and `diagram.docx` | Diagrams | A SmartArt diagram of two levels after a heading and a sentence. See [SmartArt diagrams](#smartart-diagrams) |
+| `moodle.mbz` and `cartridge.imscc` | Courses | A Moodle backup and an IMS Common Cartridge read as a course outline. See [Course exports](#course-exports) |
 
 Each fixture has a `<name>.expected.json` answer listing its blocks in reading order, with the page,
 type, heading level and text of each. A block that holds equations also lists them as LaTeX. `manifest.json` lists every fixture.
+`crates/zacess-quality/tests/readme.rs` fails when a fixture in the manifest has no row in the table above
+or a row names a file the manifest does not score.
 
 ## Where the material comes from
 
@@ -59,7 +69,9 @@ cargo run -p zacess-quality -- check --baseline tests/fixtures/baseline.json
 ```
 
 The scanned fixtures need `tesseract-ocr` and `poppler-utils` installed, which CI does. Without them
-those fixtures score zero and `check` reports the drop.
+those fixtures score zero and `check` reports the drop. The QR and barcode PDFs need `poppler-utils`
+too, since their code is only found by rendering the page. Without it they lose the code and `check`
+reports that drop as well.
 
 ## When a score changes
 
@@ -123,10 +135,11 @@ tests check what each page keeps and what it leaves out. Nothing in them was cop
 
 The reader fixtures use synthetic material. The PowerPoint decks contain the same two titles
 with either a QR code or a Code 128 barcode. The PNG originals and PDF handouts exercise the
-same payloads independently. The book puts its two chapters in reverse filename order. The
-OpenDocument and RTF samples cover slides, headings and paragraphs. The five versions of the
-module list share two columns. The browser checks the actual column header markup as well as
-the text scored here.
+same payloads independently. Each PDF handout draws its code below the words "Lecture notes" in
+12 pt type, so the answer reads that line as a paragraph and then the code. The book puts its
+two chapters in reverse filename order. The OpenDocument and RTF samples cover slides, headings
+and paragraphs. The five versions of the module list share two columns. The browser checks the
+actual column header markup as well as the text scored here.
 
 ## Chart data
 
@@ -138,3 +151,50 @@ column headers and captions.
 
 Run `python tests/fixtures/generate_charts.py` with python-pptx, python-docx and openpyxl
 installed to recreate the chart samples and their expected answers.
+
+## Structured RTF
+
+`outline.rtf` is a short set of notes with two heading levels, a bulleted list with a nested item,
+a numbered list and a table just before a heading. A table row has no paragraph end of its own, so
+the table checks that its rows stay apart from the heading. `generate_rich.py` writes it from
+Markdown held in the script: pandoc makes a Word file and LibreOffice saves that as RTF, so the
+stylesheet, the heading style names, the list numbering groups and the table are the ones a word
+processor writes. The save time, the author and the program version are fixed afterwards so the
+file is the same on every run. The answer comes from the same Markdown with each table row as one
+line. The quality suite scores its headings. `course.rtf` stays a flat sample with no headings,
+which the import tests use to check the title an untitled file gets.
+
+```sh
+python3 tests/fixtures/generate_rich.py
+```
+
+It needs `pandoc` and LibreOffice's `soffice` on the path.
+
+## SmartArt diagrams
+
+`diagram.pptx` and `diagram.docx` each hold a heading, a sentence and one two level SmartArt
+diagram with the alternative text "Course structure". `generate_diagrams.py` has pandoc write the
+slide and the page, then adds the diagram the way PowerPoint and Word store one: a data model of
+points and connections in `diagrams/data1.xml`, reached through the slide's or the document's
+relationships, with the layout, style and colour parts it names. Only the data model holds text and
+it is what the reader uses, so no drawing part is written. The diagram reads as a nested list in
+the place it stands, captioned with its frame's alternative text. A frame without one gives no
+caption.
+
+```sh
+python3 tests/fixtures/generate_diagrams.py
+```
+
+## Course exports
+
+`moodle.mbz` is a Moodle backup packed as a gzipped tar and `cartridge.imscc` is an IMS Common
+Cartridge zip, both written by `generate_courses.py` with Python's standard library in the layout
+the platforms use. The backup has three sections, one with no name of its own, holding a label,
+two pages, a file resource and a web link. One section lists its activities in a different order
+from the backup, so the reader has to follow the section. The cartridge has two weeks holding a web
+page, a PDF, a discussion topic and a web link. Its web page carries a title of its own that must
+not become the course title. The attached PDFs are a single line of text and are only named.
+
+```sh
+python3 tests/fixtures/generate_courses.py
+```

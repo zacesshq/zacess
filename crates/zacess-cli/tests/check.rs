@@ -53,16 +53,16 @@ fn score_quality_pdfs() {
     let mut count = 0;
     let mut correct = 0;
     let mut pages = 0;
-    let mut samples: Vec<_> = zacess_quality::load_suite(fixtures())
+    let samples: Vec<_> = zacess_quality::load_suite(fixtures())
         .unwrap()
         .into_iter()
         .filter(|e| e.file.ends_with(".pdf"))
-        .map(|e| (e.file, e.has_text_layer, e.pages, true))
+        // the QR and barcode handouts keep the placeholder title they were made with
+        .map(|e| {
+            let title = !matches!(e.file.as_str(), "lesson.pdf" | "room.pdf");
+            (e.file, e.has_text_layer, e.pages, title)
+        })
         .collect();
-    // these caption samples also have PDFs with placeholder titles beside the manifest files
-    for file in ["lesson.pdf", "room.pdf"] {
-        samples.push((file.into(), true, 1, false));
-    }
     for (file, layer, n, title) in samples {
         let value = report(&fixtures().join(&file), 1);
         let rows = value["checks"].as_array().unwrap();
@@ -214,6 +214,8 @@ fn reference_layout_scores_against_the_hand_checked_blocks() {
         .unwrap()
         .into_iter()
         .filter(|s| s.file.ends_with(".pdf") && s.has_text_layer)
+        // a handout's QR code or barcode is found by rendering its page, which this import leaves out
+        .filter(|s| !matches!(s.file.as_str(), "lesson.pdf" | "room.pdf"))
     {
         let doc = zacess_core::import::pdf::import_pdf(&fixtures().join(&sample.file))
             .unwrap()
@@ -248,5 +250,80 @@ fn narrow_pipes_keep_labels_and_json_is_independent_of_display() {
             command.arg("--json").output().unwrap().stdout,
             check(&path, true).stdout
         );
+    }
+}
+
+fn zacess(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_zacess"))
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+const USAGE: &str = "Use zacess check file.pdf [--json]";
+
+#[test]
+fn help_prints_the_usage_and_succeeds() {
+    let out = zacess(&["--help"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), format!("{USAGE}\n"));
+    assert!(out.stderr.is_empty());
+}
+
+#[test]
+fn a_wrong_command_or_argument_count_shows_the_usage_with_exit_code_2() {
+    let pdf = fixtures().join("slides-signals.pdf");
+    let pdf = pdf.to_str().unwrap();
+    for args in [
+        &[][..],
+        &["check"],
+        &["check", "--json"],
+        &["check", pdf, pdf],
+        &["check", pdf, "--json", "--json"],
+        &["inspect", pdf],
+        &["--help", "check"],
+    ] {
+        let out = zacess(args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        let json = args.contains(&"--json");
+        if json {
+            let value: Value = serde_json::from_slice(&out.stdout).unwrap();
+            assert_eq!(value, serde_json::json!({ "error": USAGE }), "{args:?}");
+        } else {
+            assert!(out.stdout.is_empty(), "{args:?}");
+            assert_eq!(
+                String::from_utf8_lossy(&out.stderr),
+                format!("{USAGE}\n"),
+                "{args:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_file_that_is_not_a_pdf_or_is_missing_is_explained_with_exit_code_2() {
+    let dir = tempfile::tempdir().unwrap();
+    let notes = dir.path().join("notes.txt");
+    std::fs::write(&notes, "plain text").unwrap();
+    let fake = dir.path().join("fake.pdf");
+    std::fs::write(&fake, "not really a PDF").unwrap();
+    for (path, starts) in [
+        (notes, "Choose a PDF file."),
+        (dir.path().join("missing.pdf"), "Cannot open this file ("),
+        (fake, "Cannot check this PDF ("),
+    ] {
+        let text = check(&path, false);
+        assert_eq!(text.status.code(), Some(2), "{path:?}");
+        assert!(text.stdout.is_empty());
+        let message = String::from_utf8(text.stderr).unwrap();
+        assert!(message.starts_with(starts), "{message}");
+
+        let json = check(&path, true);
+        assert_eq!(json.status.code(), Some(2));
+        assert!(json.stderr.is_empty());
+        let value: Value = serde_json::from_slice(&json.stdout).unwrap();
+        let fields = value.as_object().unwrap();
+        assert_eq!(fields.len(), 1, "{value}");
+        assert!(fields["error"].as_str().unwrap().starts_with(starts));
     }
 }

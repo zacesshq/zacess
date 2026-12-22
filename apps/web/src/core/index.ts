@@ -2,7 +2,7 @@ import { registerEquationMessages } from "@/i18n";
 // The core, compiled from crates/zacess-wasm. Every document and profile crosses the boundary in
 // its documented JSON form (docs/document-model.md and docs/reading-profiles.md).
 import init, * as wasm from "./pkg/zacess_wasm.js";
-import type { Document, PageInput, PagesInput, Preset, ReadingProfile, Summary } from "./types";
+import type { Document, LectureState, PageInput, PagesInput, PdfFinding, PdfFixCode, Preset, ReadingProfile, SlideEvent, SlideSettings, Summary } from "./types";
 
 export type * from "./types";
 
@@ -98,13 +98,16 @@ export function captureFragment(html: string, at: number): Document {
 }
 
 export interface PdfChecks {
-  checks: {
+  /** `code` and `params` name the finding for a translated sentence; `message` is the English one. */
+  checks: (PdfFinding & {
     rule: "tags" | "title" | "language" | "text-layer" | "headings" | "reading-order";
     page: number | null;
     status: "pass" | "review" | "fail";
     message: string;
+    /** Names the repair; null when the check passed. `fix` is the English one. */
+    fix_code: PdfFixCode | null;
     fix: string | null;
-  }[];
+  })[];
 }
 
 export type EquationMove = "next" | "previous" | "enter" | "leave";
@@ -131,4 +134,59 @@ export function translatedDownload(
     JSON.stringify(document), JSON.stringify(profile), JSON.stringify(edition),
     format === "epub" ? Math.floor(Date.now() / 1000) : undefined,
   ) as Uint8Array<ArrayBuffer>;
+}
+
+/**
+ * Slides found from lecture camera frames: one picture kept for each slide and each step of a
+ * slide. Not web clipping, which is `capture`. Every method throws an Error with a sentence when
+ * the input is wrong. Call `free()` when the lecture page is done with it; a second call does
+ * nothing, so an effect clean-up that runs twice is safe. Every other method throws once freed.
+ */
+export class LectureSlides {
+  #inner: wasm.LectureSlides | null;
+
+  /**
+   * `settings` is every one of the core's slide settings in their JSON form; the standard ones
+   * when left out. A missing or unknown setting is refused.
+   */
+  constructor(settings?: SlideSettings) {
+    this.#inner = new wasm.LectureSlides(settings ? JSON.stringify(settings) : "");
+  }
+
+  #open(): wasm.LectureSlides {
+    if (!this.#inner) throw new Error("The lecture has been closed");
+    return this.#inner;
+  }
+
+  /**
+   * Judges one frame. `frame` is what `CanvasRenderingContext2D.getImageData` returns; `name` is
+   * kept as the step's file name; `takenAt` is when it was taken. Every frame must have the size
+   * of the first, so the page keeps one canvas size for the whole lecture.
+   */
+  pushFrame(name: string, frame: Pick<ImageData, "width" | "height" | "data">, takenAt: Date = new Date()): SlideEvent {
+    const bytes = new Uint8Array(frame.data.buffer, frame.data.byteOffset, frame.data.byteLength);
+    return JSON.parse(this.#open().pushFrame(name, frame.width, frame.height, bytes, takenAt.getTime() / 1000)) as SlideEvent;
+  }
+
+  /** Ends the lecture and keeps a change still waiting for confirmation. Returns what that did. */
+  finish(): SlideEvent[] {
+    return JSON.parse(this.#open().finish()) as SlideEvent[];
+  }
+
+  state(): LectureState {
+    return JSON.parse(this.#open().state()) as LectureState;
+  }
+
+  /**
+   * Every event so far, in order. It grows by one event a frame, so keep what `pushFrame` returns
+   * rather than call this on every frame.
+   */
+  events(): SlideEvent[] {
+    return JSON.parse(this.#open().events()) as SlideEvent[];
+  }
+
+  free(): void {
+    this.#inner?.free();
+    this.#inner = null;
+  }
 }

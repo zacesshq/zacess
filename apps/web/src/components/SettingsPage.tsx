@@ -1,20 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { decimal, t, type MessageKey } from "@/i18n";
+import { decimal, t } from "@/i18n";
 import { COPYRIGHT_FROM, REPO, SITE, copyrightYears, footerLinks } from "@/lib/site";
-import type { Route } from "@/lib/usePages";
+import { partNamed, settingsParts as parts, type Part, type Route } from "@/lib/usePages";
 import { PageLink } from "./Shell";
 
-export const parts = {
-  reading: "readingSettings",
-  colours: "appColours",
-  voice: "readAloud",
-  languages: "languagesOffline",
-  storage: "storageTitle",
-  about: "about",
-} as const satisfies Record<string, MessageKey>;
-export type Part = keyof typeof parts;
-
-export const partNamed = (part?: string): Part => (part && Object.hasOwn(parts, part) ? (part as Part) : "reading");
+export { partNamed, parts, type Part };
 
 /** The settings, one part at a time. A part stays in the page when hidden, so work in it carries on. */
 export function SettingsPage({ part, go, contents, privacy }: { part?: string; go: (next: Route) => void; contents: Record<Exclude<Part, "storage" | "about">, ReactNode>; privacy: string }) {

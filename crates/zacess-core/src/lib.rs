@@ -16,6 +16,8 @@ pub mod recording;
 pub mod speech;
 pub mod study;
 pub mod sync;
+#[cfg(test)]
+mod test_tools;
 pub mod timeline;
 
 #[cfg(feature = "library")]

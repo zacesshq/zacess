@@ -2,7 +2,9 @@
 
 The core logic and data model for photographing whiteboards and handwritten notes, dropping
 repeats, keeping every version and turning each kept capture into searchable notes. It also holds
-[slide capture](#slide-capture) for lecture mode. The camera and the capture screen come later. The code is in `crates/zacess-core/src/capture`.
+[slide capture](#slide-capture) for lecture mode, which the browser version runs from a live camera
+([lecture mode in the browser](#lecture-mode-in-the-browser)). The camera and the capture screen for
+whiteboards and handwritten pages come later. The code is in `crates/zacess-core/src/capture`.
 
 ## From a photo to the ink
 
@@ -116,8 +118,9 @@ searches and asks a question runs where Tesseract is installed, as the OCR tests
 ## Slide capture
 
 Lecture mode watches a projector through the phone's camera. The core turns a stream of frames into
-the slides of a lecture. The camera, the frame rate and the screen are the app's. The code is in
-`crates/zacess-core/src/capture/slides.rs`.
+the slides of a lecture. The camera, the frame rate and the screen are the app's: in the browser they
+are the Lecture page's, described under [lecture mode in the browser](#lecture-mode-in-the-browser).
+The code is in `crates/zacess-core/src/capture/slides.rs`.
 
 ### Done when
 
@@ -141,8 +144,10 @@ that cannot be checked here.
    first appeared and the time the lecturer last came back to it.
 8. The tests use real image files: exact repeats, small shake, a change of light, soft focus, a
    slide built in three steps, genuinely new slides, a fade and a lens cap.
-9. Capturing frames from a real camera pointed at a real projector is checked by a person with the
-   hardware (issue 9).
+9. The browser takes frames from a camera and runs them through the core, checked with a fake camera
+   that plays the fixture slides ([lecture mode in the browser](#lecture-mode-in-the-browser)).
+   Capturing frames from a real camera pointed at a real projector is checked by a person with the
+   hardware ([issue 2](https://github.com/zacesshq/zacess/issues/2)).
 
 ### How a frame is judged
 
@@ -204,10 +209,90 @@ chapter. Boards and slides can be placed on the same timeline together.
 - An animation that moves content without adding or removing any, such as a slide that fades from
   one image to another, may look like a repeat.
 - The tests use drawn slides photographed by a simulated camera. Real projectors flicker, bands
-  roll across the frame and the keystone effect skews the slide, none of which is simulated.
+  roll across the frame and the keystone effect skews the slide, none of which is simulated. The
+  list of what still needs the hardware is under
+  [what needs a real projector and phone](#what-needs-a-real-projector-and-phone).
+
+### Lecture mode in the browser
+
+The **Lecture** page of the [browser version](browser-version.md#lecture-mode), at `#lecture`, runs
+this core on a live camera. It is in the menu on a wide screen (from 56rem, 896 pixels at the default
+text size). On a narrow screen the bottom menu has no room for it, so it opens at its address.
+Everything happens in the page. The pictures and their text stay in the browser and nothing is sent
+anywhere. The security headers allow the camera to the app's own origin
+alone (`camera=(self)`). The code is in `apps/web/src/components/LecturePage.tsx` and
+`apps/web/src/lib/lecture.ts`.
+
+| Step | What happens |
+| --- | --- |
+| Start | Nothing opens the camera until **Start the camera** is pressed. The page asks for the rear camera of a phone, ideally at 1920 by 1080 pixels, with no sound. The browser asks the person the first time |
+| Look | Once a second the page draws the camera's picture twice. One copy is up to 1920 pixels on its long side and becomes a JPEG only when the core keeps the frame or holds it while a change is checked. The other is shrunk by a whole number to at most 640 pixels for the core to judge |
+| Say | A line under the controls says in words what each picture was: a new slide, a new step of a slide, the same slide, the same slide seen more clearly, a return to an earlier slide, a change being checked against the next picture or no slide in view. It is not a live region, so it is read only when someone moves to it. A polite live region says when a slide is new, has a new step or is shown again. It says nothing for a repeat. After five pictures in a row with no slide it says once to point the camera at the projector |
+| Keep | The page holds a picture of the last step of each slide and of a change still being checked. Every other picture is let go at once. A clearer picture of the same step takes the kept one's place, so a lecture of 40 slides holds about 40 pictures however long it runs |
+| Read | Each kept step is read once by the same text recognition as a scanned image, one slide at a time, in the document language chosen under **Settings**. A new step is read again. A clearer picture of a step already read is not. The text is shown in the reader's reading profile under the slide's number, above the picture it was read from. Doubtful words are marked as in the reader |
+| Save | **Save to library** reads any slide still waiting and tries once more any slide that could not be read. It saves the lecture as one document named after the date and time the camera first started, with a page for each slide in the order the slides first appeared. It opens in the reader like any saved document |
+| Stop | The camera stops when the person presses **Stop the camera**, goes to another page of the app, hides the tab, locks the screen or closes the page. It also stops when the camera is taken away. Every track is stopped, so the camera light goes off. The slides seen so far stay on the page and **Start the camera again** carries on with the same lecture |
+
+When the camera cannot start, an alert says what happened and what to do. There is a message for a
+browser that cannot use a camera, a camera blocked for the site with where to allow it, no camera at
+all and a camera in use by another app or tab. The focus goes back to the button that starts the
+camera.
+
+While the camera is on, the page asks the browser to keep the screen on, because the camera stops
+when the screen locks. Where the browser cannot, the page says so and asks the person to turn off
+auto-lock for the lecture.
+
+Every control works from the keyboard and is at least 44 by 44 pixels. The page has no animation.
+The camera's moving picture can be taken off the screen with **Hide the camera picture** while the
+camera keeps running. A screen reader then skips the hidden video. A document language written right to left sets the slide text right to left.
+
+Text recognition loads with the first slide, as it does for the first scan. To use lecture mode
+offline, keep the document language under **Settings**, **Languages and offline** first. Without it
+each slide keeps its picture, a message says how to get the language and recognition is tried again
+with each new slide and on saving.
+
+A lecture lives only in the open tab until it is saved. The browser asks before the tab is closed
+or reloaded. An update of the app waits rather than reload over it. The saved document holds the
+text of each slide's last step. The pictures and the earlier steps are not saved. The slides are
+not yet placed on the [timeline](timeline.md).
+
+`apps/web/src/test/lecture.test.tsx` runs the page in jsdom with a mocked camera and slides drawn in
+the test. It also tests the session, the slide reader and the camera helpers on their own.
+`apps/web/src/test/lecture-phone.test.tsx` checks what a phone needs: the camera plays muted and in
+line, the camera picture and each slide's picture keep to 40% and 50% of the screen's height. While
+**Hide the camera picture** is on, pictures are still taken, the video is neither paused nor removed
+from the page, a screen reader skips it and the screen stays on. **Show the camera picture** brings
+the picture back and pictures carry on being taken.
+`apps/web/scripts/check-lecture.mjs` runs the built app in Chromium with its fake camera playing a
+video of the fixture slides. `apps/web/scripts/lecture-video.mjs` writes that video at run time from
+`tests/fixtures/slides`: slide one with a shake and a dimmed frame, slide two built in three steps, a
+fade, the diagram, a covered lens and a return to slide one, 24 seconds at two frames a second. The
+check follows the words for each picture, the announcements, the text read from the slides, saving
+the lecture and opening it in the reader. It checks that the camera light goes off on Stop, on
+leaving the page and on hiding it. It shows the three failure messages and runs the whole flow
+offline. At 320, 360, 390 and 1280 pixels it runs axe, the 44 pixel target check and the low vision
+checks.
+
+### What needs a real projector and phone
+
+The fixtures are drawn slides photographed by a simulated camera. The browser check plays them
+through a fake camera that gives perfect frames. A person with a real projector and phone checks
+these, under [issue 2](https://github.com/zacesshq/zacess/issues/2):
+
+| What | Why the fixtures cannot show it |
+| --- | --- |
+| Flicker | Room lights pulse with the mains and many projectors drive their light in pulses. A single-chip projector shows its colours one after another. Frames of one slide can then differ in brightness and colour. The hash is built to ignore exposure, but how far real flicker moves it has not been measured |
+| Banding | A phone's rolling shutter reads the frame a line at a time, so a light that pulses leaves dark or coloured bands that crawl down the frame. A band can look like a line added or taken away |
+| Keystone | A phone held below and to one side of the screen sees the slide as a skewed shape. The angle shifts as the person moves. Lining up only shifts a frame and never undoes a skew |
+| Thresholds | The [settings](#settings) came from a sweep over the fixtures. Real slides, rooms and cameras may need other values for a repeat, a step and a new slide. The number of frames that must agree may need tuning too |
+| Which camera | A phone with several rear cameras may give the ultra-wide one, which makes the slide small in the frame. Distance and zoom decide whether the text is large enough to read |
+| Battery and heat | The camera, a frame a second, two canvases and the reading of every new step run for an hour or more. How much battery that takes and whether a warm phone slows down or stops the camera is only found on a phone |
+| The screen kept on | Whether each phone's browser keeps the screen on and what happens when a call or a notification takes over the screen |
 
 ## Left for the interface
 
-The camera, taking a photo on a timer or a tap, the capture screen with its repeat and new version
-feedback, the version view and the timeline that lines captures up with the transcript and notes.
-The [timeline](timeline.md) already places each capture on a lecture recording's clock.
+For whiteboards and handwritten pages: the camera, taking a photo on a timer or a tap, the capture
+screen with its repeat and new version feedback and the version view. For boards and slides alike:
+the timeline that lines captures up with the transcript and notes. The [timeline](timeline.md)
+already places each capture on a lecture recording's clock. Lecture mode has its camera and screen
+in the browser, [described above](#lecture-mode-in-the-browser).

@@ -16,7 +16,11 @@ const fixtures = {
   selection: ["<p>Unselected <strong>Just these words</strong> left behind</p>", "Just these words"],
   table: ["<table><caption>Marks</caption><tr><th>Test</th><th>Score</th></tr><tr><td>Lab</td><td>88</td></tr></table>", "Lab"],
   rtl: ["<p>مرحبا بالعالم</p>", "مرحبا بالعالم"],
-  hidden: ['<p>In view</p><p hidden>Secret</p><style>.gone{display:none}</style><div class="gone">Secret</div>', "In view"],
+  frame: ['<p>Outer words</p><iframe src="/selection" title="Inner page"></iframe>', "Outer words"],
+  // a text box is left out of a page clip and read alone when words are selected inside it
+  textbox: ['<p>Outer words</p><label>Notes <textarea>Unselected Just these words left behind</textarea></label>', "Outer words"],
+  editable: ['<p>Outer words</p><div contenteditable="true">Unselected <strong>Just these words</strong> left behind</div>', "Outer words"],
+  hidden: ['<p>In view</p><p hidden>Secret</p><style>.gone{display:none}</style><div class="gone">Secret</div><div contenteditable="true">Secret draft</div><math style="display:none"><mi>Secret</mi></math>', "In view"],
   script: ['<p onclick="alert(1)">Safe words</p><script>window.Secret = true</script><a href="javascript:alert(1)">Label</a>', "Safe words"],
   // the three ways pages carry an equation: shown, clipped beside its drawing and hidden beside a picture
   equation: ['<p>Output <math><msub><mi>V</mi><mtext>out</mtext></msub><mo>=</mo><mfrac><mn>1</mn><mi onclick="alert(1)">n</mi></mfrac></math></p>' +
@@ -65,6 +69,25 @@ try {
   // Chromium on Linux keeps some keys for itself and then leaves the shortcut empty without saying so
   const commands = await worker.evaluate(() => chrome.commands.getAll());
   assert.ok(commands.some((command) => command.name === "_execute_action" && command.shortcut), JSON.stringify(commands));
+  // the browser has no call that lists the items, so each one is updated with no change, which fails for an unknown id
+  const registered = (item) => worker.evaluate((item) => new Promise((resolve) => {
+    chrome.contextMenus.update(item, {}, () => resolve(!chrome.runtime.lastError));
+  }), item);
+  // registration follows the install event, which can arrive a moment after the worker
+  async function appears(item) {
+    for (let tries = 0; tries < 50; tries++) {
+      if (await registered(item)) return true;
+      await new Promise((wait) => setTimeout(wait, 100));
+    }
+    return false;
+  }
+  for (const item of ["clipSelection", "clipPage"]) assert.ok(await appears(item), item);
+  assert.equal(await registered("clipNothing"), false);
+  assert.deepEqual(await worker.evaluate(() => ["clipSelection", "clipPage"].map((key) => chrome.i18n.getMessage(key))),
+    ["Read the selection in Zacess", "Read this page in Zacess"]);
+  // a worker that starts again registers the same ids, which must not fail or leave an item out
+  await worker.evaluate(() => { chrome.runtime.onStartup.dispatch(); chrome.runtime.onInstalled.dispatch({ reason: "update" }); });
+  for (const item of ["clipSelection", "clipPage"]) assert.ok(await appears(item), item);
   const id = new URL(worker.url()).host;
   const source = await browser.newPage();
   const session = await browser.browser().newBrowserCDPSession();
@@ -146,6 +169,63 @@ try {
         await audit(reader, name);
       }
     }
+    await reader.close();
+  }
+  // a test cannot open the browser's own menu. The toolbar action gives the tab its temporary access here,
+  // then the click on an item is delivered to the worker's listener as the browser would deliver it
+  for (const [item, name, wanted, unwanted, frame] of [
+    ["clipSelection", "selection", "Just these words", /Unselected|left behind/],
+    ["clipPage", "article", "Study notes", /Secret/],
+    ["clipSelection", "frame", "Just these words", /Outer words|Unselected|left behind/],
+    ["clipSelection", "textbox", "Just these words", /Outer words|Unselected|left behind/],
+    ["clipSelection", "editable", "Just these words", /Outer words|Unselected|left behind/],
+    // a frame the temporary access does not reach must give the explanation and never the page around it
+    ["clipSelection", "selection", null, null, 987654],
+  ]) {
+    await source.goto(origin + "/" + name);
+    await source.bringToFront();
+    const { targetInfos } = await session.send("Target.getTargets", { filter: [{ type: "tab" }] });
+    const [first] = await Promise.all([
+      browser.waitForEvent("page"),
+      session.send("Extensions.triggerAction", { id, targetId: targetInfos.find((tab) => tab.url === source.url()).targetId }),
+    ]);
+    await first.waitForURL("chrome-extension://" + id + "/index.html#reader");
+    await first.close();
+    await source.bringToFront();
+    const inner = name === "frame" ? source.frames()[1] : source.mainFrame();
+    if (name === "textbox") {
+      await inner.evaluate(() => {
+        const box = document.querySelector("textarea");
+        box.focus();
+        box.setSelectionRange(11, 27);
+      });
+    } else if (item === "clipSelection") await inner.evaluate(() => getSelection().selectAllChildren(document.querySelector("strong")));
+    const [reader] = await Promise.all([
+      browser.waitForEvent("page"),
+      worker.evaluate(async ({ item, address, nested, missing, editable }) => {
+        const tab = (await chrome.tabs.query({})).find((tab) => tab.url === address);
+        const frames = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: () => location.pathname });
+        const frameId = missing ?? (nested ? frames.find((frame) => frame.frameId !== 0 && frame.result === "/selection").frameId : 0);
+        chrome.contextMenus.onClicked.dispatch({ menuItemId: item, frameId, editable, pageUrl: address }, tab);
+      }, { item, address: source.url(), nested: name === "frame", missing: frame, editable: name === "textbox" || name === "editable" }),
+    ]);
+    if (frame) {
+      await reader.waitForURL("chrome-extension://" + id + "/index.html#home");
+      await reader.getByRole("alert").filter({ hasText: "could not clip" }).waitFor();
+      assert.equal(await reader.getByTestId("source").count(), 0);
+      await audit(reader, item + " missing frame");
+      console.log(item, "missing frame explained");
+      await reader.close();
+      continue;
+    }
+    await reader.waitForURL("chrome-extension://" + id + "/index.html#reader");
+    await reader.getByTestId("source").waitFor({ timeout: 8000 });
+    const text = await reader.locator(".zc-doc").innerText();
+    assert.ok(text.includes(wanted), item + " " + name);
+    assert.doesNotMatch(text, unwanted);
+    assert.ok((await reader.getByTestId("source").innerText()).includes(origin + "/" + (name === "frame" ? "selection" : name)));
+    await audit(reader, item + " " + name);
+    console.log(item, name, "clipped");
     await reader.close();
   }
   console.log("External HTTP requests", outside);

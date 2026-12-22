@@ -1,14 +1,25 @@
 import { languages, languageName, readLanguage, type Language } from "@/open/languages";
 import { NativeSelect } from "@/components/ui/native-select";
-import { t } from "@/i18n";
+import { t, type MessageKey } from "@/i18n";
 import { useEffect, useId, useRef, useState, type ChangeEvent, type ClipboardEvent } from "react";
 import { flushSync } from "react-dom";
-import { Mic, Camera, ClipboardPaste, FileUp } from "lucide-react";
+import { Mic, Camera, ClipboardPaste, FileUp, Info } from "lucide-react";
 import { ACCEPT, CAMERA_ACCEPT } from "@/open";
+import { readClipboard, type Clipped } from "@/open/clip";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { useCoarsePointer } from "@/lib/pointer";
+
+// a read still going after this long is waiting on the browser, which may be asking the person
+export const SLOW_READ = 1000;
+
+// why the box opened in place of the clipboard being read
+const REASONS: Record<Exclude<Clipped["kind"], "text" | "image">, MessageKey> = {
+  empty: "clipboardEmpty",
+  refused: "clipboardRefused",
+  failed: "clipboardFailed",
+};
 
 interface Props {
   language: Language;
@@ -28,15 +39,70 @@ export function OpenPanel({ language, record, busy, onFile, onPaste, onImage }: 
   // the HTML of a copied web page, kept while the box still holds exactly what was pasted
   const [html, setHtml] = useState<{ html: string; text: string } | null>(null);
   const [pasting, setPasting] = useState(false);
+  const [reason, setReason] = useState<MessageKey | null>(null);
+  const [waiting, setWaiting] = useState(false);
+  // the press still waiting for the clipboard, which is 0 when there is none. A paste, a file, a close or a
+  // later press clears it, so an answer that comes late never replaces what the person did since
+  const awaited = useRef(0);
+  const presses = useRef(0);
   const pasteId = useId();
   const pasteHint = useId();
   const dropHint = useId();
+  const reasonId = useId();
+
+  const forget = () => {
+    awaited.current = 0;
+    setWaiting(false);
+  };
+
+  useEffect(() => () => { awaited.current = 0; }, []);
+
+  const showBox = (why: MessageKey | null) => {
+    forget();
+    flushSync(() => {
+      setPasting(true);
+      setReason(why);
+    });
+    document.getElementById(pasteId)?.focus();
+  };
+
+  // one press reads the clipboard. The box opens when the browser has no way to read it, refuses or finds
+  // nothing. A second press while the browser is still asking opens it straight away
+  const pressPaste = () => {
+    if (pasting) {
+      forget();
+      setPasting(false);
+      setReason(null);
+      return;
+    }
+    if (busy || awaited.current) return showBox(null);
+    const read = readClipboard();
+    if (!read) return showBox(null);
+    const press = ++presses.current;
+    awaited.current = press;
+    const slow = window.setTimeout(() => {
+      if (awaited.current === press) setWaiting(true);
+    }, SLOW_READ);
+    void read.then((found) => {
+      window.clearTimeout(slow);
+      if (awaited.current !== press) return;
+      forget();
+      if (found.kind === "text") onPaste(found.text, found.html);
+      else if (found.kind === "image") onImage(found.file);
+      else showBox(REASONS[found.kind]);
+    });
+  };
 
   // a file dropped anywhere in the window opens, so the words say so wherever it is held
   useEffect(() => {
     const over = (event: DragEvent) => setDragging(Array.from(event.dataTransfer?.types ?? []).includes("Files"));
     const out = (event: DragEvent) => { if (!event.relatedTarget) setDragging(false); };
-    const done = () => setDragging(false);
+    // a dropped file wins over a clipboard read still waiting on the browser
+    const done = () => {
+      setDragging(false);
+      awaited.current = 0;
+      setWaiting(false);
+    };
     window.addEventListener("dragover", over);
     window.addEventListener("dragleave", out);
     window.addEventListener("drop", done);
@@ -48,6 +114,7 @@ export function OpenPanel({ language, record, busy, onFile, onPaste, onImage }: 
   }, []);
 
   const pasted = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    forget();
     const image = Array.from(event.clipboardData.files).find((file) => file.type.startsWith("image/"));
     if (image && !event.clipboardData.getData("text/plain").trim()) {
       event.preventDefault();
@@ -67,6 +134,7 @@ export function OpenPanel({ language, record, busy, onFile, onPaste, onImage }: 
   };
 
   const chosen = (e: ChangeEvent<HTMLInputElement>) => {
+    forget();
     const file = e.target.files?.[0];
     if (file) onFile(file);
     // the same file can be chosen again after a change of settings
@@ -99,10 +167,7 @@ export function OpenPanel({ language, record, busy, onFile, onPaste, onImage }: 
               <small id={`${dropHint}-camera`} aria-hidden="true">{t("takeAPhotoHint")}</small>
             </button>
           ) : null}
-          <button type="button" className="zc-start" aria-expanded={pasting} aria-controls={pasteId + "-box"} aria-describedby={`${dropHint}-paste`} onClick={() => {
-            flushSync(() => setPasting(!pasting));
-            if (!pasting) document.getElementById(pasteId)?.focus();
-          }}>
+          <button type="button" className="zc-start" aria-expanded={pasting} aria-controls={pasteId + "-box"} aria-describedby={`${dropHint}-paste`} onClick={pressPaste}>
             <ClipboardPaste aria-hidden="true" />
             <span>{t("pasteAction")}</span>
             <small id={`${dropHint}-paste`} aria-hidden="true">{t("pasteActionHint")}</small>
@@ -114,6 +179,8 @@ export function OpenPanel({ language, record, busy, onFile, onPaste, onImage }: 
           </button>
         </div>
         <p id={dropHint} className="text-sm text-muted">{dragging ? <strong className="text-fg">{t("dropNow")}</strong> : t("dropHint")}</p>
+        {/* said once, only when the browser keeps the person waiting, never for a read that is quick */}
+        <p role="status" className="font-bold empty:hidden">{waiting ? t("clipboardWaiting") : ""}</p>
         <input
           ref={input}
           type="file"
@@ -137,6 +204,14 @@ export function OpenPanel({ language, record, busy, onFile, onPaste, onImage }: 
 
       <div id={pasteId + "-box"} hidden={!pasting} className="mt-4 grid gap-2">
         <Label htmlFor={pasteId}>{t("pasteLabel")}</Label>
+        {/* the reason is part of the box's description, so it is heard as the focus arrives and needs no
+            announcement of its own */}
+        {reason ? (
+          <p id={reasonId} className="flex items-start gap-2 font-bold">
+            <Info aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
+            <span className="min-w-0">{t(reason)}</span>
+          </p>
+        ) : null}
         <p id={pasteHint} className="text-sm text-muted">
           {t("pasteHint")}
         </p>
@@ -144,7 +219,7 @@ export function OpenPanel({ language, record, busy, onFile, onPaste, onImage }: 
           lang={language}
           dir={languages[language].dir}
           id={pasteId}
-          aria-describedby={pasteHint}
+          aria-describedby={reason ? `${reasonId} ${pasteHint}` : pasteHint}
           value={text}
           onChange={(e) => setText(e.target.value)}
           disabled={busy}
@@ -154,8 +229,10 @@ export function OpenPanel({ language, record, busy, onFile, onPaste, onImage }: 
         />
         <div>
           <Button variant="primary" onClick={() => {
+            forget();
             onPaste(text, keptHtml);
             setPasting(false);
+            setReason(null);
           }} disabled={busy || !text.trim()}>
             <ClipboardPaste aria-hidden="true" />
             {t("readPastedText")}

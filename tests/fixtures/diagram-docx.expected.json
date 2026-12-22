@@ -1,0 +1,55 @@
+{
+  "name": "diagram-docx",
+  "category": "diagrams",
+  "file": "diagram.docx",
+  "has_text_layer": true,
+  "pages": 1,
+  "blocks": [
+    {
+      "page": 1,
+      "type": "heading",
+      "level": 1,
+      "text": "Course plan"
+    },
+    {
+      "page": 1,
+      "type": "paragraph",
+      "text": "The year has two terms."
+    },
+    {
+      "page": 1,
+      "type": "paragraph",
+      "text": "Course structure"
+    },
+    {
+      "page": 1,
+      "type": "list_item",
+      "text": "Term one"
+    },
+    {
+      "page": 1,
+      "type": "list_item",
+      "text": "Circuits"
+    },
+    {
+      "page": 1,
+      "type": "list_item",
+      "text": "Signals"
+    },
+    {
+      "page": 1,
+      "type": "list_item",
+      "text": "Term two"
+    },
+    {
+      "page": 1,
+      "type": "list_item",
+      "text": "Control"
+    },
+    {
+      "page": 1,
+      "type": "list_item",
+      "text": "Project"
+    }
+  ]
+}

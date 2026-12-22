@@ -9,6 +9,9 @@ const container = document.getElementById("root")!;
 
 document.documentElement.lang = locale;
 document.documentElement.dir = locales[locale].dir;
+// the page was built in English, so the text shown while the core loads switches to the chosen language
+const starting = container.querySelector("p");
+if (starting) starting.textContent = t("pageStarting");
 loadCore()
   .then(() => {
     createRoot(container).render(

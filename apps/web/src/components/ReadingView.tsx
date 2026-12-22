@@ -41,6 +41,31 @@ interface Props {
   say?: (words: string) => void;
 }
 
+/**
+ * An equation wider than the page scrolls by itself, so the keyboard has to be able to reach it. A
+ * named group says what it is when it takes the focus. A group rather than a region, so a page of long
+ * equations does not fill the landmark list. One that fits is left as plain text.
+ */
+export function markScrollable(root: Element) {
+  // numbered as the Equations tool numbers them, counting the short ones that never scroll
+  const numbered = equationsIn(root).map(({ element }) => element);
+  const every = [...root.querySelectorAll("math")];
+  root.querySelectorAll<HTMLElement>(".zc-equation, .zc-wide").forEach((equation) => {
+    if (equation.scrollWidth > equation.clientWidth) {
+      const math = equation.querySelector("math");
+      const index = math ? numbered.indexOf(math) : -1;
+      const number = index >= 0 ? index + 1 : (math ? every.indexOf(math) : 0) + 1;
+      equation.tabIndex = 0;
+      equation.setAttribute("role", "group");
+      equation.setAttribute("aria-label", t("equationNumber", { number }));
+    } else {
+      equation.removeAttribute("tabindex");
+      equation.removeAttribute("role");
+      equation.removeAttribute("aria-label");
+    }
+  });
+}
+
 /** Points to pixels: the profile measures text in points, the page in CSS pixels. */
 const PX_PER_PT = 96 / 72;
 
@@ -151,21 +176,15 @@ export const ReadingView = forwardRef<ReadingViewHandle, Props>(function Reading
     });
   }, [html]);
 
-  // an equation wider than the page scrolls by itself, so the keyboard has to be able to reach it
+  // measured again when the interface language changes, so the names follow it
   useEffect(() => {
     const root = content.current;
     if (!root || !html || typeof ResizeObserver === "undefined") return;
-    const equations = [...root.querySelectorAll<HTMLElement>(".zc-equation, .zc-wide")];
-    if (!equations.length) return;
-    const observer = new ResizeObserver(() => {
-      for (const equation of equations) {
-        if (equation.scrollWidth > equation.clientWidth) equation.tabIndex = 0;
-        else equation.removeAttribute("tabindex");
-      }
-    });
+    if (!root.querySelector(".zc-equation, .zc-wide")) return;
+    const observer = new ResizeObserver(() => markScrollable(root));
     observer.observe(root);
     return () => observer.disconnect();
-  }, [html]);
+  }, [html, locale]);
 
   // refresh the spoken labels in place so a language change keeps focus and the reading position
   useEffect(() => {
@@ -212,6 +231,14 @@ export const ReadingView = forwardRef<ReadingViewHandle, Props>(function Reading
     // moving onto the tip itself keeps it open, so it can be read with the pointer over it
     if (next instanceof Element && next.closest(".zc-link-tip")) return;
     setTip(null);
+  };
+
+  // a link's words are in the language of the passage it sits in, which can differ from the interface
+  const languageOf = (id: string) => {
+    const link = content.current?.querySelector(`#${CSS.escape(id)}`);
+    const lang = link?.closest("[lang]")?.getAttribute("lang") ?? language;
+    const dir = link?.closest("[dir]")?.getAttribute("dir") ?? (languages[language]?.dir || "ltr");
+    return { lang, dir };
   };
 
   const goToLink = (id: string) => {
@@ -264,7 +291,7 @@ export const ReadingView = forwardRef<ReadingViewHandle, Props>(function Reading
                   onClick={() => goToLink(link.id)}
                   className="grid w-full min-h-11 gap-0.5 rounded-md border-2 border-border bg-bg px-3 py-2 text-start text-fg hover:border-fg"
                 >
-                  <span className="font-bold underline">{link.text}</span>
+                  <span className="font-bold underline" {...languageOf(link.id)}>{link.text}</span>
                   <span className="text-sm break-all text-muted">{shownAddress(link.href)}</span>
                 </button>
               </li>

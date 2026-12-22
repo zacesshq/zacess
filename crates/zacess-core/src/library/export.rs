@@ -12,6 +12,7 @@ use crate::model::Document;
 use crate::recording::RecordingEntry;
 use crate::study::{AnkiOptions, Deck, Plan};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 /// The format of the manifest written by this build.
@@ -51,6 +52,9 @@ pub struct ExportSummary {
 
 type Result<T> = std::result::Result<T, LibraryError>;
 
+/// A version read from an export: its number, when it was saved and its content.
+type Version = (u32, i64, String);
+
 impl Library {
     /// Writes every item, including the bin, with its full history.
     pub fn export_all(&self, dir: &Path) -> Result<ExportSummary> {
@@ -80,7 +84,7 @@ impl Library {
                 let document = Document::from_json(&current)?;
                 std::fs::write(
                     dir.join(format!("{folder}/{}.html", info.id)),
-                    to_html(&document, &ExportOptions::default()),
+                    to_html(&document, &page_options()),
                 )?;
             }
             if info.kind == ItemKind::Clip
@@ -89,7 +93,7 @@ impl Library {
             {
                 std::fs::write(
                     dir.join(format!("{folder}/{}.html", info.id)),
-                    to_html(&document, &ExportOptions::default()),
+                    to_html(&document, &page_options()),
                 )?;
             }
             if info.kind == ItemKind::Deck {
@@ -158,14 +162,32 @@ impl Library {
                 manifest.format_version
             )));
         }
-        let mut imported = 0;
+        // every item is checked and read before any is stored, so a refused backup changes nothing
+        let mut ready: Vec<(ItemInfo, Vec<Version>)> = Vec::new();
+        let mut seen = HashSet::new();
         for item in manifest.items {
-            if self.item(&item.info.id).is_ok() {
+            // the id becomes a file name in the next export, so it must not name a path
+            if !item.info.id.is_file_safe() {
+                return Err(LibraryError::Export(format!(
+                    "item id {:?} is not a plain name",
+                    shorten(&item.info.id.0)
+                )));
+            }
+            if self.item(&item.info.id).is_ok() || !seen.insert(item.info.id.clone()) {
                 continue;
             }
             let mut versions = Vec::new();
+            let mut numbers = HashSet::new();
             for version in &item.history {
-                let content = std::fs::read_to_string(dir.join(&version.path))?;
+                // the store keeps one row per number, so a repeat would fail only after earlier
+                // items were stored
+                if !numbers.insert(version.number) {
+                    return Err(LibraryError::Export(format!(
+                        "item {} has version {} twice",
+                        item.info.id, version.number
+                    )));
+                }
+                let content = std::fs::read_to_string(inside(dir, &version.path)?)?;
                 validate(item.info.kind, &content)?;
                 versions.push((version.number, version.saved_at, content));
             }
@@ -175,10 +197,59 @@ impl Library {
                     item.info.id
                 )));
             }
-            self.insert_item(&item.info, &versions)?;
+            ready.push((item.info, versions));
+        }
+        let mut imported = 0;
+        for (info, versions) in &ready {
+            self.insert_item(info, versions)?;
             imported += 1;
         }
         Ok(imported)
+    }
+}
+
+/// The export carries no image files, so its pages refer to none and load nothing.
+fn page_options() -> ExportOptions<'static> {
+    ExportOptions {
+        self_contained: true,
+        ..ExportOptions::default()
+    }
+}
+
+/// A path from the manifest, resolved inside the export folder. The manifest comes from a backup
+/// that may have been edited, so a path that is absolute, climbs with `..` or follows a link out
+/// of the folder is refused rather than read. The resolved path is returned so the file read is
+/// the one that was checked, not one a link swapped in later points at.
+fn inside(dir: &Path, relative: &str) -> Result<PathBuf> {
+    use std::path::Component;
+    let refuse = |why: &str| LibraryError::Export(format!("{:?} {why}", shorten(relative)));
+    let path = Path::new(relative);
+    if relative.is_empty()
+        || relative.contains('\\')
+        || !path
+            .components()
+            .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
+    {
+        return Err(refuse("is outside the export folder"));
+    }
+    // a missing file or a dangling link is reported as missing and never read
+    let full = dir.join(path).canonicalize()?;
+    if !full.starts_with(dir.canonicalize()?) {
+        return Err(refuse("is outside the export folder"));
+    }
+    // a folder or a pipe is not content: reading a pipe would wait forever
+    if !std::fs::metadata(&full)?.is_file() {
+        return Err(refuse("is not a file"));
+    }
+    Ok(full)
+}
+
+/// A manifest value cut short for an error message, so a crafted path cannot make the message huge.
+fn shorten(text: &str) -> String {
+    const LIMIT: usize = 200;
+    match text.char_indices().nth(LIMIT) {
+        Some((end, _)) => format!("{}...", &text[..end]),
+        None => text.to_string(),
     }
 }
 
@@ -425,5 +496,317 @@ mod tests {
         assert_eq!(fresh.deck(&deck_id).unwrap(), deck);
         assert_eq!(fresh.study_plan(&plan_id).unwrap(), plan);
         assert_eq!(fresh.item(&plan_id).unwrap().title, "Exams");
+    }
+
+    /// Writes a manifest with one item whose versions are at the given paths.
+    fn manifest(dir: &Path, kind: ItemKind, id: &str, paths: &[&str]) {
+        let manifest = Manifest {
+            format: "zacess-library".into(),
+            format_version: EXPORT_FORMAT_VERSION,
+            exported_at: 0,
+            items: vec![ManifestItem {
+                info: ItemInfo {
+                    id: ItemId(id.into()),
+                    kind,
+                    title: "T".into(),
+                    created_at: 0,
+                    updated_at: 0,
+                    deleted_at: None,
+                    current_version: paths.len() as u32,
+                },
+                path: "x.json".into(),
+                history: paths
+                    .iter()
+                    .enumerate()
+                    .map(|(i, p)| ManifestVersion {
+                        number: i as u32 + 1,
+                        saved_at: 0,
+                        path: (*p).into(),
+                    })
+                    .collect(),
+            }],
+        };
+        std::fs::write(
+            dir.join("library.json"),
+            serde_json::to_string(&manifest).unwrap(),
+        )
+        .unwrap();
+    }
+
+    fn import(dir: &Path) -> Result<usize> {
+        Library::open_in_memory().unwrap().import_all(dir)
+    }
+
+    #[test]
+    fn manifest_paths_outside_the_export_folder_are_refused() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("export");
+        std::fs::create_dir_all(dir.join("history")).unwrap();
+        let note = r#"{"title":"Stolen","text":"secret"}"#;
+        std::fs::write(root.path().join("outside.json"), note).unwrap();
+        std::fs::write(dir.join("history/ok.json"), note).unwrap();
+        let absolute = root.path().join("outside.json");
+        for path in [
+            "../outside.json",
+            "history/../../outside.json",
+            absolute.to_str().unwrap(),
+            "/outside.json",
+            "",
+            "history\\..\\..\\outside.json",
+            // missing targets are refused for the climb itself, not reported as missing
+            "../missing-outside.json",
+            "history/../missing.json",
+        ] {
+            manifest(&dir, ItemKind::Note, "n-1", &["history/ok.json", path]);
+            let err = import(&dir).unwrap_err();
+            assert!(
+                matches!(&err, LibraryError::Export(m) if m.contains("outside the export folder")),
+                "{path:?}: {err}"
+            );
+        }
+        manifest(
+            &dir,
+            ItemKind::Note,
+            "n-1",
+            &["history/ok.json", "./history/ok.json"],
+        );
+        assert_eq!(import(&dir).unwrap(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_out_of_the_export_folder_is_refused() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("export");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            root.path().join("outside.json"),
+            r#"{"title":"Stolen","text":"secret"}"#,
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(root.path().join("outside.json"), dir.join("link.json"))
+            .unwrap();
+        manifest(&dir, ItemKind::Note, "n-1", &["link.json"]);
+        assert!(matches!(import(&dir), Err(LibraryError::Export(_))));
+        // a link that stays inside is an ordinary file
+        std::fs::write(dir.join("real.json"), r#"{"title":"A","text":"b"}"#).unwrap();
+        std::os::unix::fs::symlink(dir.join("real.json"), dir.join("near.json")).unwrap();
+        manifest(&dir, ItemKind::Note, "n-1", &["near.json"]);
+        assert_eq!(import(&dir).unwrap(), 1);
+    }
+
+    #[test]
+    fn an_item_with_no_versions_or_a_missing_file_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        manifest(dir.path(), ItemKind::Note, "n-1", &[]);
+        assert!(
+            matches!(import(dir.path()), Err(LibraryError::Export(m)) if m.contains("has no versions"))
+        );
+        manifest(dir.path(), ItemKind::Note, "n-1", &["history/n-1/1.json"]);
+        assert!(matches!(import(dir.path()), Err(LibraryError::Io(_))));
+    }
+
+    #[test]
+    fn content_that_does_not_match_its_kind_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("bad.json"), r#"{"neither":"kind"}"#).unwrap();
+        std::fs::write(dir.path().join("broken.json"), "{").unwrap();
+        for kind in [
+            ItemKind::Document,
+            ItemKind::Note,
+            ItemKind::Profile,
+            ItemKind::Recording,
+            ItemKind::Deck,
+            ItemKind::StudyPlan,
+            ItemKind::Clip,
+        ] {
+            for file in ["bad.json", "broken.json"] {
+                manifest(dir.path(), kind, "i-1", &[file]);
+                let mut lib = Library::open_in_memory().unwrap();
+                assert!(lib.import_all(dir.path()).is_err(), "{kind:?} {file}");
+                assert!(lib.item(&ItemId("i-1".into())).is_err(), "{kind:?} {file}");
+            }
+        }
+    }
+
+    #[test]
+    fn only_plain_ids_are_file_safe_and_imported() {
+        for id in ["abc", "d-1", "A_9", "0"] {
+            assert!(ItemId(id.into()).is_file_safe(), "{id}");
+        }
+        for id in ["", "../x", "a/b", "a.b", "a b", "é", "a\\b", "/x"] {
+            assert!(!ItemId(id.into()).is_file_safe(), "{id:?}");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("n.json"), r#"{"title":"A","text":"b"}"#).unwrap();
+        manifest(dir.path(), ItemKind::Note, "../../escape", &["n.json"]);
+        assert!(
+            matches!(import(dir.path()), Err(LibraryError::Export(m)) if m.contains("not a plain name"))
+        );
+        // a crafted id cannot make the message huge
+        manifest(dir.path(), ItemKind::Note, &"/".repeat(1_000), &["n.json"]);
+        let err = import(dir.path()).unwrap_err().to_string();
+        assert!(err.len() < 400, "{} bytes", err.len());
+        assert!(err.contains("not a plain name"));
+    }
+
+    #[test]
+    fn exported_pages_load_nothing_from_outside() {
+        let mut lib = Library::open_in_memory().unwrap();
+        let mut doc = document("Pictures", "text");
+        doc.push(
+            BlockKind::Image {
+                alt_text: Some("Chart".into()),
+                asset: Some("https://tracker.example/p.png".into()),
+            },
+            Origin::new(1, Rect::default()),
+        );
+        let id = lib.create_document(&doc).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        lib.export_all(dir.path()).unwrap();
+        let html =
+            std::fs::read_to_string(dir.path().join(format!("documents/{id}.html"))).unwrap();
+        assert!(!html.contains("tracker.example"));
+        assert!(html.contains("Content-Security-Policy"));
+    }
+
+    /// Adds an item with the given id and version paths to the manifest already in `dir`.
+    fn add_item(dir: &Path, id: &str, paths: &[&str]) {
+        let file = dir.join("library.json");
+        let mut whole: Manifest =
+            serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        let mut item = whole.items[0].clone();
+        item.info.id = ItemId(id.into());
+        item.history = paths
+            .iter()
+            .enumerate()
+            .map(|(i, p)| ManifestVersion {
+                number: i as u32 + 1,
+                saved_at: 0,
+                path: (*p).into(),
+            })
+            .collect();
+        whole.items.push(item);
+        std::fs::write(&file, serde_json::to_string(&whole).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_refused_backup_stores_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("n.json"), r#"{"title":"A","text":"b"}"#).unwrap();
+        for bad in ["../outside.json", "missing.json"] {
+            manifest(dir.path(), ItemKind::Note, "good", &["n.json"]);
+            add_item(dir.path(), "bad", &[bad]);
+            let mut lib = Library::open_in_memory().unwrap();
+            assert!(lib.import_all(dir.path()).is_err(), "{bad}");
+            assert!(lib.item(&ItemId("good".into())).is_err(), "{bad}");
+        }
+        // a version number named twice is refused before the good item is stored
+        manifest(dir.path(), ItemKind::Note, "good", &["n.json"]);
+        add_item(dir.path(), "bad", &["n.json", "n.json"]);
+        let file = dir.path().join("library.json");
+        let mut whole: Manifest =
+            serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        whole.items[1].history[1].number = 1;
+        std::fs::write(&file, serde_json::to_string(&whole).unwrap()).unwrap();
+        let mut lib = Library::open_in_memory().unwrap();
+        let err = lib.import_all(dir.path()).unwrap_err();
+        assert!(
+            matches!(&err, LibraryError::Export(m) if m.contains("has version 1 twice")),
+            "{err}"
+        );
+        assert!(lib.item(&ItemId("good".into())).is_err());
+        manifest(dir.path(), ItemKind::Note, "n-1", &["n.json"]);
+        add_item(dir.path(), "n-2", &["n.json"]);
+        assert_eq!(import(dir.path()).unwrap(), 2);
+    }
+
+    #[test]
+    fn an_id_named_twice_in_one_backup_is_imported_once() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("n.json"), r#"{"title":"A","text":"b"}"#).unwrap();
+        manifest(dir.path(), ItemKind::Note, "n-1", &["n.json"]);
+        add_item(dir.path(), "n-1", &["n.json"]);
+        assert_eq!(import(dir.path()).unwrap(), 1);
+    }
+
+    #[test]
+    fn a_folder_named_as_a_version_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("history/n-1")).unwrap();
+        for path in ["history/n-1", ".", "history/"] {
+            manifest(dir.path(), ItemKind::Note, "n-1", &[path]);
+            let err = import(dir.path()).unwrap_err();
+            assert!(
+                matches!(&err, LibraryError::Export(m) if m.contains("is not a file")),
+                "{path:?}: {err}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_named_as_a_version_is_refused_without_waiting() {
+        let dir = tempfile::tempdir().unwrap();
+        let pipe = dir.path().join("p.json");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&pipe)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        // a writer that closes at once, so a weakened check reads an empty pipe and fails the
+        // test instead of hanging it
+        let writer = {
+            let pipe = pipe.clone();
+            std::thread::spawn(move || drop(std::fs::OpenOptions::new().write(true).open(pipe)))
+        };
+        manifest(dir.path(), ItemKind::Note, "n-1", &["p.json"]);
+        let result = import(dir.path());
+        // opening both ends never waits. Holding them until the writer is done frees it however
+        // late its thread reaches its own open
+        let both = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&pipe)
+            .unwrap();
+        writer.join().unwrap();
+        drop(both);
+        let err = result.unwrap_err();
+        assert!(
+            matches!(&err, LibraryError::Export(m) if m.contains("is not a file")),
+            "{err}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_checked_file_is_the_one_read() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("real.json"), "{}").unwrap();
+        std::os::unix::fs::symlink(dir.path().join("real.json"), dir.path().join("near.json"))
+            .unwrap();
+        // the resolved target is returned, so swapping the link after the check changes nothing
+        assert_eq!(
+            inside(dir.path(), "near.json").unwrap(),
+            dir.path().join("real.json").canonicalize().unwrap()
+        );
+        // a link to nothing is missing, not read
+        std::os::unix::fs::symlink(dir.path().join("gone.json"), dir.path().join("dangle.json"))
+            .unwrap();
+        assert!(matches!(
+            inside(dir.path(), "dangle.json"),
+            Err(LibraryError::Io(_))
+        ));
+    }
+
+    #[test]
+    fn a_long_path_gives_a_short_message() {
+        let dir = tempfile::tempdir().unwrap();
+        let long = format!("../{}", "a".repeat(100_000));
+        let err = inside(dir.path(), &long).unwrap_err().to_string();
+        assert!(err.len() < 400, "{} bytes", err.len());
+        assert!(err.contains("outside the export folder"));
+        assert_eq!(shorten("é".repeat(300).as_str()).chars().count(), 203);
+        assert_eq!(shorten("short"), "short");
     }
 }

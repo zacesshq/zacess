@@ -83,8 +83,11 @@ export function Offline({ language, busy, locked, notices }: { language: Languag
     operation.current = controller;
     setProgress(0);
     try {
-      if (!forget && amount.bytes) await keep(assets, language, controller.signal, setProgress);
-      else await remove(language);
+      if (!forget && amount.bytes) {
+        await keep(assets, language, controller.signal, setProgress);
+        // the old amount would say a connection is still needed until the check below comes back
+        setAmount({ ...amount, paths: [], bytes: 0, kept: true });
+      } else await remove(language);
       setNotice("offlineReady");
     } catch {
       setNotice(controller.signal.aborted ? "offlineCancelled" : "offlineFailed");
@@ -119,8 +122,11 @@ export function Offline({ language, busy, locked, notices }: { language: Languag
       <p role="status">{t(busy || locked ? "offlineFinish" : update)}</p>
       <Button disabled={busy || locked || progress !== undefined} onClick={apply}>{t("offlineApply")}</Button>
     </div>, notices)}
-    <p role="status">{progress !== undefined ? t("offlineProgress", { name, percent:percent(progress) }) :
+    {/* the percentage moves with every file, so only the start, each quarter and the end are said */}
+    <p role="status" className={progress !== undefined ? "sr-only" : undefined}>{progress !== undefined ?
+      t("offlineProgress", { name, percent:percent(Math.min(4, Math.floor(progress * 4)) / 4) }) :
       amount && !amount.bytes ? t("offlineKept", { name }) : t("offlineNeeds", { name })}</p>
+    {progress !== undefined && <p aria-hidden="true">{t("offlineProgress", { name, percent:percent(progress) })}</p>}
     {progress === undefined && amount?.kept && amount.bytes > 0 && <Button disabled={busy} onClick={() => change(true)}>{t("offlineRemove", { name })}</Button>}
     {progress !== undefined ? <Button onClick={() => operation.current?.abort()}>{t("offlineCancel")}</Button> :
       amount && <Button disabled={busy} onClick={() => change()}>{amount.bytes ?

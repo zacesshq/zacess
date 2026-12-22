@@ -1,0 +1,14 @@
+{
+  "name": "reader-room-png",
+  "category": "barcode",
+  "file": "room.png",
+  "has_text_layer": false,
+  "pages": 1,
+  "blocks": [
+    {
+      "page": 1,
+      "type": "paragraph",
+      "text": "ROOM42"
+    }
+  ]
+}

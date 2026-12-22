@@ -1,4 +1,8 @@
 import { limitScale } from "@/open/canvas";
+import { ARCHIVE, openArchive, unpack } from "@/open/docx";
+
+/** The most pictures taken from one document. More would only fill the list and the memory. */
+export const MAX_PICTURES = 500;
 
 export type Picture = { name?:string; page?: number; draw: (canvas: HTMLCanvasElement) => Promise<void> };
 
@@ -42,11 +46,12 @@ export async function pictures(file: File, pages: number): Promise<Picture[]> {
     }));
   }
   if (/\.(docx|pptx|xlsx|odt|odp|ods|epub)$/i.test(file.name)) {
-    const {default:Zip} = await import("jszip");
-    const zip = await Zip.loadAsync(file);
-    return zip.file(/\.(?:png|jpe?g|webp|gif)$/i).map(entry=>({
+    const zip = await openArchive(file);
+    // each picture is unpacked only when drawn and never past the limit a part may really reach
+    return zip.file(/\.(?:png|jpe?g|webp|gif)$/i).slice(0, MAX_PICTURES).map(entry=>({
       async draw(canvas) {
-        await image(await entry.async("blob")).draw(canvas);
+        const { chunks } = await unpack(entry, ARCHIVE.part);
+        await image(new Blob(chunks as BlobPart[])).draw(canvas);
       }
     }));
   }

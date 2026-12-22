@@ -1,6 +1,6 @@
 {
   "name": "@zacess/web",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -40,7 +40,7 @@
     "react-dom": "^19.3.1",
     "tailwind-merge": "^3.7.3",
     "tesseract.js": "^7.0.0",
-    "zacess-confidence": "0.1.0"
+    "zacess-confidence": "0.2.1"
   },
   "devDependencies": {
     "@babel/parser": "^8.1.7",
@@ -53,6 +53,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "axe-core": "^4.14.1",
+    "fake-indexeddb": "^6.2.9",
     "jsdom": "^31.2.0",
     "playwright": "^1.66.0",
     "tailwindcss": "^4.3.3",

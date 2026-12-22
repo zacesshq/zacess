@@ -39,11 +39,13 @@ interface Props {
   adjusted: boolean;
   onPreset: (id: PresetId | typeof STANDARD) => void;
   onChange: (profile: ReadingProfile) => void;
+  /** A line shown under the heading, which takes the focus when the settings part opens. */
+  hint?: string;
 }
 
 const round = (value: number, places: number) => Number(value.toFixed(places));
 
-export function ProfilePanel({ profile, presets, base, adjusted, onPreset, onChange }: Props) {
+export function ProfilePanel({ profile, presets, base, adjusted, onPreset, onChange, hint }: Props) {
   const presetLabel = useId();
   const themeLabel = useId();
   const rulerId = useId();
@@ -53,6 +55,7 @@ export function ProfilePanel({ profile, presets, base, adjusted, onPreset, onCha
 
   return (
     <Section title={t("readingSettings")}>
+      {hint && <p>{hint}</p>}
       <div className="grid gap-2">
         <span id={presetLabel} className="font-bold">
           {t("readingProfile")}
@@ -80,6 +83,7 @@ export function ProfilePanel({ profile, presets, base, adjusted, onPreset, onCha
           shown={t("pointsShort", { size })}
           spoken={t("points", { size })}
           onChange={(v) => set("font_size_pt", v)}
+          buttons={false}
         />
         <div className="flex flex-wrap gap-2">
           <Button size="sm" onClick={() => zoom(-2)} disabled={size <= MIN_SIZE}>

@@ -37,8 +37,9 @@ the one item that cannot be checked here.
 
 ## Layout
 
-The app is a set of pages with one menu. From 896 pixels wide the menu sits down the side. On a smaller screen
-it moves to the bottom, where a thumb reaches it. On a very low screen, such as a phone on its side or a page
+The app is a set of pages with one menu. On a wide screen (from 56rem, 896 pixels at the default text size) the
+menu sits down the side. On a narrow screen it moves to the bottom, where a thumb reaches it. The bottom menu has
+room for five pages, so Lecture is left out there and opens at its address, `#lecture`. On a very low screen, such as a phone on its side or a page
 zoomed a long way in, it scrolls with the page so it never covers the words. The current page has a filled
 background and an underline.
 
@@ -47,6 +48,7 @@ background and an underline.
 | Home | `#home` | Choose a file, take a photo on a touch screen, paste text or record audio. Below them are the last three saved documents with how far each has been read and the cards due today |
 | Library | `#library` | Every saved document with its kind, when it was last opened and how far it has been read. Search, order, open, rename, remove and back up |
 | Recordings | `#recordings` | The recorder and its recordings |
+| Lecture | `#lecture` | In the menu on a wide screen and at its address on a narrow one. [Lecture mode](#lecture-mode): the camera pointed at a projector, a line saying what each picture was, the slides so far with their text in the reading profile and saving the lecture to the library |
 | Study | `#study` | Cards due today and the cards of each document, which have an address of their own |
 | Reader | `#reader` | The open document |
 | Settings | `#settings` | Reading settings, app colours, read aloud, languages and offline, storage and about, each with its own address |
@@ -156,6 +158,29 @@ Saved documents can hold [study cards and a revision path](study.md#study-in-the
 [a translation](bilingual.md#in-the-browser) to read beside the original.
 [Recordings](recording.md#in-the-browser) are kept in a store of their own.
 [Equations](maths.md#in-the-browser) can be stepped through with the keyboard.
+A lecture from [lecture mode](#lecture-mode) is saved as one document with a page for each slide.
+
+## Lecture mode
+
+Open **Lecture** from the menu, point the camera at the projector and press **Start the camera**.
+On a narrow screen the bottom menu has no room for Lecture, so on a phone it opens at its
+address, `#lecture`. The slides are read in the document language, which the page names with a link to change it. Once a second we
+judge a picture of the projector with the core's [slide capture](capture.md#slide-capture). A line
+under the controls says what each picture was. A polite announcement says when a slide is new, has
+a new step or comes back. A slide that stays on screen is not announced again. We read the text of
+each kept slide once and show it in your reading settings above the picture it came from. **Save
+to library** keeps the lecture as one document with a page for each slide.
+
+The camera stops and its light goes off when you press **Stop the camera**, go to another page,
+hide the tab or lock the screen. The slides seen so far stay and **Start the camera again** carries
+on. We keep the screen on while the camera runs where the browser allows it. A blocked camera, no
+camera and a camera in use elsewhere each get a message that says what to do. The pictures and
+their text stay in this browser. How it works is under
+[lecture mode in the browser](capture.md#lecture-mode-in-the-browser).
+
+A fake camera checks all of this in Chromium. Flicker, rolling bands, keystone, tuning the
+thresholds and the battery and heat of a long lecture still need a real projector and phone
+([what needs a real projector and phone](capture.md#what-needs-a-real-projector-and-phone)).
 
 ## Reading offline
 
@@ -220,6 +245,11 @@ a normal build. It stops the local server before reloading the reader.
   On-device voices come first.
 - The microphone is used only by Recordings, after the browser has asked. The sound is written to this
   browser's storage and nowhere else. The security headers allow the microphone to this origin alone.
+- The app opens the camera itself only on the Lecture page, after **Start the camera** is pressed.
+  The browser asks the first time. **Take a photo** hands over to the device's own camera through the file
+  picker instead. Each lecture picture is judged and read in the page. The kept pictures stay in the
+  page's memory and are never stored or sent. The lecture's text is stored only when **Save to
+  library** is chosen. The security headers allow the camera to this origin alone (`camera=(self)`).
 - Settings (the reading profile, the app colours, a voice for each language, speed,
   link reading and whether each part of an equation is spoken) are kept in `localStorage`. Every read and write is guarded so the app still works when storage is blocked.
 
@@ -295,6 +325,11 @@ The app is laid out and operated for touch as well as for a mouse and keyboard.
   shows on focus, so tapping the link in the links list shows it too.
 - A web app manifest, an apple-touch-icon and light and dark theme colours let the app be added to
   a home screen. The service worker keeps the app available offline.
+- Lecture mode asks for the rear camera and plays it muted and in line (`playsInline`), so an iPhone
+  does not open it full screen. The camera picture takes at most 40% of the screen's height and each slide's
+  picture at most half. The camera stops when the screen locks, so the page keeps the screen on
+  through the Screen Wake Lock API where the browser has it. Elsewhere it asks the person to turn off
+  auto-lock.
 - pdf.js, tesseract.js and mammoth still load only on the first file that needs them.
 
 ### What was checked
@@ -316,8 +351,8 @@ and pasted text opened, a profile chosen by tap, the links list tapped to the ad
 started from the tap, both downloads and no request to another origin. In Chromium a touch on a
 slider's track was checked to leave the value and a drag of its thumb to change it.
 
-Only a real device shows the camera, the system share and save sheets, the installed home screen
-app and the real voices.
+Only a real device shows the camera, lecture mode in front of a real projector, the system share and
+save sheets, the installed home screen app and the real voices.
 
 ## Checks
 
@@ -326,14 +361,18 @@ app and the real voices.
 | The wasm-facing functions | `cargo test -p zacess-wasm` (native) |
 | Opening text, HTML and Word fixtures, profiles, exports, voices, read aloud, links, the colour mode menu, moving between pages, the reader's tools, the privacy statement and keyboard use | `apps/web/src/test/*.test.tsx` with Vitest and Testing Library |
 | axe-core, WCAG 2.0, 2.1 and 2.2 A and AA, on every page, an open document, each reader tool, the dark theme, an error, the colour mode menu and the links list | `apps/web/src/test/a11y.test.tsx` and `links.test.tsx` (jsdom has no layout, so contrast is checked in Chromium) |
-| Every page and reader tool in Chromium and WebKit at 320, 390, 768 and 1440 pixels, light and dark: axe, one `h1`, no sideways scroll, controls at least 44 pixels and nothing covering the focus. Then addresses, history, reload, the reading place and a recording that runs across every page | `apps/web/scripts/check-pages.mjs` |
+| Every page and reader tool in Chromium and WebKit at 320, 390, 768 and 1440 pixels, light and dark: axe, one `h1`, no sideways scroll, controls at least 44 pixels and nothing covering the focus. Then addresses, history, reload, the reading place and a recording that runs across every page with the space left in words and is then found by the library search | `apps/web/scripts/check-pages.mjs` |
 | The built app in Chromium at 1280 and 375 pixels, light and dark: opening a text file, a PDF with a link annotation and a scan through OCR, a preset change, an HTML export, both high contrast, both deep contrast and both warm themes, axe including AAA contrast in the reading view, no sideways scroll at 96 pt and no request to another origin. Then WebKit on iPhone SE, iPhone 14, iPad Mini and iPad Pro 11 landscape profiles in light and dark, then Chromium on a Galaxy S9+: axe on the first screen, an open document and both high contrast themes, no sideways scroll, every control at least 44 pixels, text fields at least 16 pixels and the camera control | `apps/web/scripts/check-browser.mjs` |
 | The library, study cards, reading in two languages and stepping through every equation of six formats with the keyboard, in Chromium and WebKit, with axe and 44 pixel targets | `apps/web/scripts/check-local.mjs` |
 | A recording that survives a killed browser, then plays, exports and is removed, in Chromium and WebKit | `apps/web/scripts/check-recording.mjs` |
+| Paste text in Chromium with the clipboard allowed: words, a copied web page and a picture each open in one press from the mouse or the keyboard. The box and its reason when Chromium or WebKit refuses the read or cannot read the clipboard. With the extension built, the packaged reader with no clip waiting, a page it could not clip and a selection with no words | `apps/web/scripts/check-paste.mjs` |
+| The Lecture page with a mocked camera: the words for each picture, what is announced and what is not, the pictures kept, each slide read once in the reading profile, the camera turned off on Stop, on leaving, on hiding and when it is taken away, the failure messages, keeping the screen on, saving, axe and the accented and right-to-left test languages. Then the camera playing muted and in line, the camera picture and slide picture heights, the camera running on with the screen kept on while its picture is hidden and a screen reader skipping the hidden video. Last the picture shown again with pictures still taken | `apps/web/src/test/lecture.test.tsx` and `lecture-phone.test.tsx` |
+| Lecture mode in Chromium with its fake camera playing the fixture slides: the words and announcements, the text read, saving and opening the lecture, the camera light going off, the failure messages and the whole flow offline, with axe, 44 pixel targets and the low vision checks at 320, 360, 390 and 1280 pixels | `apps/web/scripts/check-lecture.mjs`, with the video written by `apps/web/scripts/lecture-video.mjs` |
 | The browser build of the core | `cargo clippy -p zacess-wasm --target wasm32-unknown-unknown` |
 
-CI runs them in the "Browser version" job. The recording check runs there in Chromium only. We run its WebKit
-half by hand before a release.
+CI runs them in the "Browser version" job. The recording check runs there in Chromium and WebKit.
+The paste check runs after the extension is built, so it covers the packaged reader too. The lecture
+check runs in Chromium only, as it needs Chromium's fake camera to play a video file.
 
 ## Sizes
 
@@ -352,8 +391,12 @@ The offline copy includes the app code, fonts and pdf.js files from the first vi
 
 ## Known limits
 
-- Machine translation, braille export and the capture apps are not in this
+- Machine translation, braille export and whiteboard capture are not in this
   slice. Braille needs liblouis built for WebAssembly.
+- Lecture mode keeps a lecture in the open tab until it is saved. The saved document holds the text
+  of each slide's last step without the pictures. The slides are not yet placed on the
+  [timeline](timeline.md). Flicker, rolling bands, keystone, the thresholds and battery and heat
+  still need [a real projector and phone](capture.md#what-needs-a-real-projector-and-phone).
 - A PDF with no text layer is recognised at about 144 dots per inch, lower than the desktop's 300,
   to keep memory use in the browser modest.
 - Positions inside a PDF text item are estimated from its width, so a link area that starts or ends

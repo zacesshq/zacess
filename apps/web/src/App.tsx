@@ -1,8 +1,9 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Fragment, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, Columns2, Languages, Save } from "lucide-react";
 import { Direction } from "radix-ui";
-import { chooseLocale, locales, reason, t } from "@/i18n";
-import { languageName, type Language } from "@/open/languages";
+import type { Document } from "@/core";
+import { chooseLocale, locales, reason, t, type MessageKey } from "@/i18n";
+import { languageName, languages, type Language } from "@/open/languages";
 import { save } from "@/lib/storage";
 import { useReaderSession, download } from "@/lib/useReaderSession";
 import { useLibrary } from "@/lib/useLibrary";
@@ -13,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import { ExportPanel } from "@/components/ExportPanel";
 import { HomePage } from "@/components/HomePage";
+import { LecturePage } from "@/components/LecturePage";
 import { LibraryPage } from "@/components/LibraryPage";
 import { Offline } from "@/components/Offline";
 import { DocumentLanguage, OpenPanel } from "@/components/OpenPanel";
@@ -29,14 +31,39 @@ import { Study } from "@/components/Study";
 import { StudyPage } from "@/components/StudyPage";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { Translation } from "@/components/Translation";
+import { ErrorMessage } from "@/components/ErrorMessage";
 
 const READ_ALOUD_BAR = "read-aloud-bar";
+
+/** A message with elements in its slots, so a translation still decides where they stand. */
+function withParts(key: MessageKey, parts: Record<string, ReactNode>): ReactNode[] {
+  const names = Object.keys(parts);
+  // private use characters hold the places of the parts. sentence-order.test.tsx keeps them out of every message
+  const marked = t(key, Object.fromEntries(names.map((name, index) => [name, String.fromCodePoint(0xe000 + index)])));
+  return marked.split(/([\ue000-\uf8ff])/u).map((piece, index) =>
+    index % 2 ? <Fragment key={index}>{parts[names[piece.codePointAt(0)! - 0xe000]]}</Fragment> : piece);
+}
+
+/** Where a clipped or pasted copy came from, as one message whatever the clip holds. */
+function clipSource({ via, url, page_title: title, file_name: name, selection_only: part }: NonNullable<Document["clip"]>): ReactNode {
+  // a web address pasted on its own was never clipped from a page, so it says where it came from
+  if (url && via === "clipboard") return withParts("clipboardAddress", { address: <bdi>{url}</bdi> });
+  if (url && title) return withParts(part ? "clipSelectionSource" : "clipPageSource", { title: <bdi>{title}</bdi>, address: <bdi>{url}</bdi> });
+  // the core leaves out an empty page title and a backup may hold one, so the sentence names the
+  // address alone and leaves no empty slot
+  if (url) return withParts(part ? "clipSelectionAddress" : "clipPageAddress", { address: <bdi>{url}</bdi> });
+  if (name) return withParts("clipboardFile", { name: <bdi>{name}</bdi> });
+  return t("clipboardSource");
+}
 
 export default function App() {
   const [bar, setBar] = useState<HTMLDivElement | null>(null);
   const [notices, setNotices] = useState<HTMLDivElement | null>(null);
   const [tool, setTool] = useState<Tool | null>(null);
   const [missing, setMissing] = useState(false);
+  // the notes about an opened file are said once. After the reader is left they come back outside the
+  // live region, so a return to the document does not read them out again
+  const [heardNotes, setHeardNotes] = useState<unknown>(null);
   // where to land in a copy opened from one of its cards
   const landing = useRef<number | null>(null);
 
@@ -53,6 +80,8 @@ export default function App() {
     open, paste, cancelOpening, html, turnTo, summary, css, snapshot, reopen, exportAs, busy, wide,
   } = session;
   const saved = useLibrary(entry, setEntry);
+  const openedRef = useRef(opened);
+  openedRef.current = opened;
 
   const keepPlace = () => {
     const place = entry && view.current?.place();
@@ -65,6 +94,7 @@ export default function App() {
     saved.quiet();
     if (from.page === "library") setMissing(false);
     if (from.page !== "reader") return;
+    setHeardNotes(openedRef.current?.notes ?? null);
     // the words and the controls go out of sight, so the voice waits rather than carrying on unseen
     if (reader.state === "playing") reader.pause();
     keepPlace();
@@ -129,10 +159,11 @@ export default function App() {
   const reading: Route | null = document_ && { page: "reader", part: entry ? partOf(entry) : undefined };
   const privacy = t(reader.allowOnline ? "onlinePrivacy" : "privacyNotice");
   const say = reader.supported ? (words: string) => reader.say(words, "en-GB") : undefined;
-  const profilePanel = (
-    <ProfilePanel profile={profile} presets={presets} standard={standard} base={base} adjusted={adjusted} onPreset={choosePreset} onChange={changeProfile} />
+  const profilePanel = (hint?: string) => (
+    <ProfilePanel profile={profile} presets={presets} standard={standard} base={base} adjusted={adjusted} onPreset={choosePreset} onChange={changeProfile} hint={hint} />
   );
   const onReader = route.page === "reader";
+  const notes = (list: (() => string)[]) => list.map((format) => format()).map((note) => <p key={note} className="m-0">{note}</p>);
   const skipTo = onReader && document_ ? "document" : "main";
 
   return (
@@ -147,25 +178,25 @@ export default function App() {
         {onReader && document_ ? t("skipToTheDocument") : t("skipToTheMainContent")}
       </a>
       <Shell route={route} go={go} reading={reading} bar={setBar}>
-        <div className="zc-status">
-          <div ref={setNotices} className="grid gap-2" />
-          <div className="grid gap-2" aria-live="polite">
-            {/* once the document is on the page, its own title says the same to the eye */}
-            {progress ? <p className={progress.fraction === 1 ? "sr-only" : "m-0"}>{progress.message()}</p> : null}
-            {progress && progress.fraction !== 1 && !error ? (
-              <progress aria-label={t("progress")} className="h-3 w-full" max={1} value={progress.fraction ?? undefined} />
-            ) : null}
-            {onReader && opened?.notes.map((format) => format()).map((note) => <p key={note} className="m-0">{note}</p>)}
-          </div>
-          {busy && <Button className="justify-self-start" onClick={cancelOpening}>{t("cancelOpening")}</Button>}
-          {error ? (
-            <p role="alert" className="m-0 rounded-md border-2 border-danger p-3 font-bold text-danger">
-              {error.name ? t("failed", { name: error.name, reason: reason(error.cause) }) : reason(error.cause)}
-            </p>
-          ) : null}
-        </div>
-
         <main id="main" tabIndex={-1}>
+          {/* inside the main landmark, so what happened is found with the page it belongs to */}
+          <div className="zc-status">
+            <div ref={setNotices} className="grid gap-2" />
+            <div className="grid gap-2" aria-live="polite">
+              {/* once the document is on the page, its own title says the same to the eye */}
+              {progress ? <p className={progress.fraction === 1 ? "sr-only" : "m-0"}>{progress.message()}</p> : null}
+              {progress && progress.fraction !== 1 && !error ? (
+                <progress aria-label={t("progress")} className="h-3 w-full" max={1} value={progress.fraction ?? undefined} />
+              ) : null}
+              {onReader && opened && opened.notes !== heardNotes && notes(opened.notes)}
+            </div>
+            {onReader && opened && opened.notes === heardNotes && <div className="grid gap-2">{notes(opened.notes)}</div>}
+            {busy && <Button className="justify-self-start" onClick={cancelOpening}>{t("cancelOpening")}</Button>}
+            {error ? (
+              <ErrorMessage>{error.name ? t("failed", { name: error.name, reason: reason(error.cause) }) : reason(error.cause)}</ErrorMessage>
+            ) : null}
+          </div>
+
           <section data-page="home" hidden={route.page !== "home"}>
             <HomePage saved={saved} go={go} open={openSaved} privacy={privacy}
               unsaved={document_ && !entry ? document_.title || t("unsavedDocument") : null}
@@ -173,10 +204,13 @@ export default function App() {
                 onFile={(file) => void open(file)} onPaste={paste} onImage={(file) => void open(file, true)} />} />
           </section>
           <section data-page="library" hidden={route.page !== "library"}>
-            <LibraryPage saved={saved} open={openSaved} go={go} download={download} missing={missing} />
+            <LibraryPage saved={saved} open={openSaved} go={go} download={download} missing={missing} visible={route.page === "library"} />
           </section>
           <section data-page="recordings" hidden={route.page !== "recordings"}>
             <Recorder onActive={setRecording} download={download} bar={bar} notices={notices} page={route.page} />
+          </section>
+          <section data-page="lecture" hidden={route.page !== "lecture"}>
+            <LecturePage page={route.page} profile={profile} language={documentLanguage} go={go} touch={saved.touch} open={openSaved} />
           </section>
           <section data-page="study" hidden={route.page !== "study"}>
             {route.page === "study" && <StudyPage part={route.part} saved={saved} go={go} open={openSaved} download={download}
@@ -184,7 +218,7 @@ export default function App() {
           </section>
           <section data-page="settings" hidden={route.page !== "settings"}>
             <SettingsPage part={route.part} go={go} privacy={privacy} contents={{
-              reading: route.page === "settings" && partNamed(route.part) === "reading" ? <><p>{t("settingsReadingHint")}</p>{profilePanel}</> : null,
+              reading: route.page === "settings" && partNamed(route.part) === "reading" ? profilePanel(t("settingsReadingHint")) : null,
               colours: <>
                 <h2 className="text-xl font-bold">{t("appColours")}</h2>
                 <p>{t("appColoursHint")}</p>
@@ -193,7 +227,7 @@ export default function App() {
                   <div className="grid gap-2">
                     <label className="font-bold" htmlFor="interface-language">{t("interfaceLanguage")}</label>
                     <NativeSelect id="interface-language" value={language} onChange={(e) => setLanguage(chooseLocale(e.target.value))}>
-                      {Object.entries(locales).map(([code, item]) => <option key={code} value={code}>{code} · {t(item.name)}</option>)}
+                      {Object.entries(locales).map(([code, item]) => <option key={code} value={code}>{t("languageOption", { code, name: t(item.name) })}</option>)}
                     </NativeSelect>
                   </div>
                 )}
@@ -211,13 +245,20 @@ export default function App() {
             {document_ ? <>
               <PageLink to={{ page: "library" }} go={go} className="zc-back"><ArrowLeft aria-hidden="true" className="rtl:rotate-180" />{t("libraryPage")}</PageLink>
               <div className="zc-head">
-                <h1 tabIndex={-1} className="zc-title"><bdi>{entry?.name ?? (document_.title || t("unsavedDocument"))}</bdi></h1>
+                <h1 tabIndex={-1} className="zc-title">
+                  {/* a saved copy is named after the document's title until renamed. That title is still in the
+                      document's language. A name given to the copy can be in any language, so its direction is
+                      found from its own letters */}
+                  {document_.title && (entry?.name || document_.title) === document_.title
+                    ? <bdi lang={documentLanguage} dir={languages[documentLanguage].dir}>{document_.title}</bdi>
+                    : entry?.name ? <bdi>{entry.name}</bdi> : t("unsavedDocument")}
+                </h1>
                 <Button variant={entry ? "outline" : "highlight"} disabled={saved.busy || busy} onClick={() => void keep()}>
                   <Save aria-hidden="true" />{t(entry ? "updateLibrary" : "saveLibrary")}
                 </Button>
               </div>
               <p role="status" className="empty:hidden">{onReader && saved.notice && t(saved.notice)}</p>
-              {onReader && saved.error && <p role="alert" className="font-bold text-danger">{reason(saved.error)}</p>}
+              {onReader && saved.error && <ErrorMessage>{reason(saved.error)}</ErrorMessage>}
               <ToolBar tool={tool} choose={setTool} />
             </> : null}
             <div className={tool && document_ ? "zc-reader zc-with-panel" : "zc-reader"}>
@@ -227,10 +268,10 @@ export default function App() {
                   setTool(null);
                   button?.focus();
                 }} contents={{
-                  contents: <Contents document={document_} go={(block) => view.current?.go({ block, part: 0 })} />,
-                  text: tool === "text" ? profilePanel : null,
+                  contents: <Contents document={document_} language={documentLanguage} go={(block) => view.current?.go({ block, part: 0 })} />,
+                  text: tool === "text" ? profilePanel() : null,
                   voice: tool === "voice" ? <>
-                    <ReadAloudPanel reader={reader} />
+                    <ReadAloudPanel reader={reader} announce={false} />
                     <div className="mt-6"><DocumentLanguage language={documentLanguage} busy={busy} onLanguage={onLanguage} /></div>
                   </> : null,
                   translation: <Translation key={shownAt} document={document_} language={documentLanguage} translation={translation}
@@ -276,16 +317,7 @@ export default function App() {
                   </ReadAloudBar>
                 ) : null}
                 {document_?.clip ? (
-                  <p className="my-3 [overflow-wrap:anywhere]" data-testid="source">
-                    {document_.clip.url ? (
-                      <>
-                        {t(document_.clip.selection_only ? "clipSelection" : "clipPage")}{" "}
-                        <bdi>{document_.clip.page_title}</bdi>{" "}<bdi>{document_.clip.url}</bdi>
-                      </>
-                    ) : (
-                      <>{t("clipboardSource")}{" "}<bdi>{document_.clip.file_name}</bdi></>
-                    )}
-                  </p>
+                  <p className="my-3 [overflow-wrap:anywhere]" data-testid="source">{clipSource(document_.clip)}</p>
                 ) : null}
                 {__PHOTO__ && Photo && document_ ? (
                   <Suspense fallback={null}>

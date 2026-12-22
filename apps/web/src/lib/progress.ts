@@ -20,8 +20,12 @@ export function progressOf({ document, place }: Pick<Entry, "document" | "place"
 /** Last opened first. A copy with no date comes after every copy that has one. */
 export const recent = (a: Entry, b: Entry) => (b.lastOpened ?? 0) - (a.lastOpened ?? 0) || a.name.localeCompare(b.name);
 
-/** The id a saved copy has in the address. */
-export const partOf = (row: Entry) => row.address ?? row.id;
+/** The only form an address may take: an id this app made with crypto.randomUUID(). */
+export const OPAQUE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+/** The id a saved copy has in the address. Anything else, such as an id from a backup, is never shown there. */
+export const partOf = (row: Entry) =>
+  [row.address, row.id].find((value) => typeof value === "string" && OPAQUE.test(value)) ?? "";
 
 /** The headings of a document, for its list of contents. */
 export function headingsOf({ blocks }: Document) {

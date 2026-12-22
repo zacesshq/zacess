@@ -55,6 +55,7 @@ pub(super) fn read(path: &Path, ext: &str) -> Result<Imported, String> {
     let mut values = Vec::new();
     let html = match ext {
         "rtf" => zacess_readers::read_rich(&bytes)?,
+        "mbz" | "imscc" => zacess_readers::read_course(&bytes, ext)?,
         "docx" | "pptx" | "odt" | "odp" | "epub" => {
             let mut doc = zacess_readers::read_package(&bytes, ext)?;
             while let Some(image) = doc.image() {

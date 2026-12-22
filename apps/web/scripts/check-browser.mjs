@@ -1,13 +1,16 @@
 import { format } from "zacess-low-vision";
 // Opens the built app in headless Chromium and uses it as a person would: opens a text file, a PDF
-// with a text layer and a scanned page through OCR, changes the reading profile and exports HTML,
-// then reads in both high contrast, both deep contrast and both warm themes.
+// with a text layer, a scanned page through OCR and a QR code and a barcode in pictures, changes
+// the reading profile and exports HTML, then reads in both high contrast, both deep contrast and
+// both warm themes.
 // Every screen is checked with axe-core (WCAG 2.2 A and AA, plus AAA contrast in the reading
 // view), the page must never scroll sideways and every request must stay on the app's own origin.
+// Both languages side by side must keep each column wide enough for about 20 characters at every
+// text size and letter spacing tried. Where that does not fit they stack.
 // Screenshots at 1280 and 375 pixels wide, light and dark, are written to test-results/. Then the
 // first screen and an open document are checked in WebKit, the engine of every iPhone and iPad
 // browser, on phone and tablet profiles: axe, no sideways scroll, 44 pixel controls, 16 pixel
-// text fields and the camera control.
+// text fields, the camera control and the codes in the two pictures.
 //
 //   npm run build && node scripts/check-browser.mjs
 //
@@ -109,6 +112,22 @@ async function charts(page, label) {
     await axe(page, label + " chart " + ext);
     await noSideways(page, label + " chart " + ext);
   }
+}
+
+async function pictureCodes(page, label) {
+  // each picture holds one code, so its value is shown once as a whole word. A web address in a code
+  // becomes a link. A substring count would let a wrong value such as XROOM42 through
+  const before = problems.length;
+  const pictures = [["lesson.png", "https://example.org/lesson", ["https://example.org/lesson"]], ["room.png", "ROOM42", []]];
+  for (const [file, value, links] of pictures) {
+    await openFile(page, join(repo, "tests/fixtures", file), value, 120_000);
+    const words = await page.locator(".zc-view .zc-doc").innerText();
+    const found = await page.locator(".zc-view .zc-doc a").evaluateAll((all) => all.map((a) => a.getAttribute("href")));
+    if (words.split(/\s+/).filter((word) => word === value).length !== 1 || found.join() !== links.join()) {
+      fail(`${label}: ${file} showed ${JSON.stringify(words)} with links ${JSON.stringify(found)} instead of its code ${value} once`);
+    }
+  }
+  if (problems.length === before) console.log(`  ${label}: decoded a QR code and a barcode in pictures`);
 }
 
 async function chooseTheme(page, name, background, label) {
@@ -263,6 +282,7 @@ async function session(scheme, width) {
     ))) fail(label + " missing confidence marks, summary or spoken hints");
     await page.locator("#document").screenshot({ path: join(out, "document-ocr.png") });
     await axe(page, `${label} OCR result`);
+    await pictureCodes(page, label);
     const sample = await page.evaluate(() => {
       const canvas = document.createElement("canvas");
       canvas.width = 1600;
@@ -301,6 +321,162 @@ async function session(scheme, width) {
   await context.close();
 }
 
+// both languages side by side: two columns only when each holds about 20 characters at the reading
+// size and letter spacing, otherwise one above the other, so very large text, wide spacing or an open
+// tool never squeezes a column
+async function sideBySide() {
+  const label = "side by side";
+  console.log(`${label}:`);
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
+  try {
+    await page.goto(base);
+    await openFile(page, join(web, "src/test/fixtures/paired-en.md"), "Voltage");
+    await tool(page, "Translate");
+    await page.getByLabel("Language of the translation").selectOption("ar");
+    await page.getByTestId("translation-input").setInputFiles(join(web, "src/test/fixtures/paired-ar.md"));
+    await page.getByRole("button", { name: "Use this translation" }).click();
+    await page.getByText("Translation added.", { exact: false }).waitFor();
+    await page.getByRole("button", { name: "Show side by side", exact: true }).click();
+    await page.locator(".zc-view .zc-pair").first().waitFor();
+    // the width of each column, of 20 characters in it with the letter spacing, of the chosen column
+    // and of half the room the document has, all measured in the page
+    const columns = () => page.evaluate(() => [...document.querySelectorAll(".zc-view .zc-pair")].map((pair) => {
+      const cells = [...pair.children];
+      const measure = (css, text = "") => {
+        const probe = document.createElement("span");
+        probe.style.cssText = `position:absolute;visibility:hidden;white-space:nowrap;${css}`;
+        probe.textContent = text;
+        cells[0].appendChild(probe);
+        const width = probe.getBoundingClientRect().width;
+        probe.remove();
+        return width;
+      };
+      const doc = pair.closest(".zc-doc");
+      const holder = getComputedStyle(doc.parentElement);
+      const room = doc.parentElement.clientWidth - parseFloat(holder.paddingLeft) - parseFloat(holder.paddingRight);
+      const own = getComputedStyle(doc);
+      const gap = parseFloat(getComputedStyle(pair).columnGap);
+      const half = (room - parseFloat(own.paddingLeft) - parseFloat(own.paddingRight) - gap) / 2;
+      const tops = new Set(cells.map((cell) => Math.round(cell.getBoundingClientRect().top)));
+      return {
+        beside: tops.size === 1 && cells.length > 1,
+        widths: cells.map((cell) => Math.round(cell.getBoundingClientRect().width)),
+        need: Math.round(measure("", "0".repeat(20))),
+        column: Math.round(measure("display:block;width:var(--zc-column, 70ch)")),
+        half: Math.round(half),
+        gap,
+      };
+    }));
+    const squeezed = (found) => found.filter((pair) => pair.beside && pair.widths.some((width) => width < pair.need));
+    const check = async (state, stack) => {
+      const found = await columns();
+      if (!found.length) return fail(`${label}: ${state}: no passages found`);
+      if (squeezed(found).length) fail(`${label}: ${state}: a column holds fewer than 20 characters: ${JSON.stringify(squeezed(found)[0])}`);
+      else if (stack && found.some((pair) => pair.beside)) fail(`${label}: ${state}: the languages should stack: ${JSON.stringify(found[0])}`);
+      else if (!stack && !found.every((pair) => pair.beside)) fail(`${label}: ${state}: the languages are not beside each other: ${JSON.stringify(found[0])}`);
+      else console.log(`  ${state}: the two languages ${stack ? "stack" : "sit side by side"} (${found.length} passages)`);
+      // stacked, a passage keeps the chosen line length instead of taking the width of two columns
+      const long = found.filter((pair) => !pair.beside && pair.widths.some((width) => width > pair.column + 1));
+      if (long.length) fail(`${label}: ${state}: a stacked passage is wider than the chosen column: ${JSON.stringify(long[0])}`);
+      return found;
+    };
+    // with every tool closed the columns use the room: each reaches the chosen column or half the room,
+    // and the gap between them stays between 1 rem and 2.5 rem so the languages never run together
+    const shut = page.getByRole("group", { name: "Reader tools" }).getByRole("button", { name: "Translate", exact: true });
+    if (await shut.getAttribute("aria-expanded") === "true") await shut.click();
+    const standard = await check("at the standard size with every tool closed", false);
+    const narrow = (standard ?? []).filter((pair) => pair.beside && pair.widths.some((width) => width < Math.min(pair.column, pair.half) - 1));
+    if (narrow.length) fail(`${label}: the columns do not use the room they have: ${JSON.stringify(narrow[0])}`);
+    if ((standard ?? []).some((pair) => pair.gap > 40.5)) fail(`${label}: the gap between the languages is over 2.5 rem: ${JSON.stringify(standard[0])}`);
+    if ((standard ?? []).some((pair) => pair.gap < 15.5)) fail(`${label}: the gap between the languages is under 1 rem: ${JSON.stringify(standard[0])}`);
+    // a wide table, a long formula and a long unbroken word in one passage neither widen its column
+    // nor make that passage stack while the others sit side by side
+    await page.evaluate(() => {
+      const cell = document.querySelector(".zc-view .zc-pair").children[0];
+      const wrap = document.createElement("div");
+      wrap.className = "zc-table-scroll";
+      wrap.innerHTML = `<table><tr>${"<td>resistance in ohms</td>".repeat(12)}</tr></table>`;
+      const formula = document.createElement("div");
+      formula.dataset.check = "formula";
+      formula.innerHTML = `<math display="block"><mrow>${"<mi>x</mi><mo>+</mo>".repeat(40)}<mn>1</mn></mrow></math>`;
+      const word = document.createElement("p");
+      word.textContent = "electroencephalographically".repeat(4);
+      for (const node of [wrap, formula, word]) node.dataset.check ??= "wide";
+      cell.append(wrap, formula, word);
+    });
+    const wide = await columns();
+    const uneven = wide.filter((pair) => !pair.beside || Math.abs(pair.widths[0] - pair.widths[1]) > 1);
+    if (uneven.length) fail(`${label}: wide content changed its passage's columns: ${JSON.stringify(uneven[0])}`);
+    else console.log("  a wide table, formula and word in one passage leave every pair side by side in equal columns");
+    // the table scrolls inside its column and the word wraps. A display formula does not wrap
+    // anywhere in the reading view, so it is taken out before the sideways check
+    await page.evaluate(() => document.querySelector('[data-check="formula"]').remove());
+    await noSideways(page, `${label} with a wide table and word`);
+    await page.evaluate(() => document.querySelectorAll('[data-check="wide"]').forEach((node) => node.remove()));
+    await tool(page, "Text");
+    const slider = async (name, key, css) => {
+      const control = page.getByRole("slider", { name });
+      await control.focus();
+      await page.keyboard.press(key);
+      await page.waitForFunction((css) => document.querySelector(".zc-view style")?.textContent?.includes(css), css);
+    };
+    // a 40 character column on a wide screen leaves more room than two columns need, so each column
+    // must reach the chosen width in full: this pins the document's padding in its room
+    await slider("Column width", "Home", "max-width: 20ch");
+    await slider("Column width", "PageUp", "max-width: 30ch");
+    await slider("Column width", "PageUp", "max-width: 40ch");
+    await page.setViewportSize({ width: 1920, height: 900 });
+    await page.getByRole("group", { name: "Reader tools" }).getByRole("button", { name: "Text", exact: true }).click();
+    const chosen = await check("at a 40 character column at 1920 pixels with every tool closed", false);
+    const short = (chosen ?? []).filter((pair) => pair.beside && pair.widths.some((width) => width < pair.column - 1));
+    if (short.length) fail(`${label}: a column falls short of the chosen width: ${JSON.stringify(short[0])}`);
+    else if (chosen?.length) console.log(`  each column reaches the chosen 40 character width (${chosen[0].widths.join(", ")} of ${chosen[0].column} pixels)`);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await tool(page, "Text");
+    for (const width of [50, 60, 70]) await slider("Column width", "PageUp", `max-width: ${width}ch`);
+    await check("at the standard size with the Text tool open", false);
+    await slider("Letter spacing", "End", "letter-spacing: 0.5em");
+    await check("at letter spacing 0.5 em with the Text tool open", true);
+    await slider("Letter spacing", "Home", "letter-spacing: 0em");
+    for (let i = 0; i < 6; i++) await page.getByRole("button", { name: "Larger", exact: true }).click();
+    await page.waitForFunction(() => document.querySelector(".zc-view style")?.textContent?.includes("font-size: 24pt"));
+    await check("at 24 pt with the Text tool open", true);
+    // the widest screen with every tool closed has room for two columns at 24 pt, but not once wide
+    // letter spacing is counted in full: this pins the whole spacing allowance, not part of it
+    await slider("Letter spacing", "End", "letter-spacing: 0.5em");
+    await page.setViewportSize({ width: 1920, height: 900 });
+    await page.getByRole("group", { name: "Reader tools" }).getByRole("button", { name: "Text", exact: true }).click();
+    await check("at 24 pt and letter spacing 0.5 em at 1920 pixels with every tool closed", true);
+    await tool(page, "Text");
+    await slider("Letter spacing", "Home", "letter-spacing: 0em");
+    // every width where the second column first appears: ch in some fonts is a little narrower than a
+    // real character, so a track of exactly 20ch would sit beside its partner just short of 20 characters
+    await page.getByRole("group", { name: "Reader tools" }).getByRole("button", { name: "Text", exact: true }).click();
+    const tight = [];
+    let beside = false;
+    for (let width = 1024; width <= 1920; width += 4) {
+      await page.setViewportSize({ width, height: 900 });
+      const found = await columns();
+      beside ||= found.some((pair) => pair.beside);
+      if (squeezed(found).length) tight.push({ width, ...squeezed(found)[0] });
+    }
+    if (tight.length) fail(`${label}: at 24 pt between 1024 and 1920 pixels a column holds fewer than 20 characters: ${JSON.stringify(tight[0])}`);
+    else if (!beside) fail(`${label}: at 24 pt the languages never sat beside each other between 1024 and 1920 pixels`);
+    else console.log(`  at 24 pt from 1024 to 1920 pixels with every tool closed: no column under 20 characters`);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await tool(page, "Text");
+    await slider("Column width", "Home", "max-width: 20ch");
+    await check("at 24 pt with a 20 character column", true);
+    await slider("Column width", "End", "max-width: 150ch");
+    await slider("Text size", "End", "font-size: 96pt");
+    await check("at 96 pt with the Text tool open", true);
+    await noSideways(page, `${label} at 96 pt`);
+    await axe(page, `${label} at 96 pt`);
+  } finally {
+    await page.close();
+  }
+}
+
 const CONTROLS = 'a[href], button, input:not([type=hidden]):not([type=file]), select, textarea, [role="slider"], [role="switch"], [role="radio"]';
 
 async function touchSession(engine, device, scheme) {
@@ -334,7 +510,11 @@ async function touchSession(engine, device, scheme) {
   await page.goto(base);
   await page.getByRole("button", { name: "Choose a file" }).waitFor();
   await touch("first screen");
-  if (device === "iPhone SE" && scheme === "light") await charts(page, label);
+  if (device === "iPhone SE" && scheme === "light") {
+    await charts(page, label);
+    // Safari decodes the picture through its own canvas, so the codes are read in WebKit as well
+    await pictureCodes(page, label);
+  }
   const camera = page.getByTestId("camera-input");
   if ((await camera.getAttribute("accept")) !== "image/*" || (await camera.getAttribute("capture")) !== "environment") {
     fail(`${label}: no camera control on a touch screen`);
@@ -387,6 +567,7 @@ async function testLocales() {
 
 try {
   await testLocales();
+  await sideBySide();
   for (const scheme of ["light", "dark"]) {
     for (const width of [1280, 375]) await session(scheme, width);
   }

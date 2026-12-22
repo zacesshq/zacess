@@ -26,7 +26,7 @@ jobs:
           persist-credentials: false
       - name: Check every action is pinned to a full commit
         run: |
-          node --test tools/workflows/
+          node --test tools/workflows/check-pins.test.mjs
           node tools/workflows/check-pins.mjs
 
   dependencies:

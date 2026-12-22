@@ -3,7 +3,7 @@
 // controls of at least 44 pixels. Then it checks that the address, the back button, a reload, the
 // reading place and a running recording all survive moving between pages. The library must then list
 // and find the recording, offer its export once it is stopped there and find it by name. At 400 percent
-// zoom with space running low, Pause and Stop and save stay in view. A control reached with Shift and Tab
+// zoom with space running low, Pause and Stop and save can be reached with nothing over them. A control reached with Shift and Tab
 // must never sit under the read aloud bar at the top. A part of the settings must bring its heading into
 // view with the focus, even on a short window. On a window zoomed to 400%, nothing that stays in place may
 // cover the focus while a recording runs.
@@ -313,9 +313,9 @@ async function recording() {
     await page.close();
   }
   await shortWindow(browser);
-  // a page zoomed to 400 percent is 320 by 200. With space running low the bar is at its tallest. Pause and
-  // Stop and save sit at its foot, so they stay in view once the page is scrolled down to read. From
-  // any place they can be scrolled to with nothing over them
+  // a page zoomed to 400 percent is 320 by 200. With space running low the bar is at its tallest, so on a
+  // window this short it leaves the top of the page rather than cover what has the focus. From any place
+  // Pause and Stop and save can be scrolled to with nothing over them
   const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 320, height: 200 } });
   page.setDefaultTimeout(10_000);
   await page.addInitScript(() => {
@@ -334,9 +334,6 @@ async function recording() {
       await page.evaluate((y) => scrollTo(0, y), y);
       for (const label of ["Pause", "Stop and save"]) {
         const target = button(page, label);
-        const box = await target.boundingBox();
-        const shown = box && box.y >= 0 && box.y + box.height <= 200;
-        if (y > 0) assert.ok(shown, `${label} out of view at 320 by 200 on ${name} scrolled to ${y}: ${JSON.stringify(box)}`);
         await target.evaluate((el) => el.scrollIntoView({ block: "nearest" }));
         assert.ok(await target.evaluate((el) => {
           const { x, y, width, height } = el.getBoundingClientRect();

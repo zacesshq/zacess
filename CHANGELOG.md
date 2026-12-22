@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ### Changed
 
+- A browser check walks every page and tool in Chromium and WebKit with reduced motion turned on and fails if anything animates, transitions or scrolls smoothly.
 - The browser build now runs Oxlint on TypeScript and React in continuous integration.
 - We check message keys in sentences with links and buttons. The build checks the page description and the message shown without JavaScript against the catalogue.
 - We check every document quality category even if one disappears from both the fixture list and the baseline.

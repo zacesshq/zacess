@@ -217,6 +217,7 @@ jobs:
           npx --no playwright install --with-deps chromium webkit
           node apps/web/scripts/check-photo.mjs
           node apps/web/scripts/check-pages.mjs
+          node apps/web/scripts/check-motion.mjs
           node apps/web/scripts/check-browser.mjs
           node apps/web/scripts/check-local.mjs
           node apps/web/scripts/check-offline.mjs

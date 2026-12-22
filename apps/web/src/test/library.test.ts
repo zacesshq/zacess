@@ -239,6 +239,18 @@ describe("the library in this browser", () => {
     expect(await library()).toEqual([saved]);
   });
 
+  it("restores a backup over a library that holds some of it by adding only what is new", async () => {
+    const [a, b] = restore(file([row(), row()]));
+    const [kept] = await library({ put: [{ ...a, name: "Mine" }] });
+    const skipped = { count: 0 };
+    const after = await library({ put: restore(file([{ ...row(), id: a.id }, { ...row(), id: b.id }])), skipped });
+    expect(skipped.count).toBe(1);
+    expect(after).toHaveLength(2);
+    // the saved copy is left exactly as it was, not overwritten by the backup
+    expect(after.find((entry) => entry.id === a.id)).toEqual(kept);
+    expect(t("libraryImportedSkipped", { count: 1 })).toMatch(/One document/);
+  });
+
   it("refuses to empty a library that another tab added to", async () => {
     const [a, b] = restore(file([row(), row()]));
     const [first] = await library({ put: [a] });

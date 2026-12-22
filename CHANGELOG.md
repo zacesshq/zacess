@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+### Added
+
+- Home has a link to start Lecture, so it is one press away on a phone, where the menu keeps five entries.
+
+### Changed
+
+- Restoring a backup into a library that already holds some of its documents adds only the new ones. The saved copies stay as they were and we say how many we left alone.
+
 ## [0.7.0] - 2026-12-22
 
 ### Added

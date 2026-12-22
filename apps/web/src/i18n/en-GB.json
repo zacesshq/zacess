@@ -4,6 +4,7 @@
   "settingsPage": "Settings",
   "readerPage": "Reader",
   "lecturePage": "Lecture",
+  "lectureFromHome": "Read the slides in a lecture",
   "pageTitle": "{page} | Zacess",
   "partOfPage": "{part} | {page}",
   "navigation": "Pages",
@@ -353,7 +354,7 @@
   "updateLibrary": "Update saved copy",
   "librarySaved": "Saved in this browser.",
   "libraryTemporary": "Saved. The browser may clear this storage. Export a backup.",
-  "libraryChanged": "A copy already exists or the library changed in another tab. Reopen the saved copy or import into an empty library.",
+  "libraryChanged": "The library changed in another tab. Reopen the saved copy and try again.",
   "libraryBlocked": "Close other Zacess tabs and reopen the library.",
   "storageFull": "There is not enough space. Your last save is unchanged. Free some space and try again.",
   "storageUnavailable": "We could not use browser storage. Allow site data and try again.",
@@ -377,6 +378,10 @@
   "libraryImport": "Import library",
   "removeLibrary": "Remove everything",
   "libraryImported": "Library imported.",
+  "libraryImportedSkipped": {
+    "one": "Library imported. One document was already in your library, so we left it as it was.",
+    "other": "Library imported. {count} documents were already in your library, so we left them as they were."
+  },
   "studyHeading": "Study",
   "studyStored": "We save changes to cards, goals and revision steps with {name} in your library.",
   "makeCard": "Make a card",

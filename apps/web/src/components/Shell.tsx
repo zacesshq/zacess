@@ -133,7 +133,7 @@ export function Shell({ route, go, reading, bar, children }: Props) {
           {item("library", { page: "library" })}
           {item("recordings", { page: "recordings" })}
           {/* a sixth item makes the phone bar's labels overlap under larger text spacing, so the phone bar
-              keeps five, as it does with the reader */}
+              keeps five, as it does with the reader. Home links to Lecture instead */}
           {item("lecture", { page: "lecture" }, "zc-wide-only")}
           {item("study", { page: "study" })}
           {reading && item("reader", reading, "zc-wide-only")}

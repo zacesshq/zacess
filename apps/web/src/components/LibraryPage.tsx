@@ -171,7 +171,7 @@ export function LibraryPage({ saved, open, go, download, missing, visible = true
         <PageLink to={{ page: "home" }} go={go} className="zc-link-button"><FilePlus2 aria-hidden="true" />{t("addDocument")}</PageLink>
       </div>
       {missing && <p role="alert" className="zc-notice">{t("missingCopy")}</p>}
-      <p role="status" className="empty:hidden">{saved.notice && t(saved.notice)}</p>
+      <p role="status" className="empty:hidden">{saved.notice && t(saved.notice, { count: saved.skipped })}</p>
       {error && <ErrorMessage>{reason(error)}</ErrorMessage>}
       {saved.rows && recordings.rows && !anything ? <p>{t("emptyLibrary")}</p> : anything && <>
         <div className="zc-find">

@@ -67,7 +67,10 @@ function addressable(row: Entry): Entry {
   return { ...row, address: address ?? crypto.randomUUID() };
 }
 
-type Change = { opened: string } | { read: string; place: Place } | { put: Entry[] } | { remove: Entry[]; all?: boolean };
+// skipped, when given, turns a copy that is already saved into one that is left alone and counted,
+// so restoring a backup over a library that holds some of it adds only what is new
+type Change = { opened: string } | { read: string; place: Place } | { put: Entry[]; skipped?: { count: number } } |
+  { remove: Entry[]; all?: boolean };
 
 // compare revisions inside the same transaction as the writes so another tab cannot overwrite newer notes
 export async function library(change?: Change): Promise<Entry[]> {
@@ -97,6 +100,10 @@ export async function library(change?: Change): Promise<Entry[]> {
             const entries = writes ? change.put : change.remove;
             if (!writes && change.all && entries.length !== rows.size) throw new UserError("libraryChanged");
             for (const row of entries) {
+              if ("put" in change && change.skipped && rows.has(row.id)) {
+                change.skipped.count += 1;
+                continue;
+              }
               if ((rows.get(row.id)?.revision ?? 0) !== row.revision) throw new UserError("libraryChanged");
               if (writes) {
                 const updated = { ...row, revision: row.revision + 1 };

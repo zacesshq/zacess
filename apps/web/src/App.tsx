@@ -257,7 +257,7 @@ export default function App() {
                   <Save aria-hidden="true" />{t(entry ? "updateLibrary" : "saveLibrary")}
                 </Button>
               </div>
-              <p role="status" className="empty:hidden">{onReader && saved.notice && t(saved.notice)}</p>
+              <p role="status" className="empty:hidden">{onReader && saved.notice && t(saved.notice, { count: saved.skipped })}</p>
               {onReader && saved.error && <ErrorMessage>{reason(saved.error)}</ErrorMessage>}
               <ToolBar tool={tool} choose={setTool} />
             </> : null}

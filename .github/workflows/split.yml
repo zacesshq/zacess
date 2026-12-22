@@ -24,6 +24,8 @@ jobs:
     name: Publish ${{ matrix.repo }}
     if: github.repository == 'zacesshq/zacess'
     runs-on: ubuntu-latest
+    # the publish environment only opens for main, so a workflow changed on another branch cannot read the token
+    environment: publish
     strategy:
       fail-fast: false
       matrix:

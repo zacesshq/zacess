@@ -100,7 +100,9 @@ function extractPage(selected) {
     const html = parts.join("");
     // a selection the walk leaves out can still come back as empty tags, such as a wrapper round a button.
     // What counts is whether any words or picture descriptions are left. Saying so beats a blank clip
-    const words = html.replace(/<img alt="([^"]*)">/g, " $1 ").replace(/<[^>]*>/g, "").trim();
+    // the walk escapes every "<" in text, so any visible character between tags is a word. Nothing is
+    // stripped here, since the clip is checked again by the reader before it is shown
+    const words = /(?:^|>)[^<]*[^\s<]/.test(html) || /<img alt="[^"]*\S[^"]*">/.test(html);
     if (selected && !words) return { error: "selection" };
     const size = (s) => new TextEncoder().encode(s).length;
     if (size(html) > 10 * 1024 * 1024 || size(location.href) > 8192 || size(document.title) > 4096) return { error: "size" };

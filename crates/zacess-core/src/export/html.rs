@@ -9,6 +9,8 @@ use super::{ExportOptions, escape};
 use crate::bilingual::{self, BilingualError};
 use crate::confidence::flags_for;
 use crate::model::{Block, BlockKind, Document, ListItem, Run, TableRow, TextRole};
+#[cfg(test)]
+use crate::profile::font_family;
 use crate::profile::{ReadingProfile, profile_css};
 use std::fmt::Write;
 
@@ -35,12 +37,7 @@ pub struct Rendered {
 
 /// The style for a profile plus the rules the export markup needs on top.
 pub fn stylesheet(profile: &ReadingProfile) -> String {
-    // the family goes into a quoted CSS string in a style element or an EPUB style sheet. A
-    // profile can come from a restored backup, where a line break or `</style>` would end the
-    // string or the element and let the rest load from another host
-    let mut safe = profile.clone();
-    safe.font.family = font_family(&profile.font.family);
-    let mut css = profile_css(&safe);
+    let mut css = profile_css(profile);
     css.push_str(
         ".zc-doc figure { margin: 0 0 1em; }\n\
          .zc-doc figcaption { font-style: italic; }\n\
@@ -55,16 +52,6 @@ pub fn stylesheet(profile: &ReadingProfile) -> String {
     css
 }
 
-/// A font family name with only its letters, digits, spaces, hyphens and underscores, none of
-/// which CSS or HTML reads as syntax. A name with other punctuation loses it and nothing else.
-fn font_family(family: &str) -> String {
-    let kept: String = family
-        .chars()
-        .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_'))
-        .collect();
-    kept.trim().to_string()
-}
-
 // the interactive reader chooses its own layout and must keep both columns aligned
 pub(super) fn download_css(profile: &ReadingProfile, options: &ExportOptions<'_>) -> String {
     let mut css = stylesheet(profile);
@@ -75,9 +62,12 @@ pub(super) fn download_css(profile: &ReadingProfile, options: &ExportOptions<'_>
     {
         return css;
     }
-    css.push_str(".zc-doc.zc-sides { max-width: 100%; }\n\
-        .zc-pair { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,24em),1fr)); column-gap: 2em; }\n\
-        .zc-pair > div { min-width: 0; overflow-wrap: anywhere; }\n");
+    // a hidden run measures the same twenty characters as the reader, including the chosen letter spacing
+    css.push_str(&format!(".zc-doc.zc-sides {{ max-width: 100%; }}\n\
+        .zc-pair {{ display: flex; flex-wrap: wrap; column-gap: 2em; }}\n\
+        .zc-pair > div {{ flex: 1 1 0; max-width: min({}ch,100%); overflow-wrap: anywhere; }}\n\
+        .zc-pair > div::before {{ content: \"00000000000000000000\"; display: block; height: 0; overflow: hidden; visibility: hidden; white-space: pre; }}\n\
+        .zc-pair > div > * {{ contain: inline-size; }}\n", profile.column_width));
     css
 }
 
@@ -451,6 +441,23 @@ fn math_element(source: &str, given: Option<String>, display: bool) -> String {
 /// someone was sent and this goes into a page as it is, so anything that could run or load is refused
 /// and the equation is drawn from its source instead.
 fn only_mathml(markup: &str) -> bool {
+    // the same fragment is also placed in XHTML. Check nesting and decoded attributes before copying it
+    let wrapped = format!("<root>{markup}</root>");
+    let Ok(xml) = roxmltree::Document::parse(&wrapped) else {
+        return false;
+    };
+    for attr in xml.descendants().flat_map(|node| node.attributes()) {
+        if matches!(
+            attr.name(),
+            "color" | "mathcolor" | "background" | "mathbackground"
+        ) && !attr
+            .value()
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '#')
+        {
+            return false;
+        }
+    }
     const TAGS: [&str; 28] = [
         "math",
         "semantics",
@@ -879,6 +886,8 @@ mod tests {
                 .contains("lang=\"ar\" dir=\"rtl\" xml:lang=\"ar\"")
         );
         assert!(result.body.contains("id=\"t-b1\""));
+        let css = download_css(&ReadingProfile::default(), &options);
+        assert!(css.contains("00000000000000000000") && !css.contains("24em"));
     }
 
     #[test]
@@ -938,6 +947,9 @@ mod tests {
             "<mi a=\"1\"onclick=go()>a</mi>",
             "<mtext><script>go()</script></mtext>",
             "<math><annotation-xml><b/></annotation-xml></math>",
+            "<math><mi>x</math>",
+            "<mi mathcolor=\"url(paint)\">x</mi>",
+            "<mi color=\"u&#114;l(paint)\">x</mi>",
             "<mi",
         ] {
             assert!(!only_mathml(bad), "{bad}");
@@ -969,6 +981,7 @@ mod tests {
     fn a_font_family_from_a_backup_cannot_leave_its_css_string() {
         let mut profile = ReadingProfile::default();
         profile.font.family = HOSTILE_FAMILY.into();
+        assert!(!profile_css(&profile).contains("</style>"));
         let options = ExportOptions {
             profile: Some(&profile),
             self_contained: true,

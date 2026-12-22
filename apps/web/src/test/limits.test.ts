@@ -294,20 +294,18 @@ describe("archives read into memory", () => {
     expect((error as UserError)?.key).toBe("archiveTooLarge");
     // one reading for each place up to the one that passes the limit. The places after it are never read
     expect(times(picture.name)).toBe(ARCHIVE.total / ARCHIVE.part + 1);
-    // eight pictures of 16 MiB each become part of mammoth's HTML first, which takes a minute on a busy machine
   }, 300_000);
 
-  it("reads a picture once for each place it is shown and makes its address from those bytes", async () => {
+  it("reads a picture once for each place it is shown and keeps each description", async () => {
     undecodable();
     const times = unpacked();
-    // sizes that leave one, two and no bytes past a whole number of three-byte groups, the three ways base64 ends
     const pictures = [1000, 1001, 1002].map((size, i) => ({ part: stored(`word/media/image${i}.png`, random(size)), places: i + 1 }));
     const { html } = await docxToHtml(zip(illustrated(pictures)).slice().buffer);
     for (const { part, places } of pictures) {
       expect(times(part.name), part.name).toBe(places);
-      const address = `src="data:image/png;base64,${Buffer.from(part.data).toString("base64")}"`;
-      expect(html.split(address).length - 1, part.name).toBe(places);
     }
+    expect(html).not.toContain("base64,");
+    expect(html.match(/alt="A chart"/g)).toHaveLength(6);
   }, 60_000);
 
   it("gives the app's own words for a Word document marked as a folder", async () => {
@@ -409,6 +407,25 @@ describe("parts mammoth does not read as XML", () => {
 });
 
 describe("parts mammoth reads as XML", () => {
+  it("counts half a million elements across the parts before parsing them", async () => {
+    const checked = (extra: string) => {
+      const zip = new JSZip();
+      zip.file("word/document.xml", "<r>" + "<a/>".repeat(249999) + "</r>");
+      zip.file("word/styles.xml", "<r>" + "<b/>".repeat(249999) + extra + "</r>");
+      return zip.generateAsync({type:"arraybuffer"}).then(openArchive).then(checkArchive);
+    };
+    await expect(checked("")).resolves.toBeUndefined();
+    await expect(checked("<x/>")).rejects.toMatchObject({key:"archiveTooLarge"});
+  });
+
+  it("keeps the description of a large picture without filling the HTML with pixels", async () => {
+    undecodable();
+    const part = stored("word/media/image1.png", new Uint8Array(8 * 1024 * 1024));
+    const file = new File([zip(illustrated([{part, places:1}])).slice().buffer], "charts.docx");
+    const result = await openFile(file, () => {}, "en-GB");
+    expect(JSON.stringify(result.document.blocks)).toContain("A chart");
+  });
+
   it("keeps the limit for one part on XML mammoth finds through a relationship, whatever its name", async () => {
     const pack = text(word, "_rels/.rels");
     const rels = text(word, "word/_rels/document.xml.rels");

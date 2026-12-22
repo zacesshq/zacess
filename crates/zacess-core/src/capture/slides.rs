@@ -80,7 +80,8 @@ impl Default for SlideConfig {
             duplicate_below: 0.01,
             new_above: 0.30,
             near_duplicate_below: 0.05,
-            edge_floor: 10.0,
+            // faint compression edges on dark diagrams vary between camera and browser decoders
+            edge_floor: 12.0,
             mask_pool: 4,
             change: ChangeConfig {
                 max_shift: 8,

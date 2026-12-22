@@ -24,7 +24,7 @@ export async function readImage(file: Blob, onProgress: ProgressListener, langua
     context.fillStyle = "#ffffff";
     context.fillRect(0, 0, canvas.width, canvas.height);
     context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const values = await codes(canvas);
+    const values = await codes(canvas, true);
     const ocr = await recognise(canvas, () => t("image"), onProgress, language).catch((error) => {
       if (!values.length) throw error;
       return undefined;

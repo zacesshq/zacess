@@ -7,6 +7,24 @@ const wide = String.raw`(?:~|\\ |\\(?:qquad|quad|enskip)(?![a-zA-Z])|\\(?:textrm
 // one thin space is only fine spacing, so it takes a wide one or several thin ones to make a column
 const gap = new RegExp(String.raw`(?:\s*(?:${wide}|\\[,;:]\s*\\[,;:]|\;))+(?:\s*\\[,;:])*\s*`, "g");
 
+// spacing that sets two terms apart, which inside a bracket means the model ran table cells together
+const apart = String.raw`(?:\\[,;:]\s*){2,}|\\;|\\(?:qquad|quad|enskip|enspace|hfill)(?![a-zA-Z])|\\hspace\s*\{[^{}]*\}|\\ |~`;
+
+/** What stands inside round or square brackets, where the model writes the rows of a matrix. */
+function bracketed(source: string) {
+  let depth = 0;
+  let inside = "";
+  for (const c of source) {
+    if (c === ")" || c === "]") depth = Math.max(0, depth - 1);
+    if (depth) inside += c;
+    if (c === "(" || c === "[") {
+      depth++;
+      inside += " ";
+    }
+  }
+  return inside;
+}
+
 // split only where no brace is open, so a space inside a fraction stays where it is
 function columnsOf(row: string) {
   const inner = row.trim().replace(/^\{([\s\S]*)\}$/, (whole, text) => {
@@ -38,7 +56,7 @@ function table(body: string, head?: string) {
 
 // only the picture decoder puts spaces inside function names and puts the root index first
 export function pictureSource(raw: string) {
-  if (raw.length > 2048 || !raw.trim() || /[\u0000-\u001f�]/.test(raw.replace(/\n/g,""))) return null;
+  if (raw.length > 2048 || !raw.trim() || /[\p{Cc}�]/u.test(raw.replace(/\n/g,""))) return null;
   let depth = 0;
   for (const token of raw.match(/\\[{}]|[{}]/g) ?? []) {
     if (token === "{") depth++;
@@ -57,10 +75,18 @@ export function pictureSource(raw: string) {
         lost ||= !found;
         return (kind === "cases" ? "\\{" : "") + (found ?? "");
       })
-    .replace(/(^|[({=+\-])\s*\^\s*(?:\{\s*(\d{1,2})\s*\}|(\d{1,2}))\s*\\sqrt/g,
+    .replace(/(^|[({=+-])\s*\^\s*(?:\{\s*(\d{1,2})\s*\}|(\d{1,2}))\s*\\sqrt/g,
       (_, before, group, digit) => before + "\\sqrt[" + (group || digit) + "]");
   // two numbers with a wide space between them are two numbers, never one
   if (lost || new RegExp(String.raw`\d\s*(?:\\[,;:]\s*)*${wide}\s*\d`).test(source)) return null;
+  // a table has its own marks by now, so rows split outside one or stacked numbers would lose cells
+  const loose = source.replace(/\\begin\{matrix\}[\s\S]*?\\end\{matrix\}/g, " ");
+  if (/\\atop\b|\\\\/.test(loose)) return null;
+  // spacing commands that are only read aloud by name are never worth keeping
+  if (/\\(?:enspace|hfill|hspace)(?![a-zA-Z])/.test(loose)) return null;
+  // inside brackets, terms set apart by wide or repeated spacing are cells without marks. Outside them,
+  // as before a d x in an integral, the same spacing is only spacing
+  if (new RegExp(String.raw`[\w}]\s*(?:${apart})\s*(?=[\w{]|\\(?:frac|sqrt|left)\b)`).test(bracketed(loose))) return null;
   // an unbraced fraction takes two separate arguments
   if (!/\\frac\s*\d/.test(source)) source = source.replace(/(\d)\s+(?=[.\d])|(\.)\s+(?=\d)/g, "$1$2");
   if (/\\begin\s*\{(?!matrix\})/.test(source)) return null;

@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import JSZip from "jszip";
+import { act, renderHook } from "@testing-library/react";
+import { useReaderSession } from "@/lib/useReaderSession";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { reason, t, UserError } from "@/i18n";
+import { chooseLocale, reason, t, UserError } from "@/i18n";
 import { kindOf, MAX_BYTES, openFile, type Opened } from "@/open";
 
 vi.mock("@/core/pkg/codes_reader.js", () => ({
@@ -58,6 +60,95 @@ afterEach(() => {
   pdfReads.length = 0;
 });
 
+describe("text and file boundaries", () => {
+  it("keeps accents and curly quotes around one stray byte in UTF-8", async () => {
+    const mixed = new File(["“Café résumé” ", Uint8Array.of(0x93), " notes"], "notes.txt");
+    expect(words(await open(mixed))).toEqual(["“Café résumé” \ufffd notes"]);
+  });
+
+  it("reads a one byte file", async () => {
+    expect(words(await open(new File(["a"], "a.txt")))).toEqual(["a"]);
+  });
+
+  it("leaves a leading percent sign in a text file", async () => {
+    expect(words(await open(new File(["% Lab 3 notes"], "notes.txt")))).toEqual(["% Lab 3 notes"]);
+    expect(pdfReads).toHaveLength(0);
+  });
+
+  it("leaves off an incomplete final accent", async () => {
+    const cut = new TextEncoder().encode("Café résumé").slice(0, -1);
+    expect(words(await open(new File([cut], "notes.txt")))).toEqual(["Café résum"]);
+  });
+
+  it("reports markup with no words as empty", async () => {
+    const file = new File(["<html><body><p><br></p></body></html>"], "page.html");
+    await expect(open(file)).rejects.toMatchObject({ key: "emptyFile" });
+  });
+
+  it("reports a sheet of nothing but semicolons as empty", async () => {
+    await expect(open(new File([";;;\n;;"], "marks.csv"))).rejects.toMatchObject({ key: "emptyFile" });
+  });
+
+  it("reports an empty Word body as empty", async () => {
+    const zip = await JSZip.loadAsync(bytes(own, "week3.docx"));
+    const xml = await zip.file("word/document.xml")!.async("string");
+    zip.file("word/document.xml", xml.replace(/<w:body>[\s\S]*<\/w:body>/, "<w:body><w:p/></w:body>"));
+    const file = new File([await zip.generateAsync({ type: "arraybuffer" })], "empty.docx");
+    await expect(open(file)).rejects.toMatchObject({ key: "emptyFile" });
+  });
+
+  it("checks the PDF found inside a text download or a file without an ending", async () => {
+    const { result, unmount } = renderHook(() => useReaderSession(() => {}));
+    for (const name of ["download.txt", "download"]) {
+      const file = new File([bytes(own, "links.pdf")], name, { type: "text/plain" });
+      await act(async () => { await result.current.open(file); });
+      expect(result.current.pdf?.file).toBe(file);
+    }
+    unmount();
+  });
+
+  it("counts DEL and C1 controls only above a tenth of the sample", async () => {
+    for (const control of ["\x7f", "\x80", "\x9f"]) {
+      const file = (n: number) => new File(["a".repeat(20 - n) + control.repeat(n)], "notes.txt");
+      await expect(open(file(1))).resolves.toHaveProperty("document");
+      await expect(open(file(2))).resolves.toHaveProperty("document");
+      await expect(open(file(3))).rejects.toMatchObject({ key: "notText" });
+    }
+  });
+
+  it("checks the last position in the 8192 character sample and stops there", async () => {
+    const file = (length: number) => new File(["a".repeat(length) + "\0b"], "notes.txt");
+    await expect(open(file(8191))).rejects.toMatchObject({ key: "notText" });
+    await expect(open(file(8192))).resolves.toHaveProperty("document");
+  });
+
+  it("treats a UTF-8 mark alone as empty and keeps it out of the first cell", async () => {
+    await expect(open(new File(["\ufeff"], "notes.txt"))).rejects.toMatchObject({ key: "emptyFile" });
+    const sheet = await open(new File(["\ufeffModule,Mark\nSignals,85"], "modules.csv"));
+    expect(words(sheet)[0]).toBe("Module");
+  });
+
+  it("recognises a PDF after a mark or whitespace within its first kilobyte", async () => {
+    for (const prefix of ["\r\n  ", "\ufeff", "\ufeff \t", " ".repeat(1019)]) {
+      for (const name of ["download", "notes.txt"]) {
+        const file = new File([prefix + "%PDF-1.7"], name);
+        expect((await open(file)).document.source.format).toBe("pdf");
+      }
+    }
+    for (const prefix of ["Lab ", " ".repeat(1024)]) {
+      expect((await open(new File([prefix + "%PDF-1.7"], "notes.txt"))).document.source.format).not.toBe("pdf");
+    }
+    expect(pdfReads).toHaveLength(8);
+  });
+
+  it("counts unpaired UTF-16 surrogates as damaged characters", async () => {
+    for (const little of [true, false]) {
+      const encoded = Uint8Array.from(utf16("\ufeffa\udc00b\udc00c", little));
+      await expect(open(new File([encoded], "notes.txt"))).rejects.toMatchObject({ key: "notText" });
+    }
+  });
+});
+
 describe("files the app will not open", () => {
   it("refuses a file over the size limit before reading it", async () => {
     const arrayBuffer = vi.fn();
@@ -86,6 +177,19 @@ describe("files the app will not open", () => {
 });
 
 describe("kindOf", () => {
+  it("opens downloads by media type and keeps their original name", async () => {
+    for (const [folder, file, type] of [
+      [shared, "modules.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
+      [own, "week3.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+      [shared, "course.rtf", "text/rtf"],
+    ]) {
+      const result = await open(new File([bytes(folder, file)], "download", {type}));
+      expect(result.document.source.file_name).toBe("download");
+      expect(words(result).join("").length).toBeGreaterThan(10);
+    }
+    expect(kindOf({ name: "notes.txt", type: "application/pdf" })).toBe("text");
+  });
+
   it("trusts the extension first and the media type when there is no known extension", () => {
     expect(kindOf({ name: "notes.PDF", type: "" })).toBe("pdf");
     expect(kindOf({ name: "download", type: "application/pdf" })).toBe("pdf");
@@ -98,6 +202,31 @@ describe("kindOf", () => {
     expect(kindOf({ name: "slides.key", type: "" })).toBeNull();
     expect(kindOf({ name: "archive.zip", type: "application/zip" })).toBeNull();
   });
+});
+
+it("keeps the SmartArt caption and both branches of a Word diagram", async () => {
+  const opened = await open(new File([bytes(shared, "diagram.docx")], "plan.docx"));
+  expect(words(opened).join(" ")).toMatch(/Course structure.*Term one.*Circuits.*Signals.*Term two.*Control.*Project/);
+});
+
+it("translates fallback course headings without translating the author's own text", async () => {
+  chooseLocale("en-XA");
+  try {
+    const content = words(await open(new File([bytes(shared, "moodle.mbz")], "course.mbz")));
+    expect(content).toContain("Signals and Systems");
+    expect(content).not.toContain("General");
+    expect(content.some(word => word.startsWith("⟦"))).toBe(true);
+  } finally {
+    chooseLocale("en-GB");
+  }
+});
+
+it("opens both kinds of course in the browser", async () => {
+  for (const [name, title] of [["moodle.mbz", "Signals and Systems"], ["cartridge.imscc", "Control Engineering"]]) {
+    const opened = await open(new File([bytes(shared, name)], name));
+    expect(words(opened)).toContain(title);
+    expect(opened.document.blocks.length).toBeGreaterThan(4);
+  }
 });
 
 describe("a damaged file", () => {
@@ -164,6 +293,8 @@ describe("a file that is not what its name says", () => {
   it("opens a PDF as a PDF whatever its name or media type says", async () => {
     // a download saved with no file ending often comes typed as plain text
     const files = [
+      new File([pdf], "download"),
+      new File([pdf], "notes.png", {type:"image/png"}),
       new File([pdf], "download", { type: "text/plain" }),
       ...["notes.txt", "notes.md", "page.html", "week3.docx", "modules.csv"].map((name) => new File([pdf], name)),
     ];

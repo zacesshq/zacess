@@ -11,6 +11,14 @@ pub const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "tif", "tiff", "bm
 
 /// Recognises the text in an image and lays it out as a one-page document measured in pixels.
 pub fn import_image(path: &Path, engine: &dyn OcrEngine) -> Result<Imported, ImportError> {
+    read_with_regions(path, engine, &[])
+}
+
+pub(super) fn read_with_regions(
+    path: &Path,
+    engine: &dyn OcrEngine,
+    regions: &[f32],
+) -> Result<Imported, ImportError> {
     if !path.is_file() {
         return Err(ImportError::Io(std::io::Error::new(
             std::io::ErrorKind::NotFound,
@@ -28,7 +36,19 @@ pub fn import_image(path: &Path, engine: &dyn OcrEngine) -> Result<Imported, Imp
         .unwrap_or("Image")
         .to_string();
 
-    let recognised = engine.recognise(path)?;
+    let mut recognised = engine.recognise(path)?;
+    // small groups of squares can look like letters. Keep the caption outside each decoded pattern
+    for line in recognised.paragraphs.iter_mut().flat_map(|p| &mut p.lines) {
+        line.words.retain(|word| {
+            let x = (word.left + word.width / 2.0) / recognised.width;
+            let y = (word.top + word.height / 2.0) / recognised.height;
+            !regions
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|r| x >= r[0] && y >= r[1] && x <= r[2] && y <= r[3])
+        });
+    }
     let pages = vec![Page {
         number: 1,
         width: recognised.width,

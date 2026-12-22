@@ -20,7 +20,7 @@ async function verified(path) {
 self.addEventListener("install", event => event.waitUntil((async () => {
   const cache = await caches.open(current);
   // bound simultaneous requests on slow connections and finish writes before rolling back
-  const paths = Object.keys(files).filter(path => !path.startsWith("ocr/"));
+  const paths = Object.keys(files).filter(path => !path.startsWith("ocr/") && !path.startsWith("photo/"));
   try {
     for (let i = 0; i < paths.length; i += 12) {
       const group = await Promise.allSettled(paths.slice(i, i + 12).map(async path => {

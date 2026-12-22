@@ -43,11 +43,11 @@ export default function Photo({doc,file,accept,say}: Props) {
   useEffect(() => () => { controller.current?.abort(); worker.current?.terminate(); }, []);
   useEffect(() => {
     let current = true;
-    if (file) pictures(file,pages).then(items => {
+    if (file) pictures(file,pages,doc.source.format).then(items => {
       if (current) setList(items);
     }).catch(() => current && setStatus("photoMathFailed"));
     return () => { current = false; };
-  }, [file,pages]);
+  }, [file,pages,doc.source.format]);
 
   useEffect(() => {
     if (!answer || !arrived.current) return;
@@ -215,7 +215,7 @@ export default function Photo({doc,file,accept,say}: Props) {
     }}>{t("photoMathRemove")}</Button>
     {accepted.map((item,i)=><figure key={i}>
       <figcaption>{t("photoMathCheck")}</figcaption>
-      <img src={item.url} alt={t("photoMathCanvas")}/>
+      <img src={item.url} alt={t("photoMathCrop")}/>
       <div style={{overflow:"auto"}} dangerouslySetInnerHTML={{__html:item.marked}}/>
     </figure>)}
   </details>;

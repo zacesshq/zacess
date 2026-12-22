@@ -220,10 +220,10 @@ it("says in English how each copy came in", () => {
 });
 
 it("keeps the marks that hold an element's place out of every message", () => {
-  // withParts in App.tsx marks each element's place with a private use character, so a message
+  // withParts marks each element's place with a private use character, so a message
   // holding one would lose that character or show an element twice
   const texts = Object.entries(locales).flatMap(([code, { messages }]) => Object.entries(messages).flatMap(([key, value]) =>
     (typeof value === "string" ? [value] : Object.values(value ?? {})).map((text) => ({ where: `${code} ${key}`, text }))));
   expect(texts.length).toBeGreaterThan(1000);
-  expect(texts.filter(({ text }) => /[\ue000-\uf8ff]/u.test(text)).map(({ where }) => where)).toEqual([]);
+  expect(texts.filter(({ text }) => /\p{Co}/u.test(text)).map(({ where }) => where)).toEqual([]);
 });

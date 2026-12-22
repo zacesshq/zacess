@@ -4,20 +4,24 @@ use crate::model::{Document, Source, SourceFormat};
 use std::path::Path;
 
 pub(super) fn codes(bytes: &[u8]) -> Vec<String> {
+    scan(bytes).values()
+}
+
+fn scan(bytes: &[u8]) -> zacess_readers::CodeScan {
     let Ok(reader) = ::image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()
     else {
-        return vec![];
+        return Default::default();
     };
     let Ok((width, height)) = reader.into_dimensions() else {
-        return vec![];
+        return Default::default();
     };
     if width.saturating_mul(height) > 12_000_000 {
-        return vec![];
+        return Default::default();
     }
     let Ok(bitmap) = ::image::load_from_memory(bytes) else {
-        return vec![];
+        return Default::default();
     };
-    zacess_readers::decode(bitmap.into_luma8().into_raw(), width, height)
+    zacess_readers::scan_codes(bitmap.into_luma8().into_raw(), width, height)
 }
 
 fn imported(document: Document) -> Imported {
@@ -29,9 +33,11 @@ fn imported(document: Document) -> Imported {
 }
 
 pub(super) fn picture(path: &Path, tools: &Tools<'_>) -> Result<Imported, ImportError> {
-    let values = codes(&std::fs::read(path)?);
+    let scan = scan(&std::fs::read(path)?);
+    let regions = scan.regions();
+    let values = scan.values();
     let mut result = match tools.ocr {
-        Some(engine) => super::image::import_image(path, engine)?,
+        Some(engine) => super::image::read_with_regions(path, engine, &regions)?,
         None if values.is_empty() => return Err(ImportError::NoOcrEngine),
         None => imported(Document::new(
             path.file_stem().unwrap_or_default().to_string_lossy(),

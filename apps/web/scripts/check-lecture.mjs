@@ -85,14 +85,7 @@ async function goTo(page, name) {
   await page.waitForFunction(() => document.activeElement?.tagName === "H1");
 }
 
-/** True for a text spacing overlap between two labels of the menu bar, which is known and reported on its own. */
-function inMenu(page, finding) {
-  const other = /^overlap (.+) [\d.]+ x [\d.]+ px$/.exec(finding.measurement)?.[1];
-  if (finding.check !== "spacing" || !other) return false;
-  return page.evaluate((paths) => paths.every((path) => document.querySelector(path)?.closest(".zc-menu")), [finding.element, other]);
-}
-
-async function audit(page, state, { menuOverlap = false } = {}) {
+async function audit(page, state) {
   await page.evaluate(axe);
   const issues = await page.evaluate(async () => {
     const result = await window.axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] } });
@@ -116,9 +109,7 @@ async function audit(page, state, { menuOverlap = false } = {}) {
     ];
   });
   assert.deepEqual(issues, [], state);
-  const all = await lowVision(page);
-  const excused = menuOverlap ? await Promise.all(all.map((finding) => inMenu(page, finding))) : [];
-  const findings = all.filter((_, i) => !excused[i]);
+  const findings = await lowVision(page);
   assert.deepEqual(findings, [], `${state}\n${format(findings)}`);
 }
 
@@ -191,10 +182,8 @@ try {
   await audit(page, "desktop, camera on");
   await page.setViewportSize({ width: 360, height: 740 });
   await audit(page, "small phone, camera on");
-  // at 320 pixels the phone menu bar's own labels overlap under text spacing on every page, which is
-  // reported on its own. Only that overlap is let pass, so the lecture page itself is still checked
   await page.setViewportSize({ width: 320, height: 700 });
-  await audit(page, "smallest phone, camera on", { menuOverlap: true });
+  await audit(page, "smallest phone, camera on");
   await page.setViewportSize({ width: 390, height: 844 });
 
   await press(page, "Stop the camera");

@@ -1,3 +1,4 @@
+import { createElement, Fragment, type ReactNode } from "react";
 import { load, save } from "@/lib/storage";
 import english from "./en-GB.json";
 import { pseudo } from "./pseudo";
@@ -6,6 +7,15 @@ export type MessageKey = keyof typeof english;
 type Plurals = Partial<Record<Intl.LDMLPluralRule, string>> & { other: string };
 type Catalogue = Partial<Record<MessageKey, string | Plurals>>;
 type Values = Record<string, string | number>;
+
+// a translation decides where each link or button stands in the sentence
+export function withParts(key: MessageKey, parts: Record<string, ReactNode>): ReactNode[] {
+  const names = Object.keys(parts);
+  // private use characters hold the places of the parts. sentence-order.test.tsx keeps them out of every message
+  const marked = t(key, Object.fromEntries(names.map((name, index) => [name, String.fromCodePoint(0xe000 + index)])));
+  return marked.split(/([\ue000-\uf8ff])/u).map((piece, index) =>
+    index % 2 ? createElement(Fragment, {key:index}, parts[names[piece.codePointAt(0)! - 0xe000]]) : piece);
+}
 
 export const locales: Record<string, { dir: "ltr" | "rtl"; name: MessageKey; messages: Catalogue }> = {
   "en-GB": { dir: "ltr", name: "english", messages: english },

@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { UserError } from "@/i18n";
 import { openPasted, readReply } from "@/open/clip";
 
 it("rejects other senders, versions, sizes and routes before conversion", () => {
@@ -8,7 +9,7 @@ it("rejects other senders, versions, sizes and routes before conversion", () => 
   expect(readReply(good, "reader").clip?.url).toBe("https://example.org");
   for (const change of [{ sender: "page" }, { version: 2 }, { bytes: body.length },
       { bytes: 50_000_000 }, { body: body.replace("extension", "clipboard") }]) {
-    expect(() => readReply({ ...good, ...change }, "reader")).toThrow();
+    expect(() => readReply({ ...good, ...change }, "reader")).toThrow(UserError);
   }
 });
 
@@ -17,5 +18,5 @@ it("keeps formatting and clipboard provenance without inventing a page", () => {
   expect(doc.clip?.via).toBe("clipboard");
   expect(doc.clip?.url).toBeUndefined();
   expect(JSON.stringify(doc)).not.toContain("forbidden");
-  expect(() => openPasted("a".repeat(2 * 1024 * 1024 + 1), null)).toThrow();
+  expect(() => openPasted("a".repeat(2 * 1024 * 1024 + 1), null)).toThrow(UserError);
 });

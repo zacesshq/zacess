@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ArrowRight, SquareStack } from "lucide-react";
+import { ArrowRight, Presentation, SquareStack } from "lucide-react";
 import { t } from "@/i18n";
 import type { Entry } from "@/lib/library";
 import type { LibraryState } from "@/lib/useLibrary";
@@ -30,6 +30,12 @@ export function HomePage({ start, saved, unsaved, open, go, privacy }: Props) {
     <>
       <h1 tabIndex={-1}>{t("homeHeading")}</h1>
       {start}
+      {/* the phone menu has room for five entries, so Lecture starts from here as well as from the wider menu */}
+      <p className="mt-4">
+        <PageLink to={{ page: "lecture" }} go={go} className="zc-link-button">
+          <Presentation aria-hidden="true" />{t("lectureFromHome")}<ArrowRight aria-hidden="true" />
+        </PageLink>
+      </p>
       <section aria-labelledby="carry-on" className="zc-section">
         <div className="zc-head">
           <h2 id="carry-on">{t("continueReading")}</h2>

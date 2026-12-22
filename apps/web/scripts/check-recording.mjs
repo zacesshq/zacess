@@ -54,7 +54,7 @@ const tone = () => {
 
 const launch = async (engine, profile) => {
   const context = await engine.launchPersistentContext(profile, {
-    reducedMotion: "reduce", viewport: { width: 375, height: 900 },
+    reducedMotion: "reduce", viewport: { width: 320, height: 568 },
     args: engine === chromium ? ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required"] : [],
   });
   if (engine === webkit) await context.addInitScript(tone);

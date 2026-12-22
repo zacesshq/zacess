@@ -95,6 +95,7 @@ export function usePages(leaving: (from: Route) => void) {
     document.title = t("pageTitle", {
       page: route.page === "settings" && route.part ? t("partOfPage", { part: t(settingsParts[partNamed(route.part)]), page }) : page,
     });
+  // oxlint-disable-next-line react/exhaustive-deps -- the translated words change through the catalogue when the language changes
   }, [route, locale]);
 
   useLayoutEffect(() => {

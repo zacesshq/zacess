@@ -355,6 +355,18 @@ fn anki_plain(text: &str) -> String {
     }
 }
 
+// imported text must stay inside its own checklist entry, including in Markdown readers that allow HTML
+fn markdown_text(text: &str) -> String {
+    let mut out = String::new();
+    for c in one_line(text).chars() {
+        if r"\[]<>*_`~&|#!".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
 fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -735,25 +747,27 @@ impl RevisionPath {
         let title = if self.title.trim().is_empty() {
             "Revision path".to_string()
         } else {
-            one_line(&self.title)
+            markdown_text(&self.title)
         };
         let mut out = format!("# {title}\n\n");
         for (index, step) in self.steps.iter().enumerate() {
             let tick = if index < self.position { "x" } else { " " };
             let text = match step {
                 Step::Read { heading, page, .. } => {
-                    format!("Read {} (page {page})", one_line(heading))
+                    format!("Read {} (page {page})", markdown_text(heading))
                 }
                 Step::Review { heading, cards } => match cards.len() {
-                    1 => format!("Review 1 card from {}", one_line(heading)),
-                    n => format!("Review {n} cards from {}", one_line(heading)),
+                    1 => format!("Review 1 card from {}", markdown_text(heading)),
+                    n => format!("Review {n} cards from {}", markdown_text(heading)),
                 },
-                Step::Recap { headings } => format!("Recap {}", list_words(headings)),
+                Step::Recap { headings } => {
+                    format!("Recap {}", markdown_text(&list_words(headings)))
+                }
             };
             out.push_str(&format!("- [{tick}] {text}\n"));
             if let Step::Review { cards, .. } = step {
                 for card in cards.iter().filter_map(|id| deck.card(*id)) {
-                    out.push_str(&format!("    - {}\n", one_line(&card.front)));
+                    out.push_str(&format!("    - {}\n", markdown_text(&card.front)));
                 }
             }
         }
@@ -1242,6 +1256,20 @@ mod tests {
         ] {
             assert_eq!(plain_number(text), number, "{text}");
         }
+    }
+
+    #[test]
+    fn revision_content_stays_text_in_markdown() {
+        let mut deck = Deck::new("Notes");
+        deck.add_card("![photo](x)", "Answer", Some(place(4)), 0);
+        let mut path = RevisionPath::from_document(ItemId("d-1".into()), &doc(), &deck);
+        path.title = "<b>Notes</b>".into();
+        if let Step::Read { heading, .. } = &mut path.steps[0] {
+            *heading = "**bold**".into();
+        }
+        let md = path.to_notion_markdown(&deck);
+        assert!(md.contains(r"\<b\>Notes\</b\>") && md.contains(r"\*\*bold\*\*"));
+        assert!(md.contains(r"\[photo\]") && !md.contains("![photo]"));
     }
 
     #[test]

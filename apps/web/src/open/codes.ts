@@ -1,6 +1,6 @@
 import { limitScale } from "./canvas";
 
-export async function codes(canvas: HTMLCanvasElement) {
+export async function codes(canvas: HTMLCanvasElement, beforeOcr = false) {
   const { width, height } = canvas;
   const pixels = canvas.getContext("2d")?.getImageData(0, 0, width, height).data;
   if (!pixels) return [];
@@ -11,7 +11,21 @@ export async function codes(canvas: HTMLCanvasElement) {
   }
   const reader = await import("@/core/pkg/codes_reader.js");
   await reader.default();
-  return reader.decode(grey, width, height);
+  if (!beforeOcr) return reader.decode(grey, width, height);
+  const scan = reader.scan_codes(grey, width, height);
+  const regions = scan.regions();
+  const values = scan.values();
+  // only this temporary OCR canvas changes. The original picture is kept for the photo reader
+  const context = canvas.getContext("2d")!;
+  context.fillStyle = "#ffffff";
+  for (let i = 0; i < regions.length; i += 4) {
+    // rounding outwards includes the blended pixels left by enlarging a small picture
+    const [left, top, right, bottom] = regions.subarray(i, i + 4);
+    const x = Math.floor(left * width) - 1;
+    const y = Math.floor(top * height) - 1;
+    context.fillRect(x, y, Math.ceil(right * width) + 1 - x, Math.ceil(bottom * height) + 1 - y);
+  }
+  return values;
 }
 
 export async function codeParagraphs(bytes: Uint8Array) {

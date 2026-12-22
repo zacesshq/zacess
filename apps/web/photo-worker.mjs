@@ -1,4 +1,3 @@
-// the model and runtime are only present in the local opt-in build
 import * as ort from "./ort.wasm.min.mjs";
 
 async function load(assets) {
@@ -9,12 +8,21 @@ async function load(assets) {
       throw Error();
     }
   }
-  const [encoder, a, b, wasm, vocab] = assets.map(buffer => new Uint8Array(buffer));
-  const decoder = new Uint8Array(a.length + b.length);
-  decoder.set(a);
-  decoder.set(b, a.length);
-  await verify(encoder, "5e5141ed5f6e05851b1a38b6df85fe17c1dcb779358729fa707f9ee36b7b9dd9");
-  await verify(decoder, "fd0f92d7a012f3dae41e1ac79421aea0ea888b5a66cb3f9a004e424f82f3daed");
+  const join = parts => {
+    const bytes = new Uint8Array(parts.reduce((sum, part) => sum + part.byteLength, 0));
+    let offset = 0;
+    for (const part of parts) {
+      bytes.set(new Uint8Array(part), offset);
+      offset += part.byteLength;
+    }
+    return bytes;
+  };
+  const encoder = join(assets.slice(0,4));
+  const decoder = join(assets.slice(4,6));
+  const wasm = new Uint8Array(assets[6]);
+  const vocab = new Uint8Array(assets[7]);
+  const expected = __DIGESTS__;
+  for (const [i, bytes] of [encoder, decoder, wasm, vocab].entries()) await verify(bytes, expected[i]);
   ort.env.wasm.numThreads = 1;
   ort.env.wasm.wasmBinary = wasm;
   ort.env.wasm.wasmPaths = { mjs: new URL("ort-wasm-simd-threaded.mjs",import.meta.url).href };
@@ -23,7 +31,7 @@ async function load(assets) {
   return { enc, dec, vocab: JSON.parse(new TextDecoder().decode(vocab)) };
 }
 
-// match the trial's bicubic filter, including its wider support when shrinking a picture
+// match the model's bicubic filter, including its wider support when shrinking a picture
 function weights(length) {
   const scale = length / 384;
   const width = Math.max(1,scale);
@@ -69,7 +77,7 @@ self.onmessage = async ({data}) => {
     const ready = performance.now();
     const tensor = input(data.pixels);
     const states = (await enc.run({[enc.inputNames[0]]:tensor}))[enc.outputNames[0]];
-    const ids = [2];
+    const ids = [1];
     while (ids.length < 200) {
       const step = new ort.Tensor("int64", BigInt64Array.from(ids.map(BigInt)),[1,ids.length]);
       const output = await dec.run({input_ids:step,encoder_hidden_states:states});

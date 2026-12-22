@@ -136,9 +136,8 @@ describe("the PDF report", () => {
     const { file, report } = pdf("handout-scan.pdf");
     const { rows, sentences } = await shown(file);
     const text = document.body.textContent ?? "";
-    for (const { message, fix } of report.checks) {
-      expect(text).not.toContain(message);
-      if (fix) expect(text).not.toContain(fix);
+    for (const sentence of report.checks.flatMap(({ message, fix }) => [message, fix]).filter(Boolean)) {
+      expect(text).not.toContain(sentence);
     }
     rows.forEach((row, index) => {
       const { code, params, fix_code } = report.checks[index];

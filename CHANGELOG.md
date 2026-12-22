@@ -6,6 +6,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-22
+
+### Added
+
+- We read Word SmartArt as lists in the browser. Open a Moodle backup (.mbz) or Common Cartridge (.imscc) to read the course outline and its pages.
+- Choose a printed equation in a picture or PDF, check the reading and add it to your document. The first reading downloads about 134 MB. We keep the reader on the device for offline use.
+- Home has a link to start Lecture, so it is one press away on a phone, where the menu keeps five entries.
+
+### Changed
+
+- A browser check walks every page and tool in Chromium and WebKit with reduced motion turned on and fails if anything animates, transitions or scrolls smoothly.
+- The browser build now runs Oxlint on TypeScript and React in continuous integration.
+- We check message keys in sentences with links and buttons. The build checks the page description and the message shown without JavaScript against the catalogue.
+- We check every document quality category even if one disappears from both the fixture list and the baseline.
+- Translators can choose where the licence link, revision step status and document summary go in each sentence. They can also put equation instructions, study goals and translation warnings in the order their language needs.
+- Restoring a backup into a library that already holds some of its documents adds only the new ones. The saved copies stay as they were and we say how many we left alone.
+
+### Fixed
+
+- Sheets keep short rows and read semicolon separators. We use the app language for chart and course labels when the file supplies none. Word equation marks cannot repeat an oversized namespace.
+- In a revision download, titles, headings and card fronts stay plain text. Diagram helpers only open files inside the asset folder. We check font names before writing styles and fall back to the equation source for malformed MathML or unsafe colours.
+- A failed library import leaves the previous library intact, even if storage runs out during a write.
+- Lecture recognises a dark slide after a fade in WebKit.
+- We keep the words beside a QR code without reading its pattern as text.
+- Opening a translation or returning from a study card puts the focus on the right passage. The skip link clears the reading bar and a long equation scrolls in its own space. Bilingual downloads use the same minimum column width as the reader.
+- Keyboard focus on the skip link stays visible in Windows high contrast. We check the reader at 400% zoom with wider text spacing and test recording on a 320 pixel phone.
+- One damaged byte no longer spoils accents in UTF-8 text. Empty Word and HTML files get the empty file message. We recognise PDFs after leading spaces or a byte order mark and reject UTF-16 files with too many damaged characters.
+- Downloads without a file ending open by media type. A PDF found by its contents gets the same accessibility report as one named with a PDF ending.
+- Word pictures keep their descriptions without filling the text limit. We stop before passing more than 500,000 XML elements to the Word reader.
+
 ## [0.7.0] - 2026-12-22
 
 ### Added

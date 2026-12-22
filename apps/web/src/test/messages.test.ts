@@ -88,7 +88,7 @@ function componentTextProps() {
       return [];
     };
     const isText = (type: Node | undefined): boolean => !!type && (type.type === "TSStringKeyword"
-      || (type.type === "TSTypeReference" && /ReactNode$/.test(code.slice(type.start as number, type.end as number)))
+      || (type.type === "TSTypeReference" && code.slice(type.start as number, type.end as number).endsWith("ReactNode"))
       || (type.type === "TSUnionType" && (type.types as Node[]).some(isText)));
     walk(root, (node) => {
       const fn = node.type === "FunctionDeclaration" ? node
@@ -281,7 +281,7 @@ function keysInCalls(code: string) {
   };
   walk(tree(code), (node) => {
     const callee = /CallExpression|NewExpression/.test(node.type) ? calleeName(node) : undefined;
-    if (callee === "t" || callee === "UserError") add((node.arguments as Node[])[0]);
+    if (callee === "t" || callee === "withParts" || callee === "UserError") add((node.arguments as Node[])[0]);
   });
   return found;
 }
@@ -353,14 +353,11 @@ describe("the hard-coded text detector", () => {
   });
 });
 
-// places that join translated pieces in a fixed order, counted per file. Each is due to become one
-// message with slots, so a translation can reorder it. The count may only go down
-const PENDING_JOINS: Record<string, number> = {
-  "components/StudyPage.tsx": 1,
-  "components/Translation.tsx": 1,
-};
-
 describe("the source", () => {
+  it("checks both alternatives of a message with links or buttons", () => {
+    expect(keysInCalls('withParts(flag ? "yes" : "no", {})').map(item => item.key)).toEqual(["yes","no"]);
+  });
+
   it("keeps interface text in the catalogue", () => {
     const found = sources().flatMap(({ file, code }) => literals(code).map(({ line, text, why }) => `${file}:${line} ${why}: ${text}`));
     expect(found, "move each of these into en-GB.json and show it with t()").toEqual([]);
@@ -368,9 +365,7 @@ describe("the source", () => {
 
   it("adds no new separator between translated pieces", () => {
     const found = sources().flatMap(({ file, code }) => joins(code).map((join) => ({ file, ...join })));
-    const count = (file: string) => found.filter((join) => join.file === file).length;
-    const over = found.filter(({ file }) => count(file) > (PENDING_JOINS[file] ?? 0))
-      .map(({ file, line, text, why }) => `${file}:${line} ${why} "${text}"`);
+    const over = found.map(({ file, line, text, why }) => `${file}:${line} ${why} "${text}"`);
     expect(over, "make one message with slots so a translation can choose the order").toEqual([]);
   });
 });

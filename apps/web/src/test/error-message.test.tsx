@@ -13,7 +13,7 @@ vi.mock("@/lib/recordings", async (original) => ({
 }));
 
 // every source file that draws something, read as text, so a new red message cannot skip the shared one
-const sources = import.meta.glob(["../App.tsx", "../components/**/*.tsx", "../lib/**/*.{ts,tsx}"], { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+const sources = import.meta.glob(["../**/*.{ts,tsx}", "!../test/**", "!../core/pkg/**"], { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 
 beforeEach(() => {
   globalThis.indexedDB = new IDBFactory();
@@ -44,7 +44,7 @@ describe("the shared error message", () => {
     const offenders = Object.entries(sources)
       .filter(([file]) => file !== "../components/ErrorMessage.tsx")
       .flatMap(([file, text]) => text.split("\n").map((line, index) => ({ where: `${file}:${index + 1}`, line: line.trim() })))
-      .filter(({ line }) => made.test(line) && !allowed.some((ok) => line.includes(ok)))
+      .filter(({ line }) => made.test(allowed.reduce((rest, ok) => rest.replace(ok, ""), line)))
       .map(({ where }) => where);
     expect(offenders).toEqual([]);
   });

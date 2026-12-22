@@ -80,7 +80,7 @@ type Task = () => unknown;
 function queuedLocks() {
   const held = new Set<string>();
   const waiting: { name: string; go: () => boolean }[] = [];
-  const settleQueue = () => { for (const next of [...waiting]) if (next.go()) waiting.splice(waiting.indexOf(next), 1); };
+  const settleQueue = () => { for (const next of waiting.slice()) if (next.go()) waiting.splice(waiting.indexOf(next), 1); };
   return {
     request(name: string, ...rest: [Task] | [{ mode?: LockMode; signal?: AbortSignal }, Task]) {
       const [options, task] = rest.length === 1 ? [{}, rest[0]] : rest;

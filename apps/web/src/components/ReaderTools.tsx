@@ -34,6 +34,7 @@ export function ToolPanel({ tool, close, contents }: { tool: Tool | null; close:
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => { if (tool && panel.current) panel.current.scrollTop = 0; }, [tool]);
   return (
+    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- the container listens for events from its children without adding another tab stop
     <div ref={panel} className="zc-panel" hidden={!tool} onKeyDown={(event) => {
       // a menu or a field inside may use Escape for itself
       if (event.key === "Escape" && !event.defaultPrevented) close();

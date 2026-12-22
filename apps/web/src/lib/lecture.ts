@@ -289,7 +289,7 @@ export function slideHtml(page: PageInput, number: number, rtl: boolean, standar
   const shift = Math.max(0, top - 2);
   if (shift) root.querySelectorAll("h2, h3, h4, h5").forEach((heading) => {
     const lower = document.createElement(`h${Math.min(6, Number(heading.tagName[1]) + shift)}`);
-    for (const { name, value } of [...heading.attributes]) lower.setAttribute(name, value);
+    for (const { name, value } of heading.attributes) lower.setAttribute(name, value);
     lower.append(...heading.childNodes);
     heading.replaceWith(lower);
   });

@@ -66,7 +66,7 @@ export function StudyPage({ part, saved, go, show, open, download }: Props) {
             {studied.map((row) => {
               const { cards, due, goal } = studyTotal(row);
               return (
-                <DocumentRow key={row.id} row={row} extra={[t("studyTotals", { cards, due }), ...(goal ? [t("studyGoal", goal)] : [])].join(" ")}>
+                <DocumentRow key={row.id} row={row} extra={goal ? t("studyGoal", { cards, due, ...goal }) : t("studyTotals", { cards, due })}>
                   <Button aria-label={t("openCards", { name: row.name })} onClick={() => go({ page: "study", part: partOf(row) })}>{t("openCardsShort")}</Button>
                 </DocumentRow>
               );

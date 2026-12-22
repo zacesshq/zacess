@@ -155,6 +155,7 @@ export function LibraryPage({ saved, open, go, download, missing, visible = true
     <div className="zc-ask">
       <p id="loss">{confirm.all ? t("loseAll", { count: confirm.rows.length }) : t("loseOne", { name: confirm.rows[0].name })}</p>
       <div className="flex flex-wrap gap-2">
+        {/* oxlint-disable-next-line jsx-a11y/no-autofocus -- the person opened this prompt and needs focus on the safe action or the name field */}
         <Button autoFocus onClick={() => leave(confirm.all ? "all" : { id: confirm.rows[0].id, act: "remove" })}>{t("keepLibrary")}</Button>
         <Button disabled={busy} aria-describedby="loss" onClick={async () => {
           const gone = await saved.remove(confirm.rows, confirm.all);
@@ -171,7 +172,7 @@ export function LibraryPage({ saved, open, go, download, missing, visible = true
         <PageLink to={{ page: "home" }} go={go} className="zc-link-button"><FilePlus2 aria-hidden="true" />{t("addDocument")}</PageLink>
       </div>
       {missing && <p role="alert" className="zc-notice">{t("missingCopy")}</p>}
-      <p role="status" className="empty:hidden">{saved.notice && t(saved.notice)}</p>
+      <p role="status" className="empty:hidden">{saved.notice && t(saved.notice, { count: saved.skipped })}</p>
       {error && <ErrorMessage>{reason(error)}</ErrorMessage>}
       {saved.rows && recordings.rows && !anything ? <p>{t("emptyLibrary")}</p> : anything && <>
         <div className="zc-find">
@@ -209,6 +210,7 @@ export function LibraryPage({ saved, open, go, download, missing, visible = true
                   if (await saved.rename(row, edit.name)) leave({ id: row.id, act: "rename" });
                 }}>
                   <label htmlFor="entry-name" className="font-bold">{t("entryName")}</label>
+                  {/* oxlint-disable-next-line jsx-a11y/no-autofocus -- the person opened this prompt and needs focus on the safe action or the name field */}
                   <input autoFocus required id="entry-name" autoComplete="off" className="min-h-11 min-w-0 rounded-md border-2 bg-bg p-2" value={edit.name}
                     onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
                   <div className="flex flex-wrap gap-2">

@@ -674,13 +674,15 @@ impl Library {
             deleted_at: None,
             current_version: 1,
         };
-        self.insert_item(&info, &[(1, now, content.to_string())])?;
+        let tx = self.conn.transaction()?;
+        Self::insert_item(&tx, &info, &[(1, now, content.to_string())])?;
+        tx.commit()?;
         Ok(id)
     }
 
     /// Inserts an item with its versions as given, which imports use to keep ids and times.
-    pub(crate) fn insert_item(
-        &mut self,
+    fn insert_item(
+        tx: &rusqlite::Transaction<'_>,
         info: &ItemInfo,
         versions: &[(u32, i64, String)],
     ) -> Result<()> {
@@ -688,7 +690,6 @@ impl Library {
         let (created_at, updated_at, deleted_at) =
             (info.created_at, info.updated_at, info.deleted_at);
         let current = versions.iter().map(|v| v.0).max().unwrap_or(1);
-        let tx = self.conn.transaction()?;
         tx.execute(
             "INSERT INTO items (id, kind, title, created_at, updated_at, deleted_at, current_version)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
@@ -700,7 +701,6 @@ impl Library {
                 params![id.0, number, saved_at, content_hash(content), content],
             )?;
         }
-        tx.commit()?;
         Ok(())
     }
 

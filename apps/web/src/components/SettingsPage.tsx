@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { decimal, t } from "@/i18n";
+import { decimal, t, withParts } from "@/i18n";
 import { COPYRIGHT_FROM, REPO, SITE, copyrightYears, footerLinks } from "@/lib/site";
 import { partNamed, settingsParts as parts, type Part, type Route } from "@/lib/usePages";
 import { PageLink } from "./Shell";
@@ -32,8 +32,9 @@ export function SettingsPage({ part, go, contents, privacy }: { part?: string; g
       <h2 className="text-xl font-bold">{t("about")}</h2>
       <p>{privacy}</p>
       <p>
-        {t("copyright", { years: copyrightYears(COPYRIGHT_FROM) })}{" "}
-        <a className="inline-flex min-h-11 items-center underline underline-offset-2" href={`${REPO}/blob/main/LICENSE`} rel="noreferrer">{t("licenceName")}</a>.
+        {withParts("copyright", { years: copyrightYears(COPYRIGHT_FROM),
+          licence: <a className="inline-flex min-h-11 items-center underline underline-offset-2" href={`${REPO}/blob/main/LICENSE`} rel="noreferrer">{t("licenceName")}</a>,
+        })}
       </p>
       <nav aria-label={t("footer")}>
         <ul className="m-0 grid list-none gap-1 p-0">

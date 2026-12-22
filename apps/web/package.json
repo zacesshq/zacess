@@ -1,6 +1,6 @@
 {
   "name": "@zacess/web",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -12,6 +12,7 @@
     "preview": "vite preview --port 4174 --strictPort",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "lint": "oxlint --deny-warnings src *.ts",
     "check:browser": "node scripts/check-browser.mjs"
   },
   "dependencies": {
@@ -34,6 +35,7 @@
     "jszip": "3.10.2",
     "lucide-react": "^1.91.0",
     "mammoth": "^1.13.1",
+    "onnxruntime-web": "1.31.1",
     "pdfjs-dist": "^6.5.438",
     "radix-ui": "^1.8.4",
     "react": "^19.3.1",
@@ -55,6 +57,7 @@
     "axe-core": "^4.14.1",
     "fake-indexeddb": "^6.2.9",
     "jsdom": "^31.2.0",
+    "oxlint": "1.99.0",
     "playwright": "^1.66.0",
     "tailwindcss": "^4.3.3",
     "typescript": "~7.0",

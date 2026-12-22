@@ -178,7 +178,8 @@ jobs:
     name: Browser version
     runs-on: ubuntu-latest
     # OCR in the browser check takes about a minute on its own
-    timeout-minutes: 15
+    # photo maths runs in two browsers, so the browser checks alone take about 11 minutes
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -207,6 +208,7 @@ jobs:
             cargo clippy -p zacess-readers --no-default-features --features "$feature" --target wasm32-unknown-unknown -- -D warnings
           done
       - run: npm ci
+      - run: npm run lint -w apps/web
       - name: Build the core and the app
         run: npm run build -w apps/web
       - name: Test the app, with axe on the main screens
@@ -216,6 +218,7 @@ jobs:
           npx --no playwright install --with-deps chromium webkit
           node apps/web/scripts/check-photo.mjs
           node apps/web/scripts/check-pages.mjs
+          node apps/web/scripts/check-motion.mjs
           node apps/web/scripts/check-browser.mjs
           node apps/web/scripts/check-local.mjs
           node apps/web/scripts/check-offline.mjs

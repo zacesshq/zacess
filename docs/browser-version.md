@@ -217,7 +217,19 @@ has its own packaged files.
 
 The recognition engine loads separately. We use Tesseract's existing IndexedDB
 entry for each language. We leave language downloads out of the app cache.
-Optional picture equation files have their own controls.
+Open a document and choose **Read a printed equation in a picture**. Choose a page or picture and
+draw a box around the equation or enter its position and size in pixels. The first time you press
+**Read this as an equation** we fetch about 134 MB from the same site. We check the data before
+using it and keep it in this browser if storage allows. Your pictures stay on the device.
+
+Check the signs against the picture before accepting. You can edit the LaTeX, step through the
+reading or discard it. An accepted equation goes at the end of the document. Choose **Remove the
+equation reader from this device** to clear the saved model. The clipper extension does not bundle
+the model.
+
+The browser also reads Word SmartArt, Moodle backups (`.mbz`) and Common Cartridge files
+(`.imscc`). We list course files by name and read pages in the course outline. We do not open
+the attachments or follow their links.
 
 To retire the worker in a later release, stop registering it in the new page
 and serve a small replacement at the same `sw.js` address and scope. Let it

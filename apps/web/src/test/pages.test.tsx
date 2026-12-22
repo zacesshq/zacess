@@ -21,6 +21,15 @@ describe("pages", () => {
     }
   });
 
+  it("starts Lecture from Home, since the phone menu has no room for it", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const main = screen.getByRole("main");
+    await user.click(within(main).getByRole("link", { name: "Read the slides in a lecture" }));
+    expect(location.hash).toBe("#lecture");
+    expect(title()).toHaveFocus();
+  });
+
   it("keeps an open document while another page is shown and says it is not saved", async () => {
     const user = userEvent.setup();
     render(<App />);

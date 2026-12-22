@@ -37,7 +37,7 @@ function describe(step: EquationStep): string {
   const { index, of: total, has_parts } = step.position;
   const names = { role: t(role), index, total };
   const where = place ? t("partPlace", { ...names, place: t(place) }) : t("partIs", names);
-  return has_parts ? `${where} ${t("partInside")}` : where;
+  return has_parts ? t("partInside", { where }) : where;
 }
 
 /** Walks the equations of a document one part at a time, from the keyboard or with buttons. */
@@ -129,9 +129,11 @@ export function Equations({ equations, chosen, show, say }: Props) {
           <>
             <p className="m-0 font-bold">{t("equationOf", { number: at + 1, total: equations.length })}</p>
             {/* the arrow keys belong to the equation here, so screen readers are told to pass them on */}
+            {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the application role passes arrow keys to the equation */}
             <div
               ref={stage}
               role="application"
+              // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the equation needs a tab stop for keyboard navigation
               tabIndex={0}
               aria-label={t("equationDrawn")}
               aria-roledescription={t("equationRole")}

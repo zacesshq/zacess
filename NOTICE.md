@@ -8,6 +8,32 @@ Anyone can use, study, modify and self-host Zacess. Anyone who runs a modified v
 
 Zacess depends on open-source packages that are pulled in at build time and are not vendored into this repository, apart from the font listed below. Each is distributed under its own licence by its own authors. The main ones are:
 
+### Printed equations
+
+We distribute [Pix2Text MFR 1.5](https://huggingface.co/breezedeus/pix2text-mfr-1.5/tree/1cef9f0bdcd6a4c63df7de1311fb0894593340cc) and its decoding table under the MIT licence. The browser runs the model locally using [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) under the same licence.
+
+Copyright (c) 2022 BreezeDeus (Pix2Text)
+
+Copyright (c) Microsoft Corporation (ONNX Runtime)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
 ### Accessibility checks
 
 We use [Zacess Checks](https://github.com/zacesshq/checks) under Apache-2.0.

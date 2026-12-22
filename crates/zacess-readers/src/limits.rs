@@ -261,10 +261,9 @@ fn every_sheet_format_becomes_a_captioned_table() {
 }
 
 #[test]
-fn a_ragged_text_sheet_is_an_error_not_a_shorter_table() {
-    // a row with an extra cell would shift every column, so the reading error reaches the caller
-    let csv = error(read_sheet(b"A,B\n1,2,3\n4,5", "csv", "M"));
-    assert!(csv.contains("3 fields"), "{csv}");
+fn ragged_csv_rows_keep_every_cell_and_tsv_stays_strict() {
+    let csv = read_sheet(b"A,B\n1,2,3\n4,5", "csv", "M").unwrap();
+    assert!(csv.contains("<tr><td>1</td><td>2</td><td>3</td></tr><tr><td>4</td><td>5</td></tr>"));
     let tsv = error(read_sheet(b"A\tB\n1\t2\t3\n4\t5", "tsv", "M"));
     assert!(tsv.contains("3 fields"), "{tsv}");
 }
@@ -274,7 +273,6 @@ fn a_sheet_over_a_quarter_of_a_million_cells_is_refused() {
     let row = vec!["a"; 500].join(",");
     let full = vec![row.as_str(); 500].join("\n");
     read_sheet(full.as_bytes(), "csv", "M").unwrap();
-    // a ragged row is a reading error of its own, so the extra cells come as a whole row
     let over = format!("{full}\n{row}");
     assert_eq!(
         error(read_sheet(over.as_bytes(), "csv", "M")),

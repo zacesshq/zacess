@@ -172,7 +172,7 @@ cannot wander off. When a session is loaded again the content is rebuilt from th
 | `duplicate_below` | 0.01 | Hash distance at or below which frames are the same state |
 | `new_above` | 0.30 | Hash distance at or above which frames are different slides |
 | `near_duplicate_below` | 0.05 | When the content cannot be compared, closer than this is a repeat |
-| `edge_floor` | 10 | Grey levels of edge that count as content |
+| `edge_floor` | 12 | Grey levels of edge that count as content |
 | `mask_pool` | 4 | How much coarser than the frame the content is looked at |
 | `change` | see text | Band comparison: repeat under 15%, new slide over 60% gone, shift up to 8 cells, a band of 200 cells that appears or goes is a change |
 | `min_contrast` | 4 | A frame flatter than this is a lens cap |

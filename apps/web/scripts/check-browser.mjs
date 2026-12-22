@@ -73,7 +73,10 @@ async function openFile(page, path, expectText, timeout = 30_000) {
   await page.getByTestId("file-input").setInputFiles(path);
   try {
     // the status names the file, so text left from the previous document cannot satisfy the wait
-    await page.getByText(`Opened ${basename(path)}.`, { exact: true }).waitFor({ timeout });
+    const opened = page.getByText(`Opened ${basename(path)}.`, { exact: true });
+    const failed = page.getByRole("alert").filter({ hasText: basename(path) });
+    await opened.or(failed).first().waitFor({ timeout });
+    if (await failed.isVisible()) throw new Error(await failed.innerText());
     await page.locator(".zc-view").getByText(expectText, { exact: false }).first().waitFor({ timeout: 5_000 });
   } catch (error) {
     // say what the page showed instead, so a failure on another machine can be read from the log
@@ -121,9 +124,14 @@ async function pictureCodes(page, label) {
   const pictures = [["lesson.png", "https://example.org/lesson", ["https://example.org/lesson"]], ["room.png", "ROOM42", []]];
   for (const [file, value, links] of pictures) {
     await openFile(page, join(repo, "tests/fixtures", file), value, 120_000);
-    const words = await page.locator(".zc-view .zc-doc").innerText();
+    const words = await page.locator(".zc-view .zc-doc").evaluate(doc => {
+      // the link announces a new tab separately from the words read from the picture
+      const copy = doc.cloneNode(true);
+      copy.querySelectorAll(".zc-link .zc-sr").forEach(hint => hint.remove());
+      return copy.textContent;
+    });
     const found = await page.locator(".zc-view .zc-doc a").evaluateAll((all) => all.map((a) => a.getAttribute("href")));
-    if (words.split(/\s+/).filter((word) => word === value).length !== 1 || found.join() !== links.join()) {
+    if (words.trim() !== value || found.join() !== links.join()) {
       fail(`${label}: ${file} showed ${JSON.stringify(words)} with links ${JSON.stringify(found)} instead of its code ${value} once`);
     }
   }
@@ -154,7 +162,7 @@ async function session(scheme, width) {
   const readers = new Set();
   context.on("request", (request) => {
     const url = new URL(request.url());
-    const reader = url.pathname.match(/(sheet|rich|codes|package)_reader_bg.*wasm$/);
+    const reader = url.pathname.match(/(sheet|rich|codes|package|course)_reader_bg.*wasm$/);
     // installation saves static files without starting the corresponding reader
     if (reader && !request.serviceWorker()) readers.add(reader[1]);
     if (url.pathname.endsWith(".traineddata.gz")) models.push(url.pathname.split("/").pop());
@@ -245,9 +253,17 @@ async function session(scheme, width) {
       await noSideways(page, ext);
     }
     await charts(page, label);
-    if (readers.size !== 4) fail("missing reader request");
+    if (readers.has("course")) fail("the course reader loaded early");
+    for (const [file, words] of [["diagram.docx","Term two"], ["moodle.mbz","Signals and Systems"], ["cartridge.imscc","Control Engineering"]]) {
+      await openFile(page, join(repo,"tests/fixtures",file), words);
+    }
+    if (readers.size !== 5) fail("missing reader request");
     await openFile(page, join(repo, "tests/fixtures/slides-signals.pdf"), "Fourier");
     console.log("  opened a PDF through its text layer");
+    await page.getByTestId("file-input").setInputFiles({
+      name:"download.txt", mimeType:"text/plain", buffer:readFileSync(join(repo,"tests/fixtures/slides-signals.pdf")),
+    });
+    await page.getByText("Opened download.txt.", {exact:true}).waitFor();
     const report = page.getByRole("region", { name: "PDF accessibility" });
     const toggle = report.locator("summary");
     await toggle.focus();
@@ -538,10 +554,52 @@ async function touchSession(engine, device, scheme) {
   await browser.close();
 }
 
+async function slideEvents(engine) {
+  const player = engine === chromium ? browser : await engine.launch();
+  try {
+    const page = await player.newPage();
+    await page.goto(dev.resolvedUrls.local[0]);
+    const dir = join(repo, "tests/fixtures/slides");
+    const { frames } = JSON.parse(readFileSync(join(dir, "frames.json"), "utf8"));
+    const events = await page.evaluate(async pictures => {
+      const { loadCore, LectureSlides } = await import("/src/core/index.ts");
+      await loadCore();
+      const slides = new LectureSlides();
+      const { grabFrame } = await import("/src/lib/lecture.ts");
+      const canvases = { full: document.createElement("canvas"), small: document.createElement("canvas") };
+      try {
+        for (const [index, src] of pictures.entries()) {
+          const image = new Image();
+          image.src = src;
+          await image.decode();
+          // the same camera path runs in WebKit without a fake video device
+          Object.assign(image, { videoWidth: image.width, videoHeight: image.height, readyState: 4 });
+          slides.pushFrame(String(index), grabFrame(image, canvases).pixels, new Date(1000 * index));
+        }
+        slides.finish();
+        return slides.events().map(event => event.outcome);
+      } finally {
+        slides.free();
+      }
+    }, frames.map(({file}) => "data:image/jpeg;base64," + readFileSync(join(dir, file)).toString("base64")));
+    await page.close();
+    // a camera needs two frames to confirm each change. The file list describes single photographs
+    const expected = ["pending", "new_slide", "duplicate", "duplicate", "duplicate", "pending", "new_slide",
+      "pending", "build", "pending", "build", "pending", "pending", "new_slide", "unusable", "revisit", "revisit"];
+    if (events.length !== expected.length) fail(engine.name() + " missing slide events");
+    events.forEach((outcome, i) => {
+      if (outcome !== expected[i]) fail([engine.name(), frames[i]?.file, outcome, "expected", expected[i]].join(" "));
+    });
+  } finally {
+    if (player !== browser) await player.close();
+  }
+}
+
 async function testLocales() {
   const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 390, height: 844 } });
   try {
     await dev.listen();
+    for (const engine of [chromium, webkit]) await slideEvents(engine);
     await page.goto(dev.resolvedUrls.local[0]);
     await openFile(page, join(web, "src/test/fixtures/notes.md"), "Any periodic signal");
     for (const [code, dir, label] of [["en-XA", "ltr", "Chöösë"], ["ar-XB", "rtl", "esoohC"], ["en-GB", "ltr", "Choose"]]) {

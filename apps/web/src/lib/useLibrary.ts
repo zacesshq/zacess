@@ -12,6 +12,8 @@ export function useLibrary(open: Entry | null, update: (entry: Entry | null) => 
   const [rows, setRows] = useState<Entry[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<MessageKey | null>(null);
+  // how many copies a restore left alone because they were already saved
+  const [skipped, setSkipped] = useState(0);
   const [error, setError] = useState<Error | null>(null);
 
   useEffect(() => {
@@ -26,6 +28,7 @@ export function useLibrary(open: Entry | null, update: (entry: Entry | null) => 
     setBusy(true);
     setError(null);
     setNotice(null);
+    setSkipped(0);
     try {
       await task();
       return true;
@@ -38,23 +41,24 @@ export function useLibrary(open: Entry | null, update: (entry: Entry | null) => 
     }
   }
 
-  async function write(entries: Entry[], message: MessageKey) {
+  async function write(entries: Entry[], message: MessageKey, skipped?: { count: number }) {
     const keep = navigator.storage?.persist?.().catch(() => false);
-    const next = await library({ put: entries });
+    const next = await library({ put: entries, skipped });
     setRows(next);
     const item = entries[0];
     if (item && (item.id === current.current?.id || message === "librarySaved")) update(next.find((e) => e.id === item.id)!);
-    setNotice(await keep ? message : "libraryTemporary");
+    if (skipped) setSkipped(skipped.count);
+    setNotice(await keep ? (skipped?.count ? "libraryImportedSkipped" : message) : "libraryTemporary");
   }
 
   // the place moves on by itself while reading, so a change to something else must not put an old one back
   const placed = (row: Entry) => ({ ...row, place: rows?.find((other) => other.id === row.id)?.place ?? row.place });
 
   return {
-    rows, busy, notice, error,
+    rows, busy, notice, skipped, error,
     save: (row: Entry) => run(() => write([row], "librarySaved")),
     rename: (row: Entry, name: string) => run(() => write([{ ...placed(row), name: name.trim() }], "libraryRenamed")),
-    bringBack: (read: () => Promise<Entry[]>) => run(async () => write(await read(), "libraryImported")),
+    bringBack: (read: () => Promise<Entry[]>) => run(async () => write(await read(), "libraryImported", { count: 0 })),
     study: (row: Entry, action: object) => run(async () => {
       const { state } = JSON.parse(study(row, action));
       await write([{ ...placed(row), study: state }], "studySaved");

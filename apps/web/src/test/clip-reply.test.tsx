@@ -22,13 +22,14 @@ function body(html: string) {
 }
 
 function refusal(reply: unknown): string {
+  let error: unknown;
   try {
     readReply(reply, ID);
   } catch (cause) {
-    expect(cause).toBeInstanceOf(UserError);
-    return reason(cause);
+    error = cause;
   }
-  throw new Error("the reply was read");
+  expect(error).toBeInstanceOf(UserError);
+  return reason(error);
 }
 
 /** Settles to the outcome. It is "waiting" when nothing has happened after a few turns of the event loop. */

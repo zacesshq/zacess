@@ -66,7 +66,7 @@ plural form the language does not have. A missing message is
 listed and falls back to English. A missing plural form is listed too and shows that message's own
 `other` form. In development and tests `t()` throws for an unknown key or a missing slot value. A
 production build shows the key or leaves the slot empty instead.
-Run `npm run build`, `npm test` and `node apps/web/scripts/check-browser.mjs`. In development, switch language
+Run `npm run lint -w apps/web`, `npm run build`, `npm test` and `node apps/web/scripts/check-browser.mjs`. In development, switch language
 with a document open and check the page direction, focus and spoken controls.
 
 ## Reporting a problem

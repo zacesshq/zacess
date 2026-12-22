@@ -1,6 +1,6 @@
 import { readLanguage, type Language } from "@/open/languages";
 import { locale, locales, t } from "@/i18n";
-import { useCallback, useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useEffectEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   checkProfile,
   defaultProfile,
@@ -29,7 +29,7 @@ import { revealSentence } from "@/lib/scroll";
 import { VIEW_SCOPE, type ReadingViewHandle } from "@/components/ReadingView";
 
 
-declare const __PHOTO__: boolean;
+
 
 const WIDE = "(min-width: 64rem)";
 
@@ -214,7 +214,10 @@ export function useReaderSession(shown: (saved?: Entry) => void) {
           if (current()) setProgress(p);
         }, documentLanguage);
         if (!current()) return;
-        if (__PHOTO__) result.file = file;
+        if (!pasted && result.document.source.format === "pdf" && kindOf(file) !== "pdf") {
+          setPdf({ file, sequence: token });
+        }
+        result.file = file;
         show(result);
         setProgress({ message: () => t("opened", { name: file.name }), fraction: 1 });
       } catch (e) {
@@ -243,7 +246,8 @@ export function useReaderSession(shown: (saved?: Entry) => void) {
     }, (cause) => {
       if (sequence === latest.current) setError({ cause });
     });
-    return () => { latest.current++; };
+    const counter = latest;
+    return () => { if (sequence === counter.current) counter.current++; };
   }, [show]);
 
   const paste = (text: string, html: string | null) => {
@@ -281,6 +285,7 @@ export function useReaderSession(shown: (saved?: Entry) => void) {
     if (!document_) return null;
     if (!translation || sides === "original") return readingHtml(document_, standard);
     return translationHtml(document_, translation.to, standard, sides === "both");
+  // oxlint-disable-next-line react/exhaustive-deps -- the translated words change through the catalogue when the language changes
   }, [document_, standard, translation, sides, language]);
 
   // what to come back to once the other language is drawn
@@ -304,7 +309,7 @@ export function useReaderSession(shown: (saved?: Entry) => void) {
     query?.addEventListener?.("change", change);
     return () => query?.removeEventListener?.("change", change);
   }, []);
-  useEffect(() => {
+  const restorePlace = useEffectEvent(() => {
     const back = kept.current;
     const content = view.current?.root();
     kept.current = null;
@@ -315,8 +320,9 @@ export function useReaderSession(shown: (saved?: Entry) => void) {
     const rect = sentence.range?.getBoundingClientRect?.() ?? sentence.block.getBoundingClientRect();
     window.scrollBy({ top: rect.top - back.spot.top, behavior: "auto" });
     if (back.resume) reader.play();
-    // only a new drawing of the text has a place to restore
-  }, [html]);
+  });
+  // only a new drawing of the text has a place to restore
+  useEffect(() => restorePlace(), [html]);
   const turnTo = (next: typeof layout, event: React.MouseEvent) => {
     // a keyboard or screen reader press moves on to the passage. A tap leaves the button under the finger
     keepPlace(event.detail === 0);

@@ -61,8 +61,9 @@ export function pictureSource(raw: string) {
       (_, before, group, digit) => before + "\\sqrt[" + (group || digit) + "]");
   // two numbers with a wide space between them are two numbers, never one
   if (lost || new RegExp(String.raw`\d\s*(?:\\[,;:]\s*)*${wide}\s*\d`).test(source)) return null;
-  // some printed matrices come back as stacked numbers or repeated thin spaces without cell marks
-  if (/\\atop\b|\d\s*\\[,;:]\s*\\[,;:]\s*\d/.test(source)) return null;
+  // some printed matrices come back as stacked numbers or as terms parted by repeated thin spaces
+  // without cell marks, fractions included, so the cells would be lost
+  if (/\\atop\b|[\w}]\s*(?:\\[,;:]\s*){2,}(?=\d|[a-zA-Z]|\\(?:frac|sqrt|left)\b|\{)/.test(source)) return null;
   // an unbraced fraction takes two separate arguments
   if (!/\\frac\s*\d/.test(source)) source = source.replace(/(\d)\s+(?=[.\d])|(\.)\s+(?=\d)/g, "$1$2");
   if (/\\begin\s*\{(?!matrix\})/.test(source)) return null;

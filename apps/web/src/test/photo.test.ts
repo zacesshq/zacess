@@ -38,6 +38,8 @@ it("keeps every column of a table or refuses the reading", () => {
   expect(pictureSource("( \\textsc { } 7 \\textrm { } 8 \\textrm { } 9 )")).toBeNull();
   expect(pictureSource("( 7 \\, \\enskip 8 )")).toBeNull();
   expect(pictureSource("( \\, 7 \\, \\, 8 \\, \\, 9 \\, )")).toBeNull();
+  // what Chromium on Linux read for a 2 by 2 matrix of a number and fractions
+  expect(pictureSource("\\left( \\, 1 \\, \\, \\frac { 2 } { 3 } \\, \\, \\frac { 1 } { 4 } \\, \\right)")).toBeNull();
   expect(pictureSource("\\left( 1 \\ \\, 2 \\atop 3 \\ \\, 4 \\right)")).toBeNull();
   // what it wrote for a pair of brackets with nothing between them
   expect(pictureSource("( \\begin{array} { l } { \\ ) } \\\\ \\end{array}")).toBeNull();

@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "@/App";
-import { openFixture, reading } from "./helpers";
+import { t } from "@/i18n";
+import { fixture, openFixture, reading } from "./helpers";
 
 describe("opening documents", () => {
   it("opens a Markdown file into headings, paragraphs and a list", async () => {
@@ -62,6 +63,15 @@ describe("opening documents", () => {
     expect(alert).toHaveTextContent("Choose a PDF");
   });
 
+  it("explains a damaged file in its own words, never the library's", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const whole = new Uint8Array(await fixture("week3.docx").arrayBuffer());
+    await user.upload(screen.getByTestId("file-input"), new File([whole.slice(0, Math.floor(whole.length / 2))], "week3.docx"));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(t("failed", { name: "week3.docx", reason: t("readError") }));
+  });
+
   it("announces progress politely while opening", async () => {
     const user = userEvent.setup();
     render(<App />);
@@ -78,9 +88,9 @@ describe("opening one file after another", () => {
     render(<App />);
     let release: (() => void) | undefined;
     const slow = new File(["# Slow file"], "slow.md", { type: "text/markdown" });
-    // the first file's text arrives only after the second file has opened
-    Object.defineProperty(slow, "text", {
-      value: () => new Promise<string>((done) => (release = () => done("# Slow file"))),
+    // the first file's bytes arrive only after the second file has opened
+    Object.defineProperty(slow, "arrayBuffer", {
+      value: () => new Promise<ArrayBuffer>((done) => (release = () => done(new TextEncoder().encode("# Slow file").buffer))),
     });
     const input = screen.getByTestId("file-input");
     await user.upload(input, slow);

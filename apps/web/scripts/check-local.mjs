@@ -109,6 +109,9 @@ async function studyProof(page, engine) {
   assert.equal(await page.evaluate(() => document.activeElement.textContent), "Show answer");
   await page.keyboard.press("Enter");
   await button(page, "Good").waitFor();
+  // the answer takes the focus, so a screen reader reads it out as a paragraph
+  assert.equal(await page.evaluate(() => document.activeElement.tagName), "P");
+  assert.match(await page.locator(":focus").ariaSnapshot(), /paragraph: "Answer: /);
   await audit(page, "study");
   await page.getByLabel("Number of cards to review").fill("1");
   await press("Save goal");

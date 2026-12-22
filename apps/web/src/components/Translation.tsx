@@ -7,6 +7,7 @@ import { openPasted } from "@/open/clip";
 import { languageName, languages, readLanguage, type Language } from "@/open/languages";
 import { Button } from "./ui/button";
 import { NativeSelect } from "./ui/native-select";
+import { ErrorMessage } from "./ErrorMessage";
 
 /** A translation being laid beside the document. A text past the last passage has no place yet. */
 interface Draft {
@@ -119,7 +120,7 @@ export function Translation({ document, language, translation, onChange }: Props
       <h2 ref={summary} id={`${ids}-title`} tabIndex={-1} className="text-xl font-bold">{t("translationHeading")}</h2>
       <div className="grid min-w-0 gap-3">
         <p role="status" className="empty:hidden">{progress ? progress.message() : notice}</p>
-        {error ? <p role="alert" className="font-bold text-danger">{reason(error)}</p> : null}
+        {error ? <ErrorMessage>{reason(error)}</ErrorMessage> : null}
         {draft && other ? (
           <div className="grid min-w-0 gap-3">
             <h3 ref={heading} tabIndex={-1} className="font-bold">{t("pairsHeading")}</h3>

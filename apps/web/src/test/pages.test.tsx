@@ -11,7 +11,7 @@ describe("pages", () => {
   it("shows one page at a time, names the tab and moves the focus to the heading", async () => {
     const user = userEvent.setup();
     render(<App />);
-    for (const [name, address] of [["Library", "#library"], ["Recordings", "#recordings"], ["Study", "#study"], ["Settings", "#settings"], ["Home", "#home"]]) {
+    for (const [name, address] of [["Library", "#library"], ["Recordings", "#recordings"], ["Lecture", "#lecture"], ["Study", "#study"], ["Settings", "#settings"], ["Home", "#home"]]) {
       await user.click(menu().getByRole("link", { name }));
       expect(location.hash).toBe(address);
       expect(title()).toHaveFocus();

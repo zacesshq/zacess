@@ -23,22 +23,49 @@ Thank you for helping make reading accessible. This guide covers how work moves 
   without it staying one step away.
 - **Rust** code passes `cargo fmt`, `cargo clippy -- -D warnings` and `cargo test`.
 - **TypeScript** code passes the type check, lint and tests.
-- **Python** workers pass `ruff` and `pytest`.
+- **Python** workers are not started yet. Once they exist they pass `ruff` and `pytest`.
 - Documentation uses UK English.
 
 ## Translating the browser interface
 
-We keep the source text in `apps/web/src/i18n/en-GB.json`. Add a descriptive key there and call
-`t("chooseAFile")` from `@/i18n` for each label, including screen reader text. Keep a sentence
-together. For example, `t("opened", { name: file.name })` fills the `{name}` slot as plain text.
-For counts, give the key an object with `one` and `other` forms and pass `{ count }`.
-Use the number and date helpers in `i18n/index.ts` for units and years. Keep document content
-separate. For a long-running task, translate its status when it appears on screen.
+We keep the source text in `apps/web/src/i18n/en-GB.json`. Add a descriptive key there beside
+related keys and call `t("chooseAFile")` from `@/i18n` for each label, including screen reader
+text. Keep a sentence together: never join translated pieces with a separator such as " · " or a
+space, since another language may need another order. For example, `t("opened", { name: file.name })`
+fills the `{name}` slot as plain text. Facts that each stand alone, such as those under a saved
+copy, are joined with `t("factsSeparator")` so a translation picks the mark. For counts, give the
+key an object with `one` and `other` forms and pass `{ count }`. Every form keeps the same slots,
+except that a form used for exactly one number may say it in words. Use the number and date
+helpers in `i18n/index.ts` for units and years. Keep document content separate. For a
+long-running task, translate its status when it appears on screen.
 
-For a new language, copy the English file to a file named after its language tag. Keep the keys and
-placeholders. Supply the plural forms that language needs, including `other`. Add a language name
-to the catalogue and register the file, name key and `ltr` or `rtl` direction in `locales` in
-`i18n/index.ts`. Missing messages fall back to English. The development server generates accented and right-to-left test locales. The production build hides the picker when only English is available.
+The words in `apps/web/index.html` (the page description, the text shown while the app starts and
+the message shown without JavaScript) are `{{t:key}}` slots that the build fills from the same
+catalogue. `apps/web/public/manifest.webmanifest` keeps fixed English text and `"lang": "en-GB"`, so
+an installed app shows its English name and description in every language.
+
+For a new language, copy the English file to a file named after its canonical language tag, such as
+`pt-BR.json`. Save it as UTF-8 without a byte order mark. Keep the keys and placeholders. Supply
+every plural form that language needs, including `other`: a number whose form is missing shows the
+`other` form instead, which is wrong in a language such as Polish. Add a language name to the
+catalogue and register the file, name key and `ltr` or `rtl` direction in `locales` in
+`i18n/index.ts`. Missing messages fall back to English. The development server generates accented
+and right-to-left test locales. The production build hides the picker when only English is available.
+The catalogue has the shape of the go-i18n v2 JSON format that Weblate reads: flat keys, plain
+strings and plural objects keyed by form. Its slots are written `{name}`, not Go's `{{.Name}}`.
+
+`npm test` checks the catalogue. `messages.test.ts` fails on text written in code, on a key the
+code uses that the catalogue lacks, on a key nothing uses and on a new separator between translated
+pieces. `locales.test.ts` checks every JSON file in `src/i18n` against English and against the
+languages registered in `locales`. It fails a file that is not registered, a registered language
+without a file (apart from the generated test locales), a language registered with other messages
+than its file holds or with the wrong direction, a tag that is not canonical or has no plural
+rules, a byte order mark, an unknown or repeated key, a changed slot, a brace outside a slot
+(unless English writes that brace out, as in a LaTeX command), a message with no visible text and a
+plural form the language does not have. A missing message is
+listed and falls back to English. A missing plural form is listed too and shows that message's own
+`other` form. In development and tests `t()` throws for an unknown key or a missing slot value. A
+production build shows the key or leaves the slot empty instead.
 Run `npm run build`, `npm test` and `node apps/web/scripts/check-browser.mjs`. In development, switch language
 with a document open and check the page direction, focus and spoken controls.
 

@@ -487,7 +487,10 @@ mod tests {
     #[test]
     fn epubcheck_passes_when_it_is_installed() {
         let Ok(jar) = std::env::var("EPUBCHECK_JAR") else {
-            eprintln!("skipped: set EPUBCHECK_JAR to the epubcheck.jar path to run EPUBCheck");
+            crate::test_tools::missing(
+                "epubcheck",
+                "EPUBCHECK_JAR is not set to the path of epubcheck.jar",
+            );
             return;
         };
         let dir = tempfile::tempdir().unwrap();

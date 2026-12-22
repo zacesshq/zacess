@@ -1,8 +1,11 @@
 # Universal capture
 
-How a web page, a piece of shared or copied text, an image or a file goes straight into the
-library's inbox. The browser extension, the share sheet, the clipboard watcher and the desktop
-shortcut all send the same request to the core. The code is in `crates/zacess-core/src/clip` and
+How a web page, a piece of shared or copied text, an image or a file reaches Zacess. The browser
+extension and a paste in the browser version already send one request to the core. In the apps the
+share sheet, the clipboard watcher and the desktop shortcut will send it too and the core will keep
+each capture in the library's inbox. In the browser version a clip or a paste opens in the reader
+and is saved only when you choose **Save to library**. See
+[In the browser version](#in-the-browser-version). The code is in `crates/zacess-core/src/clip` and
 the inbox in `crates/zacess-core/src/library/clips.rs`. See the
 [roadmap](https://zacess.com/roadmap/).
 
@@ -164,7 +167,7 @@ count, so capturing something again after deleting it keeps it.
 
 Nothing is fetched. The core reads only what the shell passed in: no linked page, image, style sheet
 or script is downloaded. A link note keeps an address without visiting it. Nothing leaves the
-device. Captures are written to the local library like every other item and go no further unless the
+device. In the apps, captures are written to the local library like every other item and go no further unless the
 person syncs or exports them.
 
 | Limit | Size |
@@ -179,8 +182,23 @@ person syncs or exports them.
 | Elements and text pieces in one page | 400,000 |
 | Element nesting read | 128 levels, deeper content joins the deepest level kept |
 
-The [browser extension](../apps/extension/README.md) opens the reader packaged with it.
+## In the browser version
+
+The [browser extension](../apps/extension/README.md) opens the reader packaged with it, from the
+toolbar, a keyboard shortcut or the right-click menu.
 We check the sender, version and byte count before decoding the request. Only the new tab
 can collect it. The web reader opens the document directly without storing an inbox item.
-Formatted paste uses the same HTML reader without guessing a source URL. Image paste
-uses local browser recognition. There is no background clipboard access or web share endpoint.
+
+When the extension cannot clip, the reader says why and what to do next. A page the browser keeps
+from extensions, such as its settings, an extension store or its own PDF viewer, gets one message. A
+selection with no words to read gets another. So does a clip that is too large. The extension keeps
+a clip for 30 seconds and does not answer a reader with none waiting. A reader opened with no clip
+waiting shows no message and neither does one that is reloaded. A reader that first asks so late that
+a clip would have run out may have lost one, so it says to clip the page again.
+
+Paste text reads the clipboard once, when it is pressed, through the browser's clipboard API. Words,
+a copied web page or a picture open in that one press. When the browser refuses, finds nothing or
+has no way to read the clipboard, the paste box opens instead and says why. A second press while the
+browser is still asking opens the box straight away. Formatted paste uses the same HTML reader without
+guessing a source URL. Image paste uses local browser recognition. There is no background clipboard
+access or web share endpoint.

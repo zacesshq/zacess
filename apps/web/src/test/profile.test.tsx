@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "@/App";
@@ -149,17 +151,44 @@ describe("reading profiles", () => {
 
   it("works when storage refuses every read and write", async () => {
     const user = userEvent.setup();
-    const get = window.localStorage.getItem;
-    const set = window.localStorage.setItem;
-    Object.defineProperty(window.localStorage, "getItem", { configurable: true, value: () => { throw new Error("blocked"); } });
-    Object.defineProperty(window.localStorage, "setItem", { configurable: true, value: () => { throw new Error("blocked"); } });
+    // the methods live on the prototype: defining them on localStorage itself only stores two items
+    const blocked = () => { throw new DOMException("blocked", "SecurityError"); };
+    const get = vi.spyOn(Storage.prototype, "getItem").mockImplementation(blocked);
+    const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation(blocked);
     try {
+      expect(() => window.localStorage.getItem("zacess.profile")).toThrow("blocked");
       render(<App />);
       await user.click(screen.getByRole("radio", { name: "Dyslexia-Friendly" }));
       expect(viewCss()).toContain("letter-spacing: 0.12em");
+      expect(get).toHaveBeenCalled();
+      expect(set).toHaveBeenCalled();
     } finally {
-      Object.defineProperty(window.localStorage, "getItem", { configurable: true, value: get });
-      Object.defineProperty(window.localStorage, "setItem", { configurable: true, value: set });
+      get.mockRestore();
+      set.mockRestore();
+    }
+    expect(window.localStorage.getItem("zacess.profile")).toBeNull();
+  });
+
+  it("works when the browser refuses to hand over storage at all", async () => {
+    // a browser that blocks site data throws as soon as localStorage is reached, before any method is called.
+    // The app is loaded again so that a copy of localStorage kept when a module loads would fail here too
+    const real = Object.getOwnPropertyDescriptor(window, "localStorage");
+    Object.defineProperty(window, "localStorage", {
+      configurable: true,
+      get() { throw new DOMException("blocked", "SecurityError"); },
+    });
+    try {
+      expect(() => window.localStorage).toThrow("blocked");
+      vi.resetModules();
+      const core = await import("@/core");
+      core.loadCoreSync(readFileSync(resolve(import.meta.dirname, "../core/pkg/zacess_wasm_bg.wasm")));
+      const { default: Fresh } = await import("@/App");
+      const user = userEvent.setup();
+      render(<Fresh />);
+      await user.click(screen.getByRole("radio", { name: "Dyslexia-Friendly" }));
+      expect(viewCss()).toContain("letter-spacing: 0.12em");
+    } finally {
+      if (real) Object.defineProperty(window, "localStorage", real);
     }
   });
 });

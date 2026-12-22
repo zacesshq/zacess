@@ -371,11 +371,74 @@ fn list_words(words: &[String]) -> String {
 
 fn csv(text: &str) -> String {
     let text = text.replace('\t', " ");
+    let text = defuse_formula(&text);
     if text.contains([',', '"', '\n', '\r']) {
         format!("\"{}\"", text.replace('"', "\"\""))
     } else {
         text
     }
+}
+
+/// A cell a spreadsheet would run as a formula, with an apostrophe in front so it is shown as text.
+///
+/// A spreadsheet that opens the file treats a cell starting with `=`, `+`, `-` or `@` as a formula,
+/// even after leading spaces or quotes. Full-width and small lookalikes of those signs are caught
+/// too. A cell that starts with a carriage return gets the apostrophe as well (tabs never get here,
+/// `csv` turns them into spaces).
+/// Many locales split a CSV line at `;` as well as `,`, so every piece after a `;` is checked as a
+/// cell of its own: `a;=1+1` becomes `a;'=1+1`. Such a parser does not honour the quotes around a
+/// cell that opens in the middle of its `;` field, so a line break inside the cell ends the row
+/// there and the text after it starts a new one: every piece after a line break is checked too.
+/// A card written from a shared document could carry `=HYPERLINK(...)` either way. A plain signed
+/// number such as `-3.5` is not a formula and is a common answer, so it is left exactly as written.
+fn defuse_formula(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 1);
+    if text.starts_with('\r') {
+        out.push('\'');
+    }
+    for piece in text.split_inclusive([';', '\n', '\r']) {
+        let (body, separator) = match piece.char_indices().last() {
+            Some((at, ';' | '\n' | '\r')) => piece.split_at(at),
+            _ => (piece, ""),
+        };
+        out.push_str(&defuse_piece(body));
+        out.push_str(separator);
+    }
+    out
+}
+
+/// One piece of a cell between separators, defused as `defuse_formula` describes.
+fn defuse_piece(piece: &str) -> String {
+    // zero-width characters and the byte order mark are invisible, so they can hide a sign too
+    let hidden = |c: char| {
+        c.is_whitespace()
+            || matches!(
+                c,
+                '"' | '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{2060}' | '\u{feff}'
+            )
+    };
+    let start = piece.trim_start_matches(hidden);
+    let sign = start.starts_with([
+        '=', '+', '-', '@', '\u{ff1d}', '\u{ff0b}', '\u{ff0d}', '\u{ff20}', '\u{fe66}', '\u{fe62}',
+        '\u{fe63}', '\u{fe6b}', '\u{2212}',
+    ]);
+    if sign && !plain_number(start.trim_end()) {
+        format!("'{piece}")
+    } else {
+        piece.to_string()
+    }
+}
+
+/// A signed decimal such as `-12` or `+0.5`: digits with at most one point and nothing else.
+fn plain_number(text: &str) -> bool {
+    let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
+    let mut parts = digits.splitn(2, '.');
+    let whole = parts.next().unwrap_or("");
+    let fraction = parts.next();
+    let all_digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+    !whole.is_empty()
+        && all_digits(whole)
+        && fraction.is_none_or(|f| !f.is_empty() && all_digits(f))
 }
 
 /// A date as `YYYY-MM-DD` from Unix seconds.
@@ -1074,6 +1137,111 @@ mod tests {
             csv.contains(",\"week 3,maths  signals\",Signals & Systems\n"),
             "tags are one quoted cell and a comma inside a tag never splits it: {csv}"
         );
+    }
+
+    #[test]
+    fn notion_csv_never_starts_a_cell_with_a_formula() {
+        let mut deck = Deck::new("@deck");
+        for (front, back) in [
+            ("=HYPERLINK(\"http://x.example\",\"y\")", "+1+1"),
+            ("  =1+1", "-2+3"),
+            ("\t=SUM(A1)", "@SUM(A1)"),
+            ("\r=1", "-cmd|' /C calc'!A0"),
+            ("\u{ff1d}1+1", "- a dash list item"),
+            ("a;=1+1", "x; @SUM(A1)"),
+            ("\u{ff0b}1", "\rplain"),
+            ("\u{a0}=1", "\u{200b}=1"),
+            ("\u{fe66}1", "\u{2212}5"),
+            ("\"=1+1", "-1;-2"),
+            ("\u{fe6b}x", "\u{feff}=1"),
+        ] {
+            deck.add_card(front, back, None, 0);
+        }
+        deck.add_card("What is 3 - 8?", "-5", None, 0);
+        deck.add_card("And +0.25 written as is?", "+0.25", None, 0);
+        deck.add_card("Ordinary", "x = 2", None, 0);
+        // every sign and invisible character is listed here apart from the code, so dropping
+        // one from the code fails this test
+        let signs = [
+            '=', '+', '-', '@', '\u{ff1d}', '\u{ff0b}', '\u{ff0d}', '\u{ff20}', '\u{fe66}',
+            '\u{fe62}', '\u{fe63}', '\u{fe6b}', '\u{2212}',
+        ];
+        let invisible = ['\u{200b}', '\u{200c}', '\u{200d}', '\u{2060}', '\u{feff}'];
+        for sign in signs {
+            deck.add_card(&format!("{sign}x"), &format!(" {sign}1+1"), None, 0);
+        }
+        for mark in invisible {
+            deck.add_card(&format!("{mark}=1"), &format!("q;{mark}-x"), None, 0);
+        }
+        // a semicolon parser does not honour a quote that opens mid-field, so a line break ends
+        // the row there and the next line starts a new one
+        deck.add_card("x\n=2+2;", "y\r\n=3+3", None, 0);
+        deck.add_card("Lines", "a\r-cmd|' /C calc'!A0\n- step", None, 0);
+        deck.add_card("Trailing space", "-5 ", None, 0);
+        let csv = deck.to_notion_csv(0);
+        // a semicolon locale splits at `;` and at every line break too, so every piece is a cell
+        let hidden = |c: char| c.is_whitespace() || c == '"' || invisible.contains(&c);
+        for line in csv.split(['\n', '\r']).skip(1).filter(|l| !l.is_empty()) {
+            for cell in line.split([',', ';']) {
+                let bare = cell.trim_start_matches(hidden);
+                assert!(
+                    plain_number(bare.trim_end()) || !bare.starts_with(signs),
+                    "a cell starts a formula: {cell:?} in {csv}"
+                );
+            }
+        }
+        assert!(csv.contains("'=HYPERLINK(\"\"http://x.example\"\""));
+        assert!(csv.contains(",'+1+1,"), "{csv}");
+        assert!(csv.contains("'  =1+1,'-2+3,"), "{csv}");
+        assert!(csv.contains("' =SUM(A1),'@SUM(A1),"), "{csv}");
+        assert!(csv.contains("\"'\r'=1\",'-cmd|' /C calc'!A0,"), "{csv}");
+        assert!(csv.contains(",'@deck\n"), "{csv}");
+        assert!(csv.contains("\na;'=1+1,x;' @SUM(A1),"), "{csv}");
+        assert!(csv.contains("\n'\u{ff0b}1,\"'\rplain\","), "{csv}");
+        assert!(csv.contains("\n'\u{a0}=1,'\u{200b}=1,"), "{csv}");
+        assert!(csv.contains("\n'\u{fe66}1,'\u{2212}5,"), "{csv}");
+        assert!(csv.contains("\n\"'\"\"=1+1\",-1;-2,"), "{csv}");
+        assert!(csv.contains("\n'\u{fe6b}x,'\u{feff}=1,"), "{csv}");
+        for sign in signs {
+            assert!(
+                csv.contains(&format!("\n'{sign}x,' {sign}1+1,")),
+                "{sign:?} in {csv}"
+            );
+        }
+        for mark in invisible {
+            assert!(
+                csv.contains(&format!("\n'{mark}=1,q;'{mark}-x,")),
+                "{mark:?} in {csv}"
+            );
+        }
+        assert!(csv.contains("\n\"x\n'=2+2;\",\"y\r\n'=3+3\","), "{csv}");
+        assert!(
+            csv.contains("\nLines,\"a\r'-cmd|' /C calc'!A0\n'- step\","),
+            "{csv}"
+        );
+        let mut lines = Deck::new("Lines");
+        lines.add_card("\n=1", "  -5", None, 0);
+        let lines = lines.to_notion_csv(0);
+        assert!(lines.contains("\n\"\n'=1\",  -5,"), "{lines}");
+        // trailing space after a number is still a number to a spreadsheet
+        assert!(csv.contains("\nTrailing space,-5 ,"), "{csv}");
+        // a signed number answer is not a formula and keeps its sign as written
+        assert!(csv.contains("What is 3 - 8?,-5,"), "{csv}");
+        assert!(csv.contains("And +0.25 written as is?,+0.25,"), "{csv}");
+        assert!(csv.contains("Ordinary,x = 2,"), "{csv}");
+        for (text, number) in [
+            ("-5", true),
+            ("+0.25", true),
+            ("12", true),
+            ("-", false),
+            ("-.5", false),
+            ("-5.", false),
+            ("-1e3", false),
+            ("-1.2.3", false),
+            ("--5", false),
+        ] {
+            assert_eq!(plain_number(text), number, "{text}");
+        }
     }
 
     #[test]

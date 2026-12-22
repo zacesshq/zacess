@@ -5,7 +5,7 @@
 //! slide already kept, a step of one (a bullet appearing, an animation moving on) or a new slide.
 //! It keeps the clearest frame of every run of repeats and records when each slide was on screen,
 //! so a kept slide can be placed on the lecture timeline. The camera is the app's; this module
-//! takes frames as files.
+//! takes frames as files or as decoded pixels.
 //!
 //! Frames are compared in two steps. A perceptual hash, a fingerprint of the pattern of light and
 //! dark that survives a change of exposure and a few pixels of shake, settles the easy cases: a
@@ -412,13 +412,17 @@ struct Measured {
 
 fn measure(path: &Path, config: &SlideConfig) -> Result<Measured, CaptureError> {
     let (image, _) = Frame::load_turned(path)?;
-    let frame = Frame::from_image(&image).shrunk_to(config.max_side);
-    Ok(Measured {
+    Ok(measure_frame(&Frame::from_image(&image), config))
+}
+
+fn measure_frame(frame: &Frame, config: &SlideConfig) -> Measured {
+    let frame = frame.shrunk_to(config.max_side);
+    Measured {
         hash: SlideHash::of(&frame),
         mask: frame.content_mask(config.edge_floor, config.mask_pool),
         sharpness: frame.sharpness(),
         contrast: frame.contrast(),
-    })
+    }
 }
 
 /// The slides of one lecture, found from its frames, with any change waiting for confirmation.
@@ -524,32 +528,69 @@ impl SlideSession {
     ) -> Result<SlideEvent, CaptureError> {
         config.validate()?;
         let frame = measure(path, config)?;
+        Ok(self.judge(path, taken_at, frame, config))
+    }
+
+    /// Takes in one frame already decoded, as RGBA bytes row by row, the way a browser canvas
+    /// gives them. A browser has no files, so `name` stands in for the path: it is what the kept
+    /// step records as its file. The frame is judged exactly as [`SlideSession::push`] judges a
+    /// file holding the same pixels.
+    ///
+    /// Content masks are not saved, so a session read back from JSON rebuilds them from the files
+    /// its steps name, as `push` does. A step whose name is not a file keeps no mask and is
+    /// compared by its hash alone, which cannot see a build: a later step of that slide is taken
+    /// as a repeat of it or as a new slide. So a session fed pixels with no files behind them is
+    /// meant to stay in memory for the whole lecture. [`SlideSession::read`] also opens the file
+    /// each step names, so it cannot read such a session.
+    pub fn push_rgba(
+        &mut self,
+        name: &str,
+        width: usize,
+        height: usize,
+        rgba: &[u8],
+        taken_at: i64,
+        config: &SlideConfig,
+    ) -> Result<SlideEvent, CaptureError> {
+        config.validate()?;
+        let frame = measure_frame(&Frame::from_rgba(width, height, rgba)?, config);
+        Ok(self.judge(Path::new(name), taken_at, frame, config))
+    }
+
+    /// Judges a measured frame, wherever it came from. Both ways in share it so a file and the
+    /// same pixels are always judged alike.
+    fn judge(
+        &mut self,
+        path: &Path,
+        taken_at: i64,
+        frame: Measured,
+        config: &SlideConfig,
+    ) -> SlideEvent {
         if frame.contrast < config.min_contrast {
-            return Ok(SlideEvent::Unusable);
+            return SlideEvent::Unusable;
         }
         self.rebuild_masks(config);
         let Some((s, t, comparison)) = self.closest(&frame, config) else {
-            return Ok(self.consider(PendingKind::New, path, taken_at, frame, config));
+            return self.consider(PendingKind::New, path, taken_at, frame, config);
         };
         match comparison.verdict {
             Match::Duplicate => {
                 // the change that was waiting for confirmation was a flicker, not a new state
                 self.pending = None;
-                Ok(self.merge(s, t, path, taken_at, frame.sharpness, config))
+                self.merge(s, t, path, taken_at, frame.sharpness, config)
             }
             Match::Build if self.slides[s].steps.len() >= config.max_steps => {
                 self.pending = None;
                 let last = self.slides[s].steps.len() - 1;
-                Ok(self.merge(s, last, path, taken_at, frame.sharpness, config))
+                self.merge(s, last, path, taken_at, frame.sharpness, config)
             }
-            Match::Build => Ok(self.consider(
+            Match::Build => self.consider(
                 PendingKind::Build { slide: s },
                 path,
                 taken_at,
                 frame,
                 config,
-            )),
-            Match::New => Ok(self.consider(PendingKind::New, path, taken_at, frame, config)),
+            ),
+            Match::New => self.consider(PendingKind::New, path, taken_at, frame, config),
         }
     }
 
@@ -877,6 +918,95 @@ mod tests {
         (session, events)
     }
 
+    /// Every fixture decoded the way a browser would hand it over: upright RGBA pixels.
+    fn decoded(path: &Path) -> (usize, usize, Vec<u8>) {
+        let (image, _) = Frame::load_turned(path).unwrap();
+        let rgba = image.to_rgba8();
+        (
+            rgba.width() as usize,
+            rgba.height() as usize,
+            rgba.into_raw(),
+        )
+    }
+
+    #[test]
+    fn pixels_and_files_give_the_same_events_and_slides() {
+        for config in [
+            SlideConfig::default(),
+            SlideConfig {
+                confirm_frames: 1,
+                ..SlideConfig::default()
+            },
+        ] {
+            let (by_file, file_events) = run(&config);
+            let mut by_pixels = SlideSession::new();
+            let mut pixel_events = Vec::new();
+            for (i, path) in all_frames().iter().enumerate() {
+                let (width, height, rgba) = decoded(path);
+                pixel_events.push(
+                    by_pixels
+                        .push_rgba(
+                            path.to_str().unwrap(),
+                            width,
+                            height,
+                            &rgba,
+                            1000 + i as i64,
+                            &config,
+                        )
+                        .unwrap(),
+                );
+                if i == 6 {
+                    // saved and read back once slide two is kept, the session loses its masks
+                    // and rebuilds them from the files its steps name, so the steps of slide two
+                    // still to come are seen as steps
+                    let saved = serde_json::to_string(&by_pixels).unwrap();
+                    by_pixels = serde_json::from_str(&saved).unwrap();
+                }
+            }
+            pixel_events.extend(by_pixels.finish());
+            assert_eq!(pixel_events, file_events);
+            assert_eq!(
+                serde_json::to_string(&by_pixels).unwrap(),
+                serde_json::to_string(&by_file).unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn pixels_of_the_wrong_length_or_size_are_refused() {
+        let config = SlideConfig::default();
+        let mut session = SlideSession::new();
+        // the last two wrap round to exactly 0 bytes if a multiplication goes unchecked: the
+        // product of the sides for the first, four bytes a pixel for the second
+        let half = 1usize << (usize::BITS / 2);
+        for (width, height, len, says) in [
+            (2, 2, 15, "needs 16 bytes"),
+            (2, 2, 17, "needs 16 bytes"),
+            (0, 4, 0, "at least one pixel a side"),
+            (4, 0, 16, "at least one pixel a side"),
+            (usize::MAX, 2, 8, "too large"),
+            (half, half, 0, "too large"),
+            (usize::MAX / 4 + 1, 1, 0, "too large"),
+        ] {
+            let err = session
+                .push_rgba("x", width, height, &vec![0; len], 1, &config)
+                .unwrap_err();
+            assert!(
+                matches!(&err, CaptureError::Image(m) if m.contains(says)),
+                "{width} by {height}: {err}"
+            );
+        }
+        // a grey frame with no content is unusable, not an error
+        let blank = vec![128u8; 64 * 48 * 4];
+        assert_eq!(
+            session
+                .push_rgba("blank", 64, 48, &blank, 1, &config)
+                .unwrap(),
+            SlideEvent::Unusable
+        );
+        assert!(session.slides.is_empty());
+    }
+
     #[test]
     fn a_lecture_of_frames_becomes_slides_with_steps_and_one_return() {
         let (session, events) = run(&SlideConfig::default());
@@ -1061,6 +1191,14 @@ mod tests {
                 ),
                 "{bad:?}"
             );
+            // pixels that are fine in themselves do not get a bad setting past the check
+            assert!(
+                matches!(
+                    session.push_rgba("x", 2, 2, &[0; 16], 0, &bad),
+                    Err(CaptureError::Config(_))
+                ),
+                "{bad:?}"
+            );
         }
         assert!(SlideConfig::default().validate().is_ok());
         assert!(
@@ -1109,7 +1247,7 @@ mod tests {
     #[test]
     fn kept_slides_are_read_and_titled_from_their_final_state() {
         let Some(ocr) = Tesseract::detect() else {
-            eprintln!("skipped: tesseract is not installed");
+            crate::test_tools::missing("tesseract", "tesseract is not installed");
             return;
         };
         let (mut session, _) = run(&SlideConfig::default());

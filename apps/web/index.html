@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en-GB">
+<html lang="en-GB" dir="ltr">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="referrer" content="no-referrer" />
-    <meta name="description" content="Zacess turns PDFs, scans, Word files and web pages into readable, high-contrast documents in your own reading profile. Files never leave your device." />
+    <meta name="description" content="{{t:pageDescription}}" />
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#111111" media="(prefers-color-scheme: dark)" />
@@ -16,11 +16,15 @@
     <link rel="apple-touch-icon" href="./brand/apple-touch-icon.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="preload" href="./fonts/atkinson-hyperlegible-400.woff" as="font" type="font/woff" crossorigin />
+    <noscript><style>#root { display: none; }</style></noscript>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><p style="margin: 0; padding: 1rem;">{{t:pageStarting}}</p></div>
     <noscript>
-      <p>Zacess runs in your browser and needs JavaScript turned on. Files never leave your device.</p>
+      <main style="padding: 1rem;">
+        <h1>{{t:pageNoScriptTitle}}</h1>
+        <p>{{t:pageNoScript}}</p>
+      </main>
     </noscript>
     <script type="module" src="./src/main.tsx"></script>
   </body>

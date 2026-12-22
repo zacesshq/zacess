@@ -60,6 +60,26 @@
     "file": "room.pptx"
   },
   {
+    "name": "reader-lesson-png",
+    "category": "qr",
+    "file": "lesson.png"
+  },
+  {
+    "name": "reader-room-png",
+    "category": "barcode",
+    "file": "room.png"
+  },
+  {
+    "name": "reader-lesson-pdf",
+    "category": "qr",
+    "file": "lesson.pdf"
+  },
+  {
+    "name": "reader-room-pdf",
+    "category": "barcode",
+    "file": "room.pdf"
+  },
+  {
     "name": "reader-volts-odt",
     "category": "documents",
     "file": "volts.odt"
@@ -73,6 +93,11 @@
     "name": "reader-course-rtf",
     "category": "documents",
     "file": "course.rtf"
+  },
+  {
+    "name": "reader-outline-rtf",
+    "category": "documents",
+    "file": "outline.rtf"
   },
   {
     "name": "reader-chapter-epub",
@@ -153,5 +178,25 @@
     "name": "equations-epub",
     "category": "equations",
     "file": "equations.epub"
+  },
+  {
+    "name": "diagram-pptx",
+    "category": "diagrams",
+    "file": "diagram.pptx"
+  },
+  {
+    "name": "diagram-docx",
+    "category": "diagrams",
+    "file": "diagram.docx"
+  },
+  {
+    "name": "course-mbz",
+    "category": "courses",
+    "file": "moodle.mbz"
+  },
+  {
+    "name": "course-imscc",
+    "category": "courses",
+    "file": "cartridge.imscc"
   }
 ]

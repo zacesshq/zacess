@@ -72,9 +72,9 @@ An example is in [`examples/profile.json`](examples/profile.json). A unit test p
 
 The two high contrast themes match the High Contrast Dark and High Contrast Light
 [code themes](https://zacess.com/themes/). They take the code themes' link and focus colours, use
-the selection colour for the reading ruler and use the other theme's warning colour behind
-low-confidence text. Adding them changed none of the original four ids, so a profile saved before
-them loads unchanged. A unit test reads every id back.
+the selection colour for the reading ruler and a deeper shade of the code themes' warning colour
+behind low-confidence text. Adding them changed none of the original four ids, so a profile saved
+before them loads unchanged. A unit test reads every id back.
 
 The two deep contrast themes match the Deep Contrast Dark and Deep Contrast Light code themes,
 with a yellow focus ring on the dark one and a red focus ring on the light one. Their links are a
@@ -95,24 +95,53 @@ Dark. Both themes come after the deep contrast themes, so every earlier id keeps
 ### Every colour in each theme
 
 Contrast is measured with the WCAG 2.2 relative luminance formula (`contrast_ratio` in
-`profile.rs`), against the theme's background unless the column says otherwise.
+`profile.rs`) and rounded down. Link and focus ring are measured against the theme's background.
 
-| Theme | Link | Low-confidence background (text on it) | Focus ring | Reading ruler (text on it) |
+| Theme | Link | Focus ring | Low-confidence background | Reading ruler |
 | --- | --- | --- | --- | --- |
-| `dark_on_light` | `#0b3d91`, 10.0:1 | `#ffe58a`, 15.1:1 | `#0b3d91`, 10.0:1 | `#dbe7ff`, 15.2:1 |
-| `light_on_dark` | `#9cc4ff`, 10.5:1 | `#5c4300`, 8.5:1 | `#9cc4ff`, 10.5:1 | `#24324a`, 11.8:1 |
-| `yellow_on_black` | `#8fd3ff`, 12.9:1 | `#4a2a00`, 10.6:1 | `#ffffff`, 21:1 | `#2a2a2a`, 11.8:1 |
-| `black_on_cream` | `#003a8c`, 9.8:1 | `#ffd27a`, 14.8:1 | `#003a8c`, 9.8:1 | `#efe3c0`, 16.4:1 |
-| `high_contrast_dark` | `#8fd0ff`, 12.6:1 | `#5a3a00`, 10.3:1 | `#f5c400`, 12.8:1 | `#0a2552`, 15.0:1 |
-| `high_contrast_light` | `#003d99`, 9.9:1 | `#ffd28a`, 14.8:1 | `#003d99`, 9.9:1 | `#fff1a0`, 18.3:1 |
-| `deep_contrast_dark` | `#6bceff`, 11.9:1 | `#403300`, 12.4:1 | `#ffff00`, 19.6:1 | `#1c1c38`, 16.5:1 |
-| `deep_contrast_light` | `#0037df`, 8.0:1 | `#fff1a0`, 18.3:1 | `#b5200d`, 6.6:1 | `#e8f0ff`, 18.3:1 |
-| `warm_dark` | `#f0c27e`, 10.3:1 | `#422a02`, 9.3:1 | `#7abad3`, 7.9:1 | `#24384a`, 8.4:1 |
-| `warm_light` | `#5a2f02`, 9.5:1 | `#f3d08a`, 10.1:1 | `#215779`, 6.5:1 | `#d6d9ea`, 10.6:1 |
+| `dark_on_light` | `#0b3d91`, 10.0:1 | `#0b3d91`, 10.0:1 | `#ffe99a` | `#dce8ff` |
+| `light_on_dark` | `#9cc4ff`, 10.4:1 | `#9cc4ff`, 10.4:1 | `#2f2200` | `#111723` |
+| `yellow_on_black` | `#8fd3ff`, 12.9:1 | `#ffffff`, 21:1 | `#291700` | `#292929` |
+| `black_on_cream` | `#003a8c`, 9.8:1 | `#003a8c`, 9.8:1 | `#ffd27a` | `#efe3c0` |
+| `high_contrast_dark` | `#8fd0ff`, 12.6:1 | `#f5c400`, 12.7:1 | `#2a1b00` | `#0a2551` |
+| `high_contrast_light` | `#003d99`, 9.8:1 | `#003d99`, 9.8:1 | `#ffd38e` | `#fff1a0` |
+| `deep_contrast_dark` | `#6bceff`, 11.8:1 | `#ffff00`, 19.5:1 | `#251d00` | `#1c1c38` |
+| `deep_contrast_light` | `#0037df`, 8.0:1 | `#b5200d`, 6.6:1 | `#fff8cc` | `#f2f7ff` |
+| `warm_dark` | `#f0c27e`, 10.3:1 | `#7abad3`, 7.9:1 | `#3f2802` | `#0d141b` |
+| `warm_light` | `#5a2f02`, 9.5:1 | `#215779`, 6.5:1 | `#f4d390` | `#e6e8f2` |
 
-Low-confidence text also carries a dotted underline and the focus ring is an outline, so neither
-rests on colour alone. In the high and deep contrast themes the low-confidence background, the
-focus ring and the ruler are three different colours. Links keep at least 7:1 on the ruler and,
-in the deep contrast and warm themes, on the low-confidence background too. In the warm themes the
-link, the low-confidence background, the focus ring and the ruler are four different colours. Unit
-tests check all of this.
+The target is 7:1 for text and links in every state. The reading ruler is drawn over the text with
+`mix-blend-mode: multiply` on a light theme and `screen` on a dark one, so both the text and what is
+behind it change colour under the band. Each pair below is measured on those blended colours, both
+exactly and as the 8-bit colour a browser shows. The lower of the two is given. Each cell is
+text / link.
+
+| Theme | Page | Ruler | Mark | Mark under the ruler |
+| --- | --- | --- | --- | --- |
+| `dark_on_light` | 18.8 / 10.0 | 15.4 / 8.6 | 15.6 / 8.3 | 12.6 / 7.0 |
+| `light_on_dark` | 17.1 / 10.4 | 13.7 / 8.7 | 14.2 / 8.7 | 11.1 / 7.0 |
+| `yellow_on_black` | 17.1 / 12.9 | 12.2 / 9.6 | 14.1 / 10.6 | 8.8 / 7.0 |
+| `black_on_cream` | 19.4 / 9.8 | 15.3 / 9.0 | 14.7 / 7.4 | 11.9 / 7.0 |
+| `high_contrast_dark` | 21 / 12.6 | 15.0 / 9.5 | 16.7 / 10.0 | 11.0 / 7.0 |
+| `high_contrast_light` | 21 / 9.8 | 18.3 / 10.3 | 14.9 / 7.0 | 13.5 / 7.6 |
+| `deep_contrast_dark` | 21 / 11.8 | 16.5 / 9.9 | 16.7 / 9.4 | 11.7 / 7.0 |
+| `deep_contrast_light` | 21 / 8.0 | 19.5 / 7.5 | 19.5 / 7.4 | 18.1 / 7.0 |
+| `warm_dark` | 11.7 / 10.3 | 9.7 / 8.6 | 9.5 / 8.3 | 7.9 / 7.0 |
+| `warm_light` | 12.5 / 9.5 | 10.7 / 8.4 | 10.3 / 7.9 | 8.8 / 7.0 |
+
+Both fills are kept faint so that text and links keep 7:1 on them. Against the page the
+low-confidence background is about 1.2:1 or more and the ruler about 1.2:1 to 1.4:1, except in
+`high_contrast_light` (ruler about 1.14:1) and `deep_contrast_light` (both about 1.07:1, where the
+link leaves no more room). So neither rests on its tint. Low-confidence text also carries a dotted
+underline and a hidden "unclear:" label that a screen reader reads out. The ruler has a 2px edge
+line just above and just below the band in the theme's text colour. It reaches at least 7:1 against
+the page, the band and a low-confidence background on either side of it in every theme. The edges
+sit outside the band, so when the reading view centres the band on a line they fall in the space
+between that line and the lines either side. At a line spacing near 1.0 they can touch the
+descenders of the line above and the ascenders of the line below. When the band is centred on an
+element taller than itself, such as a paragraph of several lines, it does not line up with one line
+and an edge can cross one. In an exported HTML file the band stays still while the text scrolls
+under it, so an edge can cross any line. The focus ring is an outline. In the
+high and deep contrast themes the low-confidence background, the focus ring and the ruler are three
+different colours. In the warm themes the link, the low-confidence background, the focus ring and
+the ruler are four different colours. Unit tests check all of this.

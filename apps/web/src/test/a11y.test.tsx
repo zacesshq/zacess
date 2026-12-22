@@ -6,6 +6,10 @@ import { copyrightYears } from "@/lib/site";
 import { axeViolations, openFixture, openTool, startAt } from "./helpers";
 import { installSpeech, removeSpeech } from "./speech-mock";
 
+// several full axe runs with a document open take most of the default 20 seconds on a loaded
+// machine, so these tests get longer. Nothing they check is changed
+const AXE_RUNS = 60_000;
+
 const PAGES = ["#home", "#library", "#recordings", "#study", ...["reading", "colours", "voice", "languages", "storage", "about"].map((part) => `#settings/${part}`)];
 
 describe("axe-core", () => {
@@ -28,7 +32,7 @@ describe("axe-core", () => {
     } finally {
       removeSpeech();
     }
-  });
+  }, AXE_RUNS);
 
   it("finds none in either warm theme or the Gentle Warm preset with a document open", async () => {
     const user = userEvent.setup();
@@ -42,7 +46,7 @@ describe("axe-core", () => {
       await user.click(within(themes).getByRole("radio", { name }));
       expect(await axeViolations()).toEqual([]);
     }
-  });
+  }, AXE_RUNS);
 
   it("finds none in the dark theme after an error", async () => {
     const user = userEvent.setup({ applyAccept: false });
@@ -61,7 +65,7 @@ describe("axe-core", () => {
     expect(screen.getByRole("main")).toBeInTheDocument();
     const menu = screen.getByRole("navigation", { name: "Pages" });
     expect(within(menu).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual([
-      "https://zacess.com", "#home", "#library", "#recordings", "#study", "#settings",
+      "https://zacess.com", "#home", "#library", "#recordings", "#lecture", "#study", "#settings",
     ]);
     expect(within(menu).getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "Zacess home" })).toHaveAttribute("href", "https://zacess.com");
@@ -135,5 +139,5 @@ describe("axe-core", () => {
       await openTool(user, tool);
       expect(await axeViolations()).toEqual([]);
     }
-  });
+  }, AXE_RUNS);
 });

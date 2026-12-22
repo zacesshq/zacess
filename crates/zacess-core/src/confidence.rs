@@ -181,4 +181,50 @@ mod tests {
         r.correct("4.7");
         assert!(!needs_checking(&r));
     }
+
+    #[test]
+    fn flags_follow_only_the_run_just_before() {
+        assert!(flags_for(&[]).is_empty());
+        // the first run has no number before it, so a short word is judged as a word
+        let runs = [
+            run("kQ", 0.86),
+            run("4.7", 0.99),
+            run("kQ", 0.86),
+            run("x", 0.99),
+        ];
+        let refs: Vec<&Run> = runs.iter().collect();
+        assert_eq!(flags_for(&refs), [false, false, true, false]);
+        let mut checked = run("4.7", 0.1);
+        checked.confirm();
+        let native = Run::native("12", Origin::new(1, Rect::default()));
+        let refs = [&checked, &native];
+        assert_eq!(flags_for(&refs), [false, false]);
+    }
+
+    #[test]
+    fn uncertain_runs_name_their_block_and_never_take_context_across_blocks() {
+        use crate::model::{BlockKind, Source, SourceFormat};
+        let mut doc = Document::new(
+            "Scan",
+            Source {
+                file_name: "scan.png".into(),
+                format: SourceFormat::Image,
+            },
+        );
+        let at = Origin::new(1, Rect::default());
+        let first = doc.push(
+            BlockKind::paragraph(vec![run("R1", 0.99), run("4.7", 0.5)]),
+            at,
+        );
+        // the number ends one block; the unit-like word opens the next and stays a word
+        let second = doc.push(
+            BlockKind::paragraph(vec![run("kQ", 0.86), run("Potentail", 0.5)]),
+            at,
+        );
+        doc.push(BlockKind::paragraph(vec![Run::native("All clear", at)]), at);
+        let found: Vec<(BlockId, &str)> = uncertain_runs(&doc)
+            .map(|(block, r)| (block, r.text.as_str()))
+            .collect();
+        assert_eq!(found, [(first, "4.7"), (second, "Potentail")]);
+    }
 }

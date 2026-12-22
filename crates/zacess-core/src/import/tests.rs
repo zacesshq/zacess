@@ -17,7 +17,7 @@ fn fixture(name: &str) -> PathBuf {
 fn tesseract() -> Option<Tesseract> {
     let found = Tesseract::detect();
     if found.is_none() {
-        eprintln!("skipped: tesseract is not installed");
+        crate::test_tools::missing("tesseract", "tesseract is not installed");
     }
     found
 }
@@ -135,7 +135,7 @@ fn numbers_in_a_scan_are_flagged_unless_the_engine_is_sure() {
 fn a_scanned_pdf_is_recognised_when_the_tools_are_installed() {
     let Some(engine) = tesseract() else { return };
     let Some(rasteriser) = PdfRasteriser::detect() else {
-        eprintln!("skipped: pdftoppm is not installed");
+        crate::test_tools::missing("pdftoppm", "pdftoppm is not installed");
         return;
     };
     let tools = Tools {

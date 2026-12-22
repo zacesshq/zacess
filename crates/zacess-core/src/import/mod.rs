@@ -11,6 +11,8 @@ pub mod ocr;
 pub mod pdf;
 pub mod render;
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod course_tests;
 #[cfg(test)]
 mod tests;
 
@@ -95,7 +97,9 @@ pub fn import_file_with(path: &Path, tools: &Tools<'_>) -> Result<Imported, Impo
     match extension.as_str() {
         #[cfg(not(target_arch = "wasm32"))]
         "docx" | "pptx" | "odt" | "odp" | "epub" | "rtf" | "csv" | "tsv" | "xlsx" | "xls"
-        | "ods" => documents::read(path, &extension).map_err(ImportError::Document),
+        | "ods" | "mbz" | "imscc" => {
+            documents::read(path, &extension).map_err(ImportError::Document)
+        }
         "pdf" => pdf::import_pdf_with(path, tools),
         ext if image::IMAGE_EXTENSIONS.contains(&ext) => {
             #[cfg(not(target_arch = "wasm32"))]

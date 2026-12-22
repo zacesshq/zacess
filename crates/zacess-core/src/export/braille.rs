@@ -1082,7 +1082,7 @@ mod tests {
     #[test]
     fn liblouis_contracts_english_when_it_is_installed() {
         let Some(louis) = LibLouis::detect() else {
-            eprintln!("skipped: liblouis (lou_translate) is not installed");
+            crate::test_tools::missing("liblouis", "liblouis (lou_translate) is not installed");
             return;
         };
         let cells = louis
@@ -1159,7 +1159,7 @@ mod tests {
     #[test]
     fn known_ueb_translations_come_out_as_the_tables_say() {
         let Some(louis) = LibLouis::detect() else {
-            eprintln!("skipped: liblouis (lou_translate) is not installed");
+            crate::test_tools::missing("liblouis", "liblouis (lou_translate) is not installed");
             return;
         };
         for (print, cells) in GRADE_2 {
@@ -1179,7 +1179,7 @@ mod tests {
     #[test]
     fn translations_read_back_as_the_text_they_came_from() {
         let Some(louis) = LibLouis::detect() else {
-            eprintln!("skipped: liblouis (lou_translate) is not installed");
+            crate::test_tools::missing("liblouis", "liblouis (lou_translate) is not installed");
             return;
         };
         let sentences = [
@@ -1208,7 +1208,7 @@ mod tests {
     #[test]
     fn a_real_translation_fits_every_width_a_device_uses() {
         let Some(louis) = LibLouis::detect() else {
-            eprintln!("skipped: liblouis (lou_translate) is not installed");
+            crate::test_tools::missing("liblouis", "liblouis (lou_translate) is not installed");
             return;
         };
         for cells in [20usize, 32, 40, 80] {
@@ -1446,7 +1446,7 @@ mod tests {
     #[test]
     fn liblouis_prints_braille_computer_code_not_lowercase_look_alikes() {
         let Some(louis) = LibLouis::detect() else {
-            eprintln!("skipped: liblouis (lou_translate) is not installed");
+            crate::test_tools::missing("liblouis", "liblouis (lou_translate) is not installed");
             return;
         };
         let cells = louis

@@ -37,9 +37,9 @@ the last case returns an `error` string.
 
 ## How we test it
 
-The CLI tests use the eight PDFs in the quality manifest and two additional sample PDFs.
+The CLI tests use the ten PDFs in the quality manifest.
 They compare document metadata and structure separately from what the reader can infer.
-The seven manifest PDFs with native text also have reference blocks for checking the
-estimated order and heading detection. The scanned handout must still fail the text
-layer check even when OCR is installed. Controlled tagged documents test a skipped
-heading level, reversed tags and missing references.
+The seven manifest PDFs with native text that are not QR or barcode handouts also have
+reference blocks for checking the estimated order and heading detection. The scanned
+handout must still fail the text layer check even when OCR is installed. Controlled
+tagged documents test a skipped heading level, reversed tags and missing references.

@@ -1,0 +1,87 @@
+{
+  "name": "course-mbz",
+  "category": "courses",
+  "file": "moodle.mbz",
+  "has_text_layer": true,
+  "pages": 1,
+  "blocks": [
+    {
+      "page": 1,
+      "type": "heading",
+      "level": 1,
+      "text": "Signals and Systems"
+    },
+    {
+      "page": 1,
+      "type": "heading",
+      "level": 2,
+      "text": "General"
+    },
+    {
+      "page": 1,
+      "type": "paragraph",
+      "text": "Welcome to the module."
+    },
+    {
+      "page": 1,
+      "type": "heading",
+      "level": 2,
+      "text": "Week 1: Sampling"
+    },
+    {
+      "page": 1,
+      "type": "paragraph",
+      "text": "Sampling and aliasing."
+    },
+    {
+      "page": 1,
+      "type": "heading",
+      "level": 3,
+      "text": "Lecture slides"
+    },
+    {
+      "page": 1,
+      "type": "list_item",
+      "text": "week1-slides.pdf (PDF)"
+    },
+    {
+      "page": 1,
+      "type": "heading",
+      "level": 3,
+      "text": "Sampling notes"
+    },
+    {
+      "page": 1,
+      "type": "paragraph",
+      "text": "Sample at twice the highest frequency."
+    },
+    {
+      "page": 1,
+      "type": "heading",
+      "level": 2,
+      "text": "Section 2"
+    },
+    {
+      "page": 1,
+      "type": "heading",
+      "level": 3,
+      "text": "Filters"
+    },
+    {
+      "page": 1,
+      "type": "paragraph",
+      "text": "A low pass filter removes high frequencies."
+    },
+    {
+      "page": 1,
+      "type": "heading",
+      "level": 3,
+      "text": "Further reading"
+    },
+    {
+      "page": 1,
+      "type": "list_item",
+      "text": "https://www.example.org/sampling (link)"
+    }
+  ]
+}

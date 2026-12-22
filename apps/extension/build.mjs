@@ -21,5 +21,7 @@ for (const browser of ["chromium", "firefox"]) {
       },
     },
   };
-  writeFileSync(target + "/manifest.json", JSON.stringify({ ...common, ...fields }, null, 2) + "\n");
+  // Firefox asks for the right-click items under the name menus
+  const permissions = common.permissions.map((name) => browser === "firefox" && name === "contextMenus" ? "menus" : name);
+  writeFileSync(target + "/manifest.json", JSON.stringify({ ...common, permissions, ...fields }, null, 2) + "\n");
 }

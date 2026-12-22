@@ -35,6 +35,15 @@ const WIDE = "(min-width: 64rem)";
 
 type Base = PresetId | typeof STANDARD;
 
+/** The wide screen query or null where the browser refuses it, so a refusal never stops the app. */
+function wideQuery(): MediaQueryList | null {
+  try {
+    return window.matchMedia?.(WIDE) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function initialProfile(standard: ReadingProfile, dark: boolean): ReadingProfile {
   const saved = load<ReadingProfile | null>("profile", null, (value) => (value ? checkProfile(value) : null));
   if (saved) return saved;
@@ -98,7 +107,7 @@ export function useReaderSession(shown: (saved?: Entry) => void) {
   const adjusted = !sameSettings(profile, baseProfile);
 
   // two columns need room. A narrower screen shows one language at a time
-  const [wide, setWide] = useState(() => window.matchMedia?.(WIDE).matches ?? false);
+  const [wide, setWide] = useState(() => wideQuery()?.matches ?? false);
   const reading = useRef<Sentence | null>(null);
   const followSentence = useCallback((sentence: Sentence | null) => {
     reading.current = sentence;
@@ -158,6 +167,8 @@ export function useReaderSession(shown: (saved?: Entry) => void) {
   onShown.current = shown;
   // a saved copy brings its own settings. The next new document goes back to the person's usual ones
   const borrowed = useRef(false);
+  // the focus to settle once the opened document is on the page
+  const landing = useRef<{ before: Element | null; saved?: Entry } | null>(null);
   const show = useCallback(
     (result: Opened, saved?: Entry) => {
       if (!saved && borrowed.current) setProfile(initialProfile(standard, resolvedTheme === "dark"));
@@ -169,17 +180,25 @@ export function useReaderSession(shown: (saved?: Entry) => void) {
       setOpened(result);
       setExported(null);
       onShown.current(saved);
-      // move to the document, so a keyboard or screen reader user lands on what was opened, unless
-      // the person has already moved the focus somewhere else
-      const before = document.activeElement;
-      requestAnimationFrame(() => {
-        const now = document.activeElement;
-        if (saved && (now === before || now === document.body) && view.current?.go(saved.place)) return;
-        if (now === before || now === document.body || now === null) document.getElementById("document")?.focus();
-      });
+      landing.current = { before: document.activeElement, saved };
     },
     [stopReading, standard, resolvedTheme],
   );
+
+  // move to the document, so a keyboard or screen reader user lands on what was opened, unless the
+  // person has already moved the focus somewhere else. This waits for the commit that puts the
+  // document on the page: a frame asked for straight away can arrive first and find nothing to focus
+  useEffect(() => {
+    const pending = landing.current;
+    if (!pending) return;
+    landing.current = null;
+    const { before, saved } = pending;
+    requestAnimationFrame(() => {
+      const now = document.activeElement;
+      if (saved && (now === before || now === document.body) && view.current?.go(saved.place)) return;
+      if (now === before || now === document.body || now === null) document.getElementById("document")?.focus();
+    });
+  }, [shownAt]);
 
   // only the file opened last is shown, however long an earlier one takes to finish
   const latest = useRef(0);
@@ -277,10 +296,10 @@ export function useReaderSession(shown: (saved?: Entry) => void) {
   const keepPlaceRef = useRef(keepPlace);
   keepPlaceRef.current = keepPlace;
   useEffect(() => {
-    const query = window.matchMedia?.(WIDE);
+    const query = wideQuery();
     const change = () => {
       keepPlaceRef.current(false);
-      setWide(query.matches);
+      setWide(query?.matches ?? false);
     };
     query?.addEventListener?.("change", change);
     return () => query?.removeEventListener?.("change", change);

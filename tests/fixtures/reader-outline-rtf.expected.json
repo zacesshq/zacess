@@ -1,0 +1,82 @@
+{
+  "name": "reader-outline-rtf",
+  "category": "documents",
+  "file": "outline.rtf",
+  "has_text_layer": true,
+  "pages": 1,
+  "blocks": [
+    {
+      "page": 1,
+      "type": "heading",
+      "level": 1,
+      "text": "Signals and systems"
+    },
+    {
+      "page": 1,
+      "type": "paragraph",
+      "text": "Week one covers sampling."
+    },
+    {
+      "page": 1,
+      "type": "heading",
+      "level": 2,
+      "text": "Sampling"
+    },
+    {
+      "page": 1,
+      "type": "paragraph",
+      "text": "Sample at least twice the highest frequency."
+    },
+    {
+      "page": 1,
+      "type": "list_item",
+      "text": "Choose a sample rate"
+    },
+    {
+      "page": 1,
+      "type": "list_item",
+      "text": "Filter before sampling"
+    },
+    {
+      "page": 1,
+      "type": "list_item",
+      "text": "Use a low pass filter"
+    },
+    {
+      "page": 1,
+      "type": "list_item",
+      "text": "Record the signal"
+    },
+    {
+      "page": 1,
+      "type": "list_item",
+      "text": "Check for aliasing"
+    },
+    {
+      "page": 1,
+      "type": "paragraph",
+      "text": "Signal\tRate"
+    },
+    {
+      "page": 1,
+      "type": "paragraph",
+      "text": "Speech\t8 kHz"
+    },
+    {
+      "page": 1,
+      "type": "paragraph",
+      "text": "Music\t44.1 kHz"
+    },
+    {
+      "page": 1,
+      "type": "heading",
+      "level": 2,
+      "text": "Next steps"
+    },
+    {
+      "page": 1,
+      "type": "paragraph",
+      "text": "Read chapter 2 before the lab."
+    }
+  ]
+}

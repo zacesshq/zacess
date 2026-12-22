@@ -73,6 +73,7 @@ pub fn bilingual(document: &str, to: &str, action: &str) -> Result<String> {
             let profile = read_profile(&profile.to_string())?;
             let options = ExportOptions {
                 profile: Some(&profile),
+                self_contained: true,
                 ..ExportOptions::default()
             };
             let body = render_translation(&document, to, beside, &options).map_err(text_error)?;
@@ -134,5 +135,57 @@ mod tests {
         assert_eq!(again["supplied"].as_array().unwrap().len(), 3);
         let removed = call(&added, json!({"kind": "remove"}));
         assert!(removed.get("translations").is_none());
+    }
+
+    /// A translated document as a restored backup could carry it: one image names a remote host
+    /// and one names a file the browser does not have.
+    fn translated_with_images() -> String {
+        use zacess_core::model::{BlockKind, Document, Origin, Rect};
+        let text = crate::document_from_text("# Circuits\n\nOne volt.", "a.txt").unwrap();
+        let mut doc = Document::from_json(&text).unwrap();
+        for asset in ["https://tracker.example/pixel.png", "images/p1-1.png"] {
+            doc.push(
+                BlockKind::Image {
+                    alt_text: Some("A chart".into()),
+                    asset: Some(asset.into()),
+                },
+                Origin::new(1, Rect::default()),
+            );
+        }
+        let pairs = json!([[1, "الدوائر"], [2, "فولت واحد."]]);
+        let action = json!({"kind": "add", "from": "en-GB", "pairs": pairs, "now": 5});
+        call(&doc.to_json().unwrap(), action).to_string()
+    }
+
+    #[test]
+    fn translated_downloads_and_the_view_refer_to_no_image_file() {
+        let doc = translated_with_images();
+        let standard = crate::default_profile();
+        let profile: Value = serde_json::from_str(&standard).unwrap();
+        // the core's own policy, straight after the charset
+        let policy = format!(
+            "<meta charset=\"utf-8\"/>\n<meta http-equiv=\"Content-Security-Policy\" content=\"{}\"/>\n",
+            zacess_core::export::escape(zacess_core::export::CONTENT_POLICY)
+        );
+        let holds = |out: &[u8], text: &str| out.windows(text.len()).any(|w| w == text.as_bytes());
+        for beside in [false, true] {
+            let edition =
+                json!({"to": "ar", "beside": beside, "warning": "Check", "locale": "en-GB"});
+            let edition = edition.to_string();
+            let html = crate::translated_download(&doc, &standard, &edition, None).unwrap();
+            assert!(holds(&html, &policy), "{}", String::from_utf8_lossy(&html));
+            let epub = crate::translated_download(&doc, &standard, &edition, Some(1)).unwrap();
+            let view = call(
+                &doc,
+                json!({"kind": "html", "profile": profile, "beside": beside}),
+            );
+            let view = view.as_str().unwrap().as_bytes();
+            for out in [&html[..], &epub[..], view] {
+                for refers in ["<img", "tracker.example", "p1-1.png"] {
+                    assert!(!holds(out, refers), "{refers} with beside {beside}");
+                }
+                assert!(holds(out, "<figcaption>A chart</figcaption>"));
+            }
+        }
     }
 }

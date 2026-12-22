@@ -114,3 +114,95 @@ export interface PagesInput {
   format: "pdf" | "image";
   pages: PageInput[];
 }
+
+/** What became of one lecture frame. `slide` and `step` number the slide and its state from 1. */
+export type SlideEvent =
+  | { outcome: "unusable" }
+  | { outcome: "duplicate"; slide: number; step: number; clearer: boolean }
+  | { outcome: "revisit"; slide: number; step: number }
+  | { outcome: "pending"; frames: number }
+  | { outcome: "new_slide"; slide: number; step: number }
+  | { outcome: "build"; slide: number; step: number };
+
+/**
+ * How lecture frames are judged (SlideConfig in crates/zacess-core/src/capture/slides.rs). The
+ * core refuses a missing or unknown field.
+ */
+export interface SlideSettings {
+  /** 64 to 2048. */
+  max_side: number;
+  duplicate_below: number;
+  new_above: number;
+  near_duplicate_below: number;
+  edge_floor: number;
+  mask_pool: number;
+  change: { max_shift: number; same_above: number; repeat_below: number; new_board_above: number; min_band_ink: number };
+  min_contrast: number;
+  max_steps: number;
+  confirm_frames: number;
+  clearer_by: number;
+}
+
+/**
+ * One kept state of a slide. `file` is the name the page gave the frame that is kept. The core's
+ * frame hash is left out of this, since its 64-bit numbers would be rounded by JSON.parse.
+ */
+export interface SlideStep {
+  id: number;
+  number: number;
+  file: string;
+  /** Unix seconds. */
+  first_seen_at: number;
+  last_seen_at: number;
+  frames: number;
+  sharpness: number;
+  lines: string[];
+  [key: string]: unknown;
+}
+
+export interface LectureSlide {
+  id: number;
+  title: string;
+  steps: SlideStep[];
+  /** When the lecturer came back to the slide, in Unix seconds. */
+  revisits: number[];
+}
+
+export interface LectureState {
+  finished: boolean;
+  session: { schema_version: number; slides: LectureSlide[]; [key: string]: unknown };
+}
+
+/** The finding of a PDF check, stable across wording changes (crates/zacess-core/src/import/pdf/check.rs). */
+export type PdfFindingCode =
+  | "tags_present"
+  | "tags_missing"
+  | "title_present"
+  | "title_missing"
+  | "language_present"
+  | "language_missing"
+  | "text_layer_found"
+  | "text_layer_missing"
+  | "headings_skipped"
+  | "headings_none"
+  | "headings_unclear"
+  | "headings_in_order"
+  | "order_untagged_no_text"
+  | "order_untagged_matches"
+  | "order_untagged_differs"
+  | "order_unmatched_text"
+  | "order_goes_back"
+  | "order_page_untagged"
+  | "order_content_without_text"
+  | "order_reference_repeated"
+  | "order_text_omitted"
+  | "order_follows_layout"
+  | "order_text_differs"
+  | "order_differs";
+
+/** A finding with the numbers its sentence needs; only a skipped heading level has any. */
+export type PdfFinding =
+  | { code: "headings_skipped"; params: { found: number; expected: number } }
+  | { code: Exclude<PdfFindingCode, "headings_skipped">; params: Record<string, never> };
+
+export type PdfFixCode = "fix_tags" | "fix_title" | "fix_language" | "fix_text_layer" | "fix_headings" | "fix_reading_order";

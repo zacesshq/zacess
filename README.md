@@ -82,10 +82,11 @@ PowerPoint and LaTeX. Files stay on the device.
 | `crates/zacess-quality` | The scorer for the document quality test suite |
 | `crates/zacess-wasm` | The core compiled to WebAssembly for the browser version |
 | `apps/web` | The browser version: React, shadcn/ui and the core as WebAssembly. See [Browser version](docs/browser-version.md) |
-| `apps/app` | The app for every platform (Tauri with a TypeScript interface) |
-| `workers/processing` | Python workers for heavy layout and OCR jobs |
+| `apps/app` | The app for every platform (Tauri with a TypeScript interface, not started yet) |
+| `workers/processing` | Python workers for heavy layout and OCR jobs (not started yet) |
 | `tests/fixtures` | The document quality test suite and the sample audio, images and web pages for the speech and capture tests |
 | `tools/accessibility` | The WCAG check run on exported HTML in CI |
+| `tools/workflows` | The check that every workflow action is pinned to a commit and no checkout keeps its token |
 | `docs` | The product plan and design notes |
 
 ## Contributing

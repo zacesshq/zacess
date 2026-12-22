@@ -2,6 +2,7 @@ import { study as engine } from "@/core/pkg/zacess_wasm.js";
 import { checkProfile, summary, type Document, type ReadingProfile } from "@/core";
 import { UserError } from "@/i18n";
 import type { Place } from "@/lib/place";
+import { OPAQUE } from "@/lib/progress";
 import { languages, type Language } from "@/open/languages";
 
 export interface Entry {
@@ -28,16 +29,24 @@ function upgrade(row: Entry | (Omit<Entry, "version" | "place" | "revision"> & {
 
 function connect(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open("zacess-library", 3);
+    // version 4 gives a fresh address to any copy an older import let keep an address from its file
+    const request = indexedDB.open("zacess-library", 4);
     request.onupgradeneeded = (event) => {
       if (!event.oldVersion) request.result.createObjectStore("documents", { keyPath: "id" });
-      request.transaction!.objectStore("documents").createIndex("lastOpened", "lastOpened");
+      const store = request.transaction!.objectStore("documents");
+      if (!store.indexNames.contains("lastOpened")) store.createIndex("lastOpened", "lastOpened");
       if (event.oldVersion) {
-        const cursor = request.transaction!.objectStore("documents").openCursor();
+        // an older import could copy one copy's address onto another. Two copies under one address
+        // would let a bookmark or the back button open the wrong document, so the second gets a new one
+        const used = new Set<string>();
+        const cursor = store.openCursor();
         cursor.onsuccess = () => {
           const item = cursor.result;
           if (!item) return;
-          item.update(addressable(upgrade(item.value)));
+          let next = addressable(upgrade(item.value));
+          if (used.has(next.address!)) next = { ...next, address: crypto.randomUUID() };
+          used.add(next.address!);
+          item.update(next);
           item.continue();
         };
       }
@@ -54,8 +63,8 @@ function connect(): Promise<IDBDatabase> {
 
 // imported ids may contain private text. Only opaque ids can enter browser history
 function addressable(row: Entry): Entry {
-  const safe = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-  return { ...row, address: safe.test(row.id) ? row.id : crypto.randomUUID() };
+  const address = [row.address, row.id].find((value) => typeof value === "string" && OPAQUE.test(value));
+  return { ...row, address: address ?? crypto.randomUUID() };
 }
 
 type Change = { opened: string } | { read: string; place: Place } | { put: Entry[] } | { remove: Entry[]; all?: boolean };
@@ -117,13 +126,28 @@ export function backup(entries: Entry[]) {
   return JSON.stringify({ version: 2, documents: entries });
 }
 
+/** The largest backup the app reads. A larger file would hold the page and its memory for a long time. */
+export const LIBRARY_BYTES = 200 * 1024 * 1024;
+
+/** Reads a backup file, refusing one too large to read before any of it is loaded. */
+export async function restoreFile(file: Blob): Promise<Entry[]> {
+  if (file.size > LIBRARY_BYTES) throw new UserError("tooLarge", { limit: LIBRARY_BYTES / 1024 / 1024 });
+  return restore(await file.text());
+}
+
+// a backup is untrusted, so each copy is rebuilt from the fields checked here and anything else at
+// its top level is dropped. The profile is the form the core writes back. The document and the
+// study cards are kept as the file gives them once the core has read them: the core ignores fields
+// it does not know and the app reads them only through the core or by fields the core checks. A
+// copy never keeps an address from the file: a fresh one is made here, so nothing from the file
+// can reach the history
 export function restore(json: string): Entry[] {
   try {
     const data = JSON.parse(json);
-    if (![1, 2].includes(data.version) || !Array.isArray(data.documents)) throw Error();
+    if (![1, 2].includes(data?.version) || !Array.isArray(data.documents)) throw Error();
     const ids = new Set<string>();
     return data.documents.map((raw: Entry) => {
-      if (raw.version !== data.version) throw Error();
+      if (raw?.version !== data.version) throw Error();
       const row = upgrade(raw);
       if (typeof row.id !== "string" || !row.id || ids.has(row.id) ||
           typeof row.name !== "string" || !row.name.trim() || !Object.hasOwn(languages, row.language) ||
@@ -134,8 +158,14 @@ export function restore(json: string): Entry[] {
       const source = row.document.clip;
       if (source && [source.file_name, source.page_title, source.url].some((v) => v != null && typeof v !== "string")) throw Error();
       if (row.lastOpened !== undefined && (!counts(row.lastOpened) || row.lastOpened > 8.64e15)) throw Error();
-      const restored = { ...row, profile: checkProfile(row.profile), revision: 0 };
-      return restored.id.match(/^[0-9a-f-]{36}$/i) ? restored : addressable(restored);
+      const restored: Entry = {
+        version: 2, revision: 0, id: row.id, name: row.name, document: row.document,
+        profile: checkProfile(row.profile), language: row.language,
+        place: { block: row.place.block, part: row.place.part }, address: crypto.randomUUID(),
+      };
+      if (row.study) restored.study = row.study;
+      if (row.lastOpened !== undefined) restored.lastOpened = row.lastOpened;
+      return restored;
     });
   } catch {
     throw new UserError("badLibrary");

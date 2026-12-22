@@ -7,11 +7,12 @@ const MAX_CELLS: usize = 250_000;
 fn table(
     html: &mut String,
     name: &str,
-    rows: impl Iterator<Item = Vec<String>>,
+    rows: impl Iterator<Item = Result<Vec<String>, String>>,
     left: &mut usize,
 ) -> Result<(), String> {
     html.push_str(&format!("<table><caption>{}</caption>", escape(name)));
     for (index, row) in rows.enumerate() {
+        let row = row?;
         *left = left.checked_sub(row.len()).ok_or("too many cells")?;
         let tag = if index == 0 { "th" } else { "td" };
         html.push_str("<tr>");
@@ -41,17 +42,13 @@ pub fn read_sheet(bytes: &[u8], ext: &str, name: &str) -> Result<String, String>
             .has_headers(false)
             .delimiter(if ext == "tsv" { b'\t' } else { b',' })
             .from_reader(bytes);
-        let mut rows = Vec::new();
-        let mut cells = 0;
-        for record in reader.records() {
-            let row = record.map_err(|e| e.to_string())?;
-            cells += row.len();
-            if cells > MAX_CELLS {
-                return Err("too many cells".into());
-            }
-            rows.push(row.iter().map(str::to_owned).collect());
-        }
-        table(&mut html, name, rows.into_iter(), &mut left)?;
+        // rows stream straight into the table, so its cell budget stops a long file before it is held
+        let rows = reader.records().map(|record| {
+            record
+                .map(|row| row.iter().map(str::to_owned).collect())
+                .map_err(|e| e.to_string())
+        });
+        table(&mut html, name, rows, &mut left)?;
     } else {
         if ext != "xls" {
             archive(bytes)?;
@@ -68,7 +65,7 @@ pub fn read_sheet(bytes: &[u8], ext: &str, name: &str) -> Result<String, String>
                 &name,
                 range
                     .rows()
-                    .map(|row| row.iter().map(ToString::to_string).collect()),
+                    .map(|row| Ok(row.iter().map(ToString::to_string).collect())),
                 &mut left,
             )?;
             sheets.push((name, range));
@@ -183,6 +180,43 @@ fn charts(
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn workbook_sheets_share_the_cell_budget() {
+        let rows = || (0..500).map(|_| Ok(vec!["a".to_string(); 250]));
+        let mut html = String::new();
+        let mut left = super::MAX_CELLS;
+        // two sheets of 125,000 cells use the whole budget and a third cell more is refused
+        super::table(&mut html, "One", rows(), &mut left).unwrap();
+        super::table(&mut html, "Two", rows(), &mut left).unwrap();
+        assert_eq!(left, 0);
+        assert_eq!(
+            super::table(
+                &mut html,
+                "Three",
+                std::iter::once(Ok(vec!["a".into()])),
+                &mut left
+            ),
+            Err("too many cells".into())
+        );
+    }
+
+    #[test]
+    fn a_table_stops_at_thirty_two_mebibytes() {
+        let read = |length: usize| {
+            let mut html = String::new();
+            let mut left = super::MAX_CELLS;
+            let row = Ok(vec!["x".repeat(length)]);
+            super::table(&mut html, "T", std::iter::once(row), &mut left).map(|_| html)
+        };
+        // the caption and the markup round the one cell share the 32 MiB with its text
+        let fits = 32 * 1024 * 1024 - "<table><caption>T</caption><tr><th></th></tr>".len();
+        assert_eq!(
+            read(fits).unwrap().len(),
+            32 * 1024 * 1024 + "</table>".len()
+        );
+        assert_eq!(read(fits + 1), Err("table too large".into()));
+    }
+
     #[test]
     fn quoted_fields_are_text() {
         let html = super::read_sheet(b"Name,Mark\n\"A, B\",<a>", "csv", "A & B").unwrap();

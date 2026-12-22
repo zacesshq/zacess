@@ -6,11 +6,25 @@ export const pages = {
   home: "home",
   library: "libraryPage",
   recordings: "recordingsHeading",
+  lecture: "lecturePage",
   study: "studyHeading",
   settings: "settingsPage",
   reader: "readerPage",
 } as const satisfies Record<string, MessageKey>;
 export type Page = keyof typeof pages;
+
+/** The parts of the settings and the words that name them. */
+export const settingsParts = {
+  reading: "readingSettings",
+  colours: "appColours",
+  voice: "readAloud",
+  languages: "languagesOffline",
+  storage: "storageTitle",
+  about: "about",
+} as const satisfies Record<string, MessageKey>;
+export type Part = keyof typeof settingsParts;
+
+export const partNamed = (part?: string): Part => (part && Object.hasOwn(settingsParts, part) ? (part as Part) : "reading");
 
 /** Where the person is. The part is a saved copy's own id or a section of the settings. */
 export interface Route {
@@ -39,7 +53,7 @@ export function usePages(leaving: (from: Route) => void) {
   before.current = leaving;
   const scrolls = useRef(new Map<Page, number>());
   // what to do once the new page is drawn
-  const after = useRef<{ top: number; focus: boolean } | null>(null);
+  const after = useRef<{ top: number; focus: boolean; part: boolean } | null>(null);
 
   const turn = useCallback((next: Route, kept: boolean, focus: boolean) => {
     const from = now.current;
@@ -47,7 +61,9 @@ export function usePages(leaving: (from: Route) => void) {
       before.current(from);
       scrolls.current.set(from.page, window.scrollY);
     }
-    after.current = { top: kept ? (scrolls.current.get(next.page) ?? 0) : 0, focus };
+    // a new part of the settings takes the focus to its own heading, since the page heading has not changed
+    const part = from.page === "settings" && next.page === "settings" && partNamed(from.part) !== partNamed(next.part);
+    after.current = { top: kept ? (scrolls.current.get(next.page) ?? 0) : 0, focus, part };
     now.current = next;
     setRoute(next);
   }, []);
@@ -75,15 +91,38 @@ export function usePages(leaving: (from: Route) => void) {
   }, [turn]);
 
   useLayoutEffect(() => {
-    document.title = t("pageTitle", { page: t(pages[route.page]) });
+    const page = t(pages[route.page]);
+    document.title = t("pageTitle", {
+      page: route.page === "settings" && route.part ? t("partOfPage", { part: t(settingsParts[partNamed(route.part)]), page }) : page,
+    });
   }, [route, locale]);
 
   useLayoutEffect(() => {
     const { current } = after;
     after.current = null;
     if (!current) return;
-    if (current.focus) document.querySelector<HTMLElement>("[data-page]:not([hidden]) h1")?.focus({ preventScroll: true });
+    const heading = current.part && current.focus ? document.querySelector<HTMLElement>("[data-page]:not([hidden]) .zc-setting:not([hidden]) h2") : null;
+    if (heading && !heading.hasAttribute("tabindex")) {
+      // the heading only takes the focus by script, so it gives up the attribute once the focus leaves
+      heading.tabIndex = -1;
+      // a switch to another window or tab blurs the heading too but leaves it the active element. Taking the
+      // attribute away then would drop the focus to the body by the time the person comes back
+      const leave = () => {
+        if (document.activeElement === heading) return;
+        heading.removeAttribute("tabindex");
+        heading.removeEventListener("blur", leave);
+      };
+      heading.addEventListener("blur", leave);
+    }
+    if (current.focus) (heading || document.querySelector<HTMLElement>("[data-page]:not([hidden]) h1"))?.focus({ preventScroll: true });
     window.scrollTo({ top: current.top, behavior: "auto" });
+    if (heading) {
+      // the list of parts stacks above the part on a phone or at high zoom, so the heading can start below the
+      // fold. It is brought up to the top then, clear of the menu fixed along the bottom of a narrow screen
+      const { top, bottom } = heading.getBoundingClientRect();
+      const foot = parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom) || 0;
+      if (top < 0 || bottom > window.innerHeight - foot) heading.scrollIntoView?.({ block: "start" });
+    }
   }, [route]);
 
   return { route, go };

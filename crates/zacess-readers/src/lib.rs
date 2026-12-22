@@ -20,20 +20,33 @@ pub fn decode(luma: Vec<u8>, width: u32, height: u32) -> Vec<String> {
 
 #[cfg(any(feature = "package", feature = "sheet"))]
 mod chart;
+#[cfg(feature = "course")]
+mod course;
+#[cfg(feature = "package")]
+mod diagram;
 #[cfg(feature = "package")]
 mod math;
 #[cfg(feature = "package")]
 mod package;
-#[cfg(any(feature = "package", feature = "sheet"))]
+#[cfg(any(feature = "package", feature = "sheet", feature = "course"))]
 mod xml;
+#[cfg(feature = "course")]
+pub use course::read_course;
 #[cfg(feature = "package")]
-pub use package::{Package, WordMaths, read_package, word_charts, word_maths};
+pub use package::{Package, WordMaths, read_package, word_charts, word_diagrams, word_maths};
+#[cfg(feature = "rich")]
+mod rich;
 #[cfg(feature = "sheet")]
 mod sheet;
 #[cfg(feature = "sheet")]
 pub use sheet::read_sheet;
 
-#[cfg(any(feature = "package", feature = "rich", feature = "sheet"))]
+#[cfg(any(
+    feature = "package",
+    feature = "rich",
+    feature = "sheet",
+    feature = "course"
+))]
 fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -46,12 +59,7 @@ pub fn read_rich(bytes: &[u8]) -> Result<String, String> {
     if !bytes.starts_with(br"{\rtf") || bytes.len() > 16 * 1024 * 1024 {
         return Err("invalid RTF".into());
     }
-    let doc = rtf_parser_tt::RtfDocument::from_bytes(bytes).map_err(|e| e.to_string())?;
-    Ok(doc
-        .get_text()
-        .lines()
-        .map(|s| format!("<p>{}</p>", escape(s)))
-        .collect())
+    rich::read(bytes)
 }
 
 #[cfg(any(feature = "package", feature = "sheet"))]
@@ -68,6 +76,9 @@ fn archive(bytes: &[u8]) -> Result<zip::ZipArchive<std::io::Cursor<&[u8]>>, Stri
     }
     Ok(zip)
 }
+
+#[cfg(all(test, feature = "package", feature = "sheet"))]
+mod limits;
 
 #[cfg(test)]
 mod tests {

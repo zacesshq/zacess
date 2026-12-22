@@ -5,6 +5,7 @@ import { t, type MessageKey } from "@/i18n";
 import { pictureSource } from "@/lib/photoEquation";
 import { image, pictures, type Picture } from "@/lib/pictures";
 import { Equations } from "./Equations";
+import { ErrorMessage } from "./ErrorMessage";
 import { Button } from "./ui/button";
 
 type Box = { x:number; y:number; width:number; height:number };
@@ -23,12 +24,17 @@ export default function Photo({doc,file,accept,say}: Props) {
   const worker = useRef<Worker | null>(null);
   const controller = useRef<AbortController | null>(null);
   const start = useRef<number[] | null>(null);
+  const result = useRef<HTMLParagraphElement>(null);
+  // the focus moves to the reading once it arrives, so it is heard and the next step is in reach
+  const arrived = useRef(false);
   const [list,setList] = useState<Picture[]>([]);
   const [picture,setPicture] = useState<Picture>();
   const [box,setBox] = useState<Box>();
   const [busy,setBusy] = useState(false);
   const [status,setStatus] = useState<MessageKey>();
   const [answer,setAnswer] = useState<Result>();
+  // a reading that cannot be used is said by the status when it arrives, so the warning below waits for an edit
+  const [edited,setEdited] = useState(false);
   const [preview,setPreview] = useState<HTMLDivElement | null>(null);
   const [accepted,setAccepted] = useState<{url:string; marked:string}[]>([]);
   const parsed = answer && !answer.truncated ? pictureSource(answer.source) : null;
@@ -42,6 +48,12 @@ export default function Photo({doc,file,accept,say}: Props) {
     }).catch(() => current && setStatus("photoMathFailed"));
     return () => { current = false; };
   }, [file,pages]);
+
+  useEffect(() => {
+    if (!answer || !arrived.current) return;
+    arrived.current = false;
+    result.current?.focus();
+  }, [answer]);
 
   useEffect(() => {
     if (!picture) return;
@@ -94,7 +106,9 @@ export default function Photo({doc,file,accept,say}: Props) {
         if (data.error) return cancel("photoMathFailed");
         setBusy(false);
         setAnswer(data);
-        setStatus(undefined);
+        setEdited(false);
+        arrived.current = true;
+        setStatus(!data.truncated && pictureSource(data.source) ? "photoMathDone" : "photoMathRefused");
       };
       const assets = cold ? await loadAssets(request.signal) : [];
       if (worker.current !== job || request.signal.aborted) return;
@@ -147,7 +161,11 @@ export default function Photo({doc,file,accept,say}: Props) {
     </label>
     <p role="status">{status && t(status)}</p>
     <div style={{position:"relative",width:"fit-content",maxWidth:"100%"}} hidden={!box}>
-      <canvas data-source={box && picture?.name} ref={canvas} aria-label={t("photoMathCanvas")} style={{display:"block",maxWidth:"100%",touchAction:locked?"auto":"none"}}
+      {/* drawing needs every direction of a drag, so the canvas keeps touch-action none while a box can be
+          drawn. It is never taller than 60% of the window, so a finger always has room above or below it to
+          scroll the page. The size and position fields set the same box without dragging */}
+      <canvas role="img" data-source={box && picture?.name} ref={canvas} aria-label={t("photoMathCanvas")}
+        style={{display:"block",maxWidth:"100%",maxHeight:"60svh",touchAction:locked?"auto":"none"}}
         onPointerDown={e=>{ if(!locked){ e.currentTarget.setPointerCapture(e.pointerId); start.current=point(e); } }}
         onLostPointerCapture={()=>{start.current=null;}}
         onPointerMove={e=>{
@@ -176,12 +194,12 @@ export default function Photo({doc,file,accept,say}: Props) {
     </fieldset>}
     {busy && <Button onClick={()=>cancel("photoMathCancelled")}>{t("photoMathCancel")}</Button>}
     {answer && <>
-      <p>{t("photoMathCheck")}</p>
+      <p ref={result} tabIndex={-1}>{t("photoMathCheck")}</p>
       <label>{t("photoMathEdit")}
         <textarea dir="ltr" style={control} data-load={answer.load} data-elapsed={answer.elapsed} value={answer.source}
-          onChange={e=>setAnswer({...answer,source:e.target.value,truncated:false})} />
+          onChange={e=>{setAnswer({...answer,source:e.target.value,truncated:false});setEdited(true);setStatus(undefined);}} />
       </label>
-      {!parsed && <p role="alert">{t("photoMathRefused")}</p>}
+      {!parsed && edited && <ErrorMessage>{t("photoMathRefused")}</ErrorMessage>}
       <div ref={setPreview} style={{overflow:"auto"}} dangerouslySetInnerHTML={{__html:parsed?.marked ?? ""}}/>
       {parsed && preview && <Equations key={parsed.source} equations={[{element:preview,source:parsed.source}]}
         chosen={()=>null} show={node=>node.scrollIntoView({block:"nearest"})} say={say}/>}

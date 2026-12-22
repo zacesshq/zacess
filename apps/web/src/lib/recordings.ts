@@ -5,8 +5,23 @@
 export const RATE = 16000;
 export const CHUNK_SECONDS = 5;
 const BYTES_PER_SAMPLE = 2;
+/** The longest name a recording keeps. Every chunk rewrites the row, so a pasted page must not become a name. */
+export const NAME_LIMIT = 120;
 
-export type Ended = "stopped" | "space" | "microphone" | "recovered";
+/**
+ * How a recording ended. A write that fails ends it as space when the device is full, as removed when the
+ * recording was taken away while it was being made and as failed for any other refusal.
+ */
+export type Ended = "stopped" | "space" | "microphone" | "removed" | "failed" | "recovered";
+
+/** A chunk was written for a recording that is no longer stored, as after a removal in another tab. */
+export class RecordingGone extends Error {}
+
+/** Says what a failed write ran into, so the person is never told the device is full when it is not. */
+export function failureOf(cause: unknown): "space" | "removed" | "failed" {
+  if (cause instanceof RecordingGone) return "removed";
+  return (cause as DOMException | null)?.name === "QuotaExceededError" ? "space" : "failed";
+}
 
 export interface Recording {
   id: string;
@@ -78,16 +93,65 @@ export function changeRecording(id: string, change: Partial<Recording>): Promise
   });
 }
 
-export function addChunk(id: string, data: ArrayBuffer): Promise<void> {
-  return run("readwrite", (tx) => {
-    const store = tx.objectStore("recordings");
-    const request = store.get(id);
-    request.onsuccess = () => {
-      const row = request.result as Recording;
-      tx.objectStore("chunks").put({ id, index: row.chunks, data } satisfies Chunk);
-      store.put({ ...row, chunks: row.chunks + 1, frames: row.frames + data.byteLength / BYTES_PER_SAMPLE });
-    };
-  });
+export async function addChunk(id: string, data: ArrayBuffer): Promise<void> {
+  let gone = false;
+  try {
+    await run("readwrite", (tx) => {
+      const store = tx.objectStore("recordings");
+      const request = store.get(id);
+      request.onsuccess = () => {
+        const row = request.result as Recording | undefined;
+        // a recording removed while it was being made must not come back as chunks that belong to nothing
+        if (!row) {
+          gone = true;
+          return tx.abort();
+        }
+        tx.objectStore("chunks").put({ id, index: row.chunks, data } satisfies Chunk);
+        store.put({ ...row, chunks: row.chunks + 1, frames: row.frames + data.byteLength / BYTES_PER_SAMPLE });
+      };
+    });
+  } catch (cause) {
+    throw gone ? new RecordingGone() : cause;
+  }
+}
+
+/**
+ * A name cut to the limit. The limit counts UTF-16 code units, as the field's maxLength does, so the field
+ * and the stored name always agree. The cut falls between whole characters as a person sees them, so a
+ * flag or a family emoji is kept whole or left out, never left as half of itself. A name with nothing
+ * visible in what is kept, such as only zero-width spaces, counts as empty.
+ */
+export function recordingName(name: string): string {
+  const kept = cutTo(name.trim(), NAME_LIMIT).trimEnd();
+  // the test runs on what is kept, since a long name can keep only its invisible start
+  return kept.replace(/[\p{Cf}\p{White_Space}]/gu, "") ? kept : "";
+}
+
+function cutTo(text: string, limit: number): string {
+  if (text.length <= limit) return text;
+  let cut = "";
+  // a browser without Intl.Segmenter (Firefox before 125) falls through to the cut by code points below
+  if (typeof Intl.Segmenter === "function") {
+    for (const { segment } of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)) {
+      if (cut.length + segment.length > limit) break;
+      cut += segment;
+    }
+  }
+  // whole code points still keep a surrogate pair together. A first character longer than the limit
+  // (a letter under hundreds of accents) is cut rather than leaving no name at all
+  if (!cut) {
+    for (const point of text) {
+      if (cut.length + point.length > limit) break;
+      cut += point;
+    }
+  }
+  return cut;
+}
+
+/** Renames a recording. A name that is empty once trimmed leaves the old one in place. */
+export async function renameRecording(id: string, name: string): Promise<void> {
+  const kept = recordingName(name);
+  if (kept) await changeRecording(id, { name: kept });
 }
 
 export function removeRecording(id: string): Promise<void> {

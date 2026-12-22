@@ -1,0 +1,14 @@
+{
+  "name": "reader-lesson-png",
+  "category": "qr",
+  "file": "lesson.png",
+  "has_text_layer": false,
+  "pages": 1,
+  "blocks": [
+    {
+      "page": 1,
+      "type": "paragraph",
+      "text": "https://example.org/lesson"
+    }
+  ]
+}

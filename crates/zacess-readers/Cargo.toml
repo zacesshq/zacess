@@ -10,15 +10,18 @@ publish.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [features]
-default = ["package", "rich", "sheet", "codes"]
+default = ["package", "rich", "sheet", "codes", "course"]
 package = ["dep:zip", "dep:roxmltree"]
 rich = ["dep:rtf-parser-tt"]
 sheet = ["dep:roxmltree", "dep:calamine", "dep:csv", "dep:zip"]
 codes = ["dep:rxing"]
+course = ["dep:zip", "dep:roxmltree", "dep:flate2"]
 
 [dependencies]
 calamine = { version = "0.40", optional = true }
 csv = { version = "1.4", optional = true }
+# the same pure Rust inflater the zip reader already uses
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"], optional = true }
 rtf-parser-tt = { version = "0.7", optional = true }
 roxmltree = { version = "0.21", optional = true }
 zip = { version = "9.1", default-features = false, features = ["deflate"], optional = true }

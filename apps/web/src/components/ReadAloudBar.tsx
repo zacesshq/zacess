@@ -1,9 +1,10 @@
 import { t, decimal } from "@/i18n";
-import { forwardRef, useCallback, type ReactNode } from "react";
+import { forwardRef, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Pause, Play, SkipBack, SkipForward, Square } from "lucide-react";
 import type { ReadAloud } from "@/lib/useReadAloud";
 import { Button } from "@/components/ui/button";
 import { SliderField } from "./SliderField";
+import { ErrorMessage } from "./ErrorMessage";
 
 /**
  * Play, Pause, Stop, the sentence buttons and Speed, kept at the top of the viewport while the
@@ -31,6 +32,33 @@ export const ReadAloudBar = forwardRef<HTMLDivElement, { reader: ReadAloud; hidd
         else if (ref) ref.current = null;
       };
     }, [ref]);
+    // only starting, pausing and stopping are said. The sentence count changes with every sentence and
+    // would talk over the voice, so it is shown but never announced
+    const [said, setSaid] = useState("");
+    const was = useRef(reader.state);
+    // set by the Stop button here, so a stop that comes from opening another document is not said
+    const asked = useRef(false);
+    useEffect(() => {
+      if (was.current === reader.state) return;
+      const from = was.current;
+      was.current = reader.state;
+      const stopped = reader.state === "idle";
+      const own = asked.current;
+      asked.current = false;
+      // an error already speaks for itself and a paused voice was silent, so neither is followed by "stopped"
+      if (stopped && (reader.error || (from === "paused" && !own))) return setSaid("");
+      setSaid(t(reader.state === "playing" ? "readAloudPlaying" : reader.state === "paused" ? "readAloudPaused" : "readAloudStopped"));
+    }, [reader.state, reader.error]);
+    // a live region that arrives already holding its words is not read out, so the notice is put in
+    // after the region is on the page. An older state is cleared so it is not said again when the notice goes
+    const [notice, setNotice] = useState<string | null>(null);
+    useEffect(() => {
+      const frame = requestAnimationFrame(() => {
+        setNotice(reader.voiceNotice);
+        if (reader.voiceNotice) setSaid("");
+      });
+      return () => cancelAnimationFrame(frame);
+    }, [reader.voiceNotice]);
     // the language controls stay in reach when the panel is hidden or the browser has no speech
     const speech = reader.supported && !hidden;
     if (!speech && !children) return <div id={id} hidden />;
@@ -46,7 +74,7 @@ export const ReadAloudBar = forwardRef<HTMLDivElement, { reader: ReadAloud; hidd
         id={id}
         role="group"
         aria-label={t(speech ? "readAloudControls" : "languageControls")}
-        className="sticky data-[scroll]:static top-0 z-20 mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-2 border-fg bg-bg p-2"
+        className="zc-stays-top sticky data-[scroll]:static top-0 z-20 mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-2 border-fg bg-bg p-2"
       >
         {speech ? <>
         <div className="flex gap-2">
@@ -61,7 +89,7 @@ export const ReadAloudBar = forwardRef<HTMLDivElement, { reader: ReadAloud; hidd
               <span className="max-sm:sr-only">{reader.state === "paused" ? t("resume") : t("play")}</span>
             </Button>
           )}
-          <Button onClick={reader.stop} disabled={reader.state === "idle"} aria-label={t("stop")}>
+          <Button onClick={() => { asked.current = true; reader.stop(); }} disabled={reader.state === "idle"} aria-label={t("stop")}>
             <Square aria-hidden="true" />
             <span className="max-sm:sr-only">{t("stop")}</span>
           </Button>
@@ -72,7 +100,7 @@ export const ReadAloudBar = forwardRef<HTMLDivElement, { reader: ReadAloud; hidd
             <SkipForward aria-hidden="true" />
           </Button>
         </div>
-        <div className="min-w-40 flex-1">
+        <div className="min-w-[min(16rem,100%)] flex-1">
         <SliderField
           label={t("speed")}
           value={reader.rate}
@@ -83,13 +111,13 @@ export const ReadAloudBar = forwardRef<HTMLDivElement, { reader: ReadAloud; hidd
           onChange={(v) => reader.setRate(Number(v.toFixed(1)))}
         />
         </div>
-        <p className="m-0 min-w-40 flex-1 text-sm" role="status">
-          {reader.voiceNotice ?? status}
+        {reader.voiceNotice ? null : <p className="m-0 min-w-40 flex-1 text-sm">{status}</p>}
+        {/* the one live region for read aloud, so a missing voice is said once even with the Voice tool open */}
+        <p className={reader.voiceNotice ? "m-0 min-w-40 flex-1 text-sm" : "sr-only"} role="status">
+          {reader.voiceNotice ? notice ?? "" : said}
         </p>
         {reader.error ? (
-          <p role="alert" className="m-0 w-full font-bold text-danger">
-            {reader.error}
-          </p>
+          <ErrorMessage className="w-full">{reader.error}</ErrorMessage>
         ) : null}
         </> : null}
         {children}

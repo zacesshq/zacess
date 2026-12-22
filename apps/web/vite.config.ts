@@ -1,4 +1,5 @@
 import { offlineBuild } from "./offline-build.ts";
+import { pageMessages } from "./page-build.ts";
 import { photoBuild } from "./photo-build.ts";
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
@@ -42,7 +43,7 @@ export default defineConfig({
   define: { __PHOTO__: JSON.stringify(photo) },
   // relative paths, so the same build works at app.zacess.com or under any folder
   base: "./",
-  plugins: [photoBuild(photo), react(), tailwindcss(), contentSecurityPolicy(), offlineBuild()],
+  plugins: [photoBuild(photo), pageMessages(), react(), tailwindcss(), contentSecurityPolicy(), offlineBuild()],
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },

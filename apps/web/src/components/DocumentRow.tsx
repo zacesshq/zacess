@@ -30,12 +30,13 @@ export function DocumentRow({ row, extra, heading: Heading = "h3", children }: {
       <span className="zc-kind"><Icon aria-hidden="true" /></span>
       <div className="zc-about">
         <Heading><bdi>{row.name}</bdi></Heading>
+        {/* each fact stands alone, so a translation sets the mark between them and not their order */}
         <p>{[
           kind === "web" ? t("kindWeb") : kind === "text" ? t("kindText") : kind.toUpperCase(),
           ...(row.lastOpened ? [t("dateOpened", { date: day(row.lastOpened) })] : []),
           ...(done ? [t("readSoFar", { percent: shown })] : []),
           ...(extra ? [extra] : []),
-        ].join(" · ")}</p>
+        ].join(t("factsSeparator"))}</p>
         {done > 0 && <>
           {heading && <p><bdi>{t("stoppedAt", { heading })}</bdi></p>}
           <span aria-hidden="true" className="zc-progress"><span style={{ inlineSize: `${Math.round(done * 100)}%` }} /></span>

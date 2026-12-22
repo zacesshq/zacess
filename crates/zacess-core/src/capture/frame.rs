@@ -52,10 +52,42 @@ impl Frame {
     pub fn from_image(image: &DynamicImage) -> Frame {
         let rgba = image.to_rgba8();
         let (width, height) = (rgba.width() as usize, rgba.height() as usize);
-        let pixels = rgba
-            .pixels()
-            .map(|p| {
-                let [r, g, b, a] = p.0;
+        // an image may sit in a buffer longer than its pixels, so only the pixels are read
+        Frame::grey_from_rgba(width, height, &rgba.as_raw()[..width * height * 4])
+    }
+
+    /// Grey from RGBA bytes, four per pixel row by row, as a browser canvas gives them. Colours
+    /// are read with straight alpha, which is what a canvas's image data holds, so premultiplied
+    /// colours would read too dark. Transparency is laid on white as in [`Frame::from_image`]. The
+    /// length must match the size, so a short or padded buffer is refused rather than misread.
+    pub fn from_rgba(width: usize, height: usize, rgba: &[u8]) -> Result<Frame, CaptureError> {
+        if width == 0 || height == 0 {
+            return Err(CaptureError::Image(format!(
+                "a frame needs at least one pixel a side, not {width} by {height}"
+            )));
+        }
+        let Some(expected) = width
+            .checked_mul(height)
+            .and_then(|cells| cells.checked_mul(4))
+        else {
+            return Err(CaptureError::Image(format!(
+                "a {width} by {height} frame is too large to hold"
+            )));
+        };
+        if rgba.len() != expected {
+            return Err(CaptureError::Image(format!(
+                "a {width} by {height} frame needs {expected} bytes of RGBA, not {}",
+                rgba.len()
+            )));
+        }
+        Ok(Frame::grey_from_rgba(width, height, rgba))
+    }
+
+    fn grey_from_rgba(width: usize, height: usize, rgba: &[u8]) -> Frame {
+        let (cells, _) = rgba.as_chunks::<4>();
+        let pixels = cells
+            .iter()
+            .map(|&[r, g, b, a]| {
                 let luma = 0.2126 * r as f32 + 0.7152 * g as f32 + 0.0722 * b as f32;
                 let alpha = a as f32 / 255.0;
                 (luma * alpha + 255.0 * (1.0 - alpha))
@@ -610,7 +642,23 @@ mod tests {
         image.put_pixel(1, 0, image::Rgba([0, 0, 0, 255]));
         image.put_pixel(2, 0, image::Rgba([255, 255, 255, 255]));
         image.put_pixel(3, 0, image::Rgba([0, 0, 0, 128]));
+        // the same bytes handed over as a canvas gives them are read the same way
+        let handed_over = Frame::from_rgba(4, 1, image.as_raw()).unwrap();
         let frame = Frame::from_image(&DynamicImage::ImageRgba8(image));
         assert_eq!(frame.pixels, vec![255, 0, 255, 127]);
+        assert_eq!(handed_over, frame);
+    }
+
+    #[test]
+    fn an_image_reads_as_its_rgba_bytes_up_to_its_last_pixel() {
+        // colours with a spread of alpha, then spare bytes past the last pixel, which an image
+        // buffer is allowed to carry and which are no part of the picture
+        let rgba: Vec<u8> = (0..5 * 3 * 4).map(|i| (i * 67 % 256) as u8).collect();
+        let mut padded = rgba.clone();
+        padded.extend_from_slice(&[0; 8]);
+        let image = image::RgbaImage::from_raw(5, 3, padded).unwrap();
+        let frame = Frame::from_image(&DynamicImage::ImageRgba8(image));
+        assert_eq!((frame.width, frame.height, frame.pixels.len()), (5, 3, 15));
+        assert_eq!(frame, Frame::from_rgba(5, 3, &rgba).unwrap());
     }
 }

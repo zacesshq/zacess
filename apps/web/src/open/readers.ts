@@ -1,9 +1,9 @@
 import { documentFromHtml } from "@/core";
 import { codeParagraphs } from "./codes";
 
-export async function readDocument(file: File) {
-  const ext = file.name.split(".").pop()!.toLowerCase();
-  const bytes = new Uint8Array(await file.arrayBuffer());
+/** Reads a file with one of the core's own readers. A sheet saved as text arrives already as UTF-8. */
+export async function readDocument(name: string, bytes: Uint8Array) {
+  const ext = name.split(".").pop()!.toLowerCase();
   let html: string;
   if (ext === "rtf") {
     const reader = await import("@/core/pkg/rich_reader.js");
@@ -24,7 +24,7 @@ export async function readDocument(file: File) {
   } else {
     const reader = await import("@/core/pkg/sheet_reader.js");
     await reader.default();
-    html = reader.read_sheet(bytes, ext, file.name);
+    html = reader.read_sheet(bytes, ext, name);
   }
-  return documentFromHtml(html, file.name, ext === "pptx" ? ext : "other", true);
+  return documentFromHtml(html, name, ext === "pptx" ? ext : "other", true);
 }

@@ -6,6 +6,51 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-22
+
+### Added
+
+- Lecture mode. Open Lecture, point your camera at the projector and press Start the camera. We say in words when a slide is new or gains a step, read each slide once in your reading settings and save the lecture to your library as one document with a page for each slide. The pictures stay on your device and the camera turns off when you stop, leave the page, hide the tab or lock the screen.
+- Paste text reads the clipboard in one press. Words, a copied web page or a picture open straight away. If the browser says no we open the paste box and say why.
+- The extension adds right-click items to clip a selection or the whole page.
+- The Library lists your recordings in a section of their own. Its search finds them by name, with or without accents.
+- The recording bar shows the space left on every page and says once when space is running low.
+- SmartArt diagrams in PowerPoint and Word read as nested lists in the place they stand, captioned with the diagram's alternative text.
+- RTF files keep their headings, lists and bold text.
+- The command line opens Moodle backups (`.mbz`) and Common Cartridge files (`.imscc`) as a course outline with each page and file read in turn.
+- The PDF accessibility report reads in the language you choose for the app. In English it says exactly what `zacess check` says.
+- Minus and plus buttons on every slider, so no setting needs dragging.
+
+### Changed
+
+- Show answer in Study moves the focus to the answer, so a screen reader reads it out.
+- After Cancel, Keep, Rename or Remove the focus goes back to the row's own button or the next row.
+- Opening a part of the settings moves the focus to its heading and names it in the tab title.
+- Read aloud says only play, pause and stop. Photo says when it has read an equation. Keeping a language offline says when it starts, how far it has got and when it is done.
+- Side by side reading puts the two languages beside each other only when each column holds about 20 characters at your text size and letter spacing. Otherwise they stack.
+- Every error carries the problem icon and a border as well as its colour.
+- The reading ruler and the marks on unclear words reach 7:1 contrast in every theme.
+- A focused control is never left under the read aloud bar or the recording bar, even at 400% zoom.
+- Recording names hold up to 120 characters.
+
+### Fixed
+
+- A Word file built to unpack to far more than its size is refused before it can use up your device's memory. Word files with large pictures, video or embedded files still open.
+- A page or book you download never loads anything from another site, even from a restored backup.
+- Restoring a library backup checks every item before it stores any, so a refused backup leaves your library as it was.
+- Study cards exported for Notion can no longer run as spreadsheet formulas.
+- Text files saved as Unicode in Windows Notepad or in an older Windows encoding open with the right letters.
+- A PDF with no file ending or the wrong one opens as a PDF. An empty file says it is empty. A file named as text that holds something else says it is not text.
+- A recording that stops because a part could not be saved says why: the device is full, it was removed in another tab or the browser refused the save.
+- Text in the app never shows undefined, null or NaN in place of a missing name or number.
+- Download names made from a long title no longer end in a stray hyphen.
+- Presentations and OpenDocument files with deeply nested paragraphs open straight away.
+
+### Security
+
+- Every action in our workflows is pinned to a commit. EPUBCheck is checked against its checksum and pull requests run a dependency review and `cargo audit`.
+- The browser version sends Strict-Transport-Security, Cross-Origin-Resource-Policy and a fuller Permissions-Policy.
+
 ## [0.6.0] - 2026-12-16
 
 ### Added

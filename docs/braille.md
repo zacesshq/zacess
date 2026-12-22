@@ -23,8 +23,8 @@ that cannot be checked here.
    character that cannot be shown is counted and reported, not dropped without a word.
 7. Known translations from the liblouis tables are checked against written-out cells. A
    translation reads back as the text it came from.
-8. Reading the output on a physical braille display and embossing it are checked by a person with
-   the hardware (issue 9).
+8. Reading the output on a physical braille display and embossing it need a person with the
+   hardware. That check is not scheduled yet.
 
 ## Translation
 

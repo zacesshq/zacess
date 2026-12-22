@@ -13,7 +13,10 @@ export function fileStem(title: string): string {
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 60);
+    // the start is trimmed before the cut, so a title that opens with punctuation still gets all 60 characters
+    .replace(/^-+/, "")
+    .slice(0, 60)
+    // the end is trimmed after the cut, so a cut between two words never leaves a hyphen at the end
+    .replace(/-+$/, "");
   return stem || t("filename");
 }

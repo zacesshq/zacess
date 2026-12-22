@@ -299,7 +299,7 @@ mod tests {
     #[test]
     fn the_diagram_reader_reports_the_text_it_can_see() {
         let Some(helper) = OcrDiagramHelper::detect() else {
-            eprintln!("skipped: tesseract is not installed");
+            crate::test_tools::missing("tesseract", "tesseract is not installed");
             return;
         };
         let image =

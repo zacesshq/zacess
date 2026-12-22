@@ -1,5 +1,6 @@
-// this function runs in the isolated world and must not close over the worker
-function extractPage() {
+// this function runs in the isolated world and must not close over the worker.
+// selected is set by the selection item, which must never fall back to the whole page
+function extractPage(selected) {
   if (!/^https?:$/.test(location.protocol) || !document.body) return null;
   const selection = getSelection();
   const range = selection && !selection.isCollapsed && selection.rangeCount ? selection.getRangeAt(0) : null;
@@ -9,6 +10,8 @@ function extractPage() {
   const settings = ["display", "mode", "alttext", "mathvariant", "linethickness", "columnalign", "open", "close", "separators"];
   const parts = [];
   let length = 0;
+  // both limits stop the work early. Without them eight text nodes of 8 MiB were escaped and joined into
+  // 64 MiB inside the page before the size check at the end refused the result
   function write(value) {
     length += value.length;
     if (length > 10 * 1024 * 1024) throw new RangeError();
@@ -36,6 +39,7 @@ function extractPage() {
     return found && node.textContent.trim() === found.textContent.trim() &&
       node.parentElement?.querySelector(":scope > img") ? found : null;
   }
+  // an editing area holds a draft, so a page clip leaves it out. Words the person selects in one are theirs to read
   function visit(node, depth) {
     if (range && !range.intersectsNode(node)) return;
     if (node.nodeType === Node.TEXT_NODE) {
@@ -51,7 +55,7 @@ function extractPage() {
     }
     if (!(node instanceof HTMLElement) || depth > 256 ||
         node.matches("script,style,template,noscript,iframe,object,embed,canvas,video,audio,input,textarea,select,button,[hidden],[inert],[aria-hidden=true]") ||
-        node.isContentEditable || (!range && node.matches("nav,aside,footer,form"))) return;
+        (!range && (node.isContentEditable || node.matches("nav,aside,footer,form")))) return;
     const style = getComputedStyle(node);
     if (style.display === "none") {
       const found = pictured(node);
@@ -70,15 +74,42 @@ function extractPage() {
     for (const child of node.childNodes) visit(child, depth + 1);
     if (tags.has(tag) && !["img", "br", "hr"].includes(tag)) write("</" + tag + ">");
   }
+  // a selection inside a text box is kept by the box, not the page, so the page selection is empty then
+  function boxed() {
+    const box = document.activeElement;
+    // a password is never read, even when selected
+    if (!box || !(box.localName === "textarea" || (box.localName === "input" && /^(text|search|url|tel)$/.test(box.type)))) return false;
+    const { selectionStart: start, selectionEnd: end } = box;
+    if (typeof start !== "number" || typeof end !== "number" || start >= end) return false;
+    // the selected words are plain text. A blank line starts a new paragraph
+    for (const paragraph of box.value.slice(start, end).split(/\r?\n\s*\r?\n/)) {
+      if (!paragraph.trim()) continue;
+      write("<p>");
+      paragraph.split(/\r?\n/).forEach((line, index) => write((index ? "<br>" : "") + escape(line)));
+      write("</p>");
+    }
+    return true;
+  }
   try {
-    visit(document.body, 0);
+    // only the selection item reads a text box. Tabbing into a filled box selects all of it, so the toolbar
+    // and the page item would otherwise read a search box in place of the article
+    const inBox = selected && boxed();
+    // a password box or an email box keeps its selection out of reach. Saying so beats clipping the page
+    if (selected && !inBox && !range) return { error: "selection" };
+    if (!inBox) visit(document.body, 0);
     const html = parts.join("");
+    // a selection the walk leaves out can still come back as empty tags, such as a wrapper round a button.
+    // What counts is whether any words or picture descriptions are left. Saying so beats a blank clip
+    // the walk escapes every "<" in text, so any visible character between tags is a word. Nothing is
+    // stripped here, since the clip is checked again by the reader before it is shown
+    const words = /(?:^|>)[^<]*[^\s<]/.test(html) || /<img alt="[^"]*\S[^"]*">/.test(html);
+    if (selected && !words) return { error: "selection" };
     const size = (s) => new TextEncoder().encode(s).length;
     if (size(html) > 10 * 1024 * 1024 || size(location.href) > 8192 || size(document.title) > 4096) return { error: "size" };
     const language = (document.documentElement.lang || "").split("-")[0].toLowerCase();
     return {
       language: /^[a-z]{2}$/.test(language) ? language : undefined,
-      content: { kind: "web_clip", url: location.href, title: document.title, html, selection_only: !!range },
+      content: { kind: "web_clip", url: location.href, title: document.title, html, selection_only: !!range || inBox },
     };
   } catch {
     return { error: "size" };
@@ -88,10 +119,16 @@ function extractPage() {
 const pending = new Map();
 const reader = chrome.runtime.getURL("index.html");
 
-async function clip(tab) {
+// the right-click items. Each title is a key in _locales
+const items = { clipSelection: "selection", clipPage: "page" };
+
+// frame is set only by the selection item. A frame other than the top one is read alone,
+// so the words read are the words selected
+async function clip(tab, frame) {
   let result;
   try {
-    [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: extractPage });
+    const target = frame ? { tabId: tab.id, frameIds: [frame] } : { tabId: tab.id };
+    [{ result }] = await chrome.scripting.executeScript({ target, func: extractPage, args: [frame !== undefined] });
   } catch {
     // protected pages cannot run scripts and must still give the reader an explanation
   }
@@ -105,14 +142,49 @@ async function clip(tab) {
     else envelope.error = "size";
   } else envelope.error = result?.error || "restricted";
 
-  // reserve the recipient before navigation so two rapid clips cannot trade places
-  const recipient = await chrome.tabs.create({ url: "about:blank" });
-  pending.set(recipient.id, envelope);
-  setTimeout(() => pending.delete(recipient.id), 30000);
-  await chrome.tabs.update(recipient.id, { url: reader + "#home" });
+  let recipient;
+  try {
+    // reserve the recipient before navigation so two rapid clips cannot trade places
+    recipient = await chrome.tabs.create({ url: "about:blank" });
+    pending.set(recipient.id, envelope);
+    setTimeout(() => pending.delete(recipient.id), 30000);
+    await chrome.tabs.update(recipient.id, { url: reader + "#home" });
+  } catch {
+    // a tab that was not opened or not sent to the reader never asks for its clip, so the clip goes now
+    if (recipient) pending.delete(recipient.id);
+  }
 }
 
-chrome.action.onClicked.addListener(clip);
+// Firefox names this interface menus and Chromium names it contextMenus
+const menus = chrome.menus || chrome.contextMenus;
+
+function create() {
+  for (const [id, context] of Object.entries(items)) {
+    menus.create({
+      id, title: chrome.i18n.getMessage(id), contexts: [context],
+      // pages that cannot be clipped do not offer the items
+      documentUrlPatterns: ["http://*/*", "https://*/*"],
+    }, () => void chrome.runtime.lastError);
+  }
+}
+
+// an install, an update or a new browser session starts from no items, so a changed title replaces the old one
+function register() {
+  menus.removeAll(create);
+}
+
+// the browser keeps the items between restarts of this script but no documented event follows a disable and
+// enable. Creating them on every start covers that case. An id that is already there fails quietly above
+create();
+
+// a listener given the tab alone, so a click here and a click on the toolbar run the same code
+chrome.action.onClicked.addListener((tab) => clip(tab));
+chrome.runtime.onInstalled.addListener(register);
+chrome.runtime.onStartup.addListener(register);
+menus.onClicked.addListener((info, tab) => {
+  if (!Object.hasOwn(items, info.menuItemId)) return;
+  return clip(tab, info.menuItemId === "clipSelection" ? info.frameId : undefined);
+});
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (sender.id !== chrome.runtime.id || sender.url?.split("#")[0] !== reader || sender.frameId !== 0 ||
       !sender.tab || message?.version !== 1 || message.ready !== true) return;

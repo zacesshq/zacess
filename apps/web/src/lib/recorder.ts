@@ -1,5 +1,5 @@
 import { UserError } from "@/i18n";
-import { addChunk, changeRecording, CHUNK_SECONDS, holdLock, RATE, roomLeft, saveRecording, type Ended } from "./recordings";
+import { addChunk, changeRecording, CHUNK_SECONDS, failureOf, holdLock, listRecordings, RATE, roomLeft, saveRecording, type Ended } from "./recordings";
 
 export interface RecorderEvents {
   /** Seconds of sound heard so far, saved or not, a few times a second. */
@@ -30,6 +30,18 @@ const GAP_SECONDS = 2;
 /** After this long with no sound the person is told, because the clock has stopped too. */
 const SILENT_SECONDS = 4;
 
+/** Two chunks are kept back, so there is always room to close the recording. */
+const ROOM_KEPT = CHUNK_SECONDS * 2;
+/** How long the start waits for the room before it records anyway, so a stuck estimate never blocks it. */
+const ROOM_WAIT_MS = 1000;
+
+/** Seconds of sound there is room for. Null when the browser cannot say or gives no sensible answer. */
+export async function roomNow(): Promise<number | null> {
+  const room = await roomLeft();
+  // an estimate of NaN would otherwise be shown as a number of hours
+  return room === null || Number.isNaN(room) ? null : room;
+}
+
 async function microphone(): Promise<MediaStream> {
   if (!navigator.mediaDevices?.getUserMedia || typeof AudioWorkletNode === "undefined") throw new UserError("recordUnsupported");
   try {
@@ -49,6 +61,9 @@ export async function startRecording(name: string, events: RecorderEvents): Prom
   const context = new AudioContext();
   let stream: MediaStream | null = null;
   try {
+    // a device that is already full would stop at once and leave an empty recording, so it never starts
+    const room = await Promise.race([roomNow(), new Promise<null>((resolve) => setTimeout(resolve, ROOM_WAIT_MS, null))]);
+    if (room !== null && room < ROOM_KEPT) throw new UserError("noRoomToRecord");
     stream = await microphone();
     await context.audioWorklet.addModule("./recorder-worklet.js");
     await context.resume();
@@ -111,16 +126,19 @@ export async function startRecording(name: string, events: RecorderEvents): Prom
     }
   };
 
+  // a write that fails says what it ran into: a full device, a recording removed elsewhere or a refusal
+  const failed = (cause: unknown) => void stop(failureOf(cause));
+  const measure = () => void roomNow().then((room) => {
+    events.room(room);
+    if ((room !== null && room < ROOM_KEPT) || frames / RATE > MAX_SECONDS) void stop("space");
+  });
+
   const store = (data: ArrayBuffer) => {
     frames += data.byteLength / 2;
     events.time(frames / RATE);
     saving = saving.then(() => addChunk(id, data));
-    saving.catch(() => void stop("space"));
-    void roomLeft().then((room) => {
-      events.room(room);
-      // two chunks are kept back, so there is always room to close the recording
-      if ((room !== null && room < CHUNK_SECONDS * 2) || frames / RATE > MAX_SECONDS) void stop("space");
-    });
+    saving.catch(failed);
+    measure();
   };
 
   node.port.onmessage = ({ data }: MessageEvent<{ data?: ArrayBuffer; peak?: number; filled?: number; done?: string }>) => {
@@ -164,7 +182,11 @@ export async function startRecording(name: string, events: RecorderEvents): Prom
       stream!.getTracks().forEach((track) => track.stop());
       await lock?.release().catch(() => {});
       await context.close().catch(() => {});
-      await saving.catch(() => {});
+      // a stop pressed before the failed write is heard would otherwise say saved for a recording that is gone
+      const lost = await saving.then(() => null, (cause: unknown) => cause ?? new Error());
+      if (lost && reason === "stopped") reason = failureOf(lost);
+      // a paused recording has no last write to fail, so the row itself is looked for
+      if (reason === "stopped" && (await listRecordings().catch(() => null))?.some((row) => row.id === id) === false) reason = "removed";
       await changeRecording(id, { ended: reason }).catch(() => {});
       release();
       events.ended(reason);
@@ -175,9 +197,11 @@ export async function startRecording(name: string, events: RecorderEvents): Prom
   document.addEventListener("visibilitychange", visible);
   window.addEventListener("beforeunload", leaving);
   stream.getAudioTracks()[0].addEventListener("ended", () => void stop("microphone"));
-  saving.catch(() => void stop("space"));
+  saving.catch(failed);
   void navigator.storage?.persist?.().catch(() => false);
   void stayAwake();
+  // the space left is shown from the first second, not only once the first chunk is saved
+  measure();
 
   return {
     id,

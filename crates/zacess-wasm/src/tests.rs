@@ -549,17 +549,436 @@ fn refuse_unknown_versions_and_local_paths() {
 }
 
 #[test]
-fn pdf_reports_are_the_same_as_the_command_line() {
+fn pdf_reports_are_the_command_line_report_plus_codes() {
+    use zacess_core::import::pdf::check::{FINDINGS, FIXES, finding_text};
     for bytes in [
         &include_bytes!("../../../tests/fixtures/slides-signals.pdf")[..],
         &include_bytes!("../../../tests/fixtures/handout-scan.pdf")[..],
         &include_bytes!("../../../tests/fixtures/textbook-two-column.pdf")[..],
     ] {
         let report = zacess_core::import::pdf::check::check_pdf(bytes).unwrap();
-        assert_eq!(
-            check_pdf(bytes).unwrap(),
-            serde_json::to_string(&report).unwrap()
-        );
+        let cli = serde_json::to_value(&report).unwrap();
+        let mut browser = json(&check_pdf(bytes).unwrap());
+        for row in browser["checks"].as_array_mut().unwrap() {
+            let row = row.as_object_mut().unwrap();
+            let code = row.remove("code").unwrap();
+            let params = row.remove("params").unwrap();
+            let fix_code = row.remove("fix_code").unwrap();
+            let code = code.as_str().unwrap();
+            assert!(FINDINGS.iter().any(|(c, _)| *c == code), "{code}");
+            // the sentence can be rebuilt from the code and its numbers alone
+            let numbers = params
+                .as_object()
+                .unwrap()
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.as_u64().unwrap() as u32));
+            assert_eq!(row["message"], finding_text(code, numbers));
+            match fix_code.as_str() {
+                Some(fix) => {
+                    assert_eq!(row["fix"], FIXES.iter().find(|(c, _)| *c == fix).unwrap().1)
+                }
+                None => assert!(row["fix"].is_null()),
+            }
+        }
+        assert_eq!(browser, cli);
     }
     assert!(check_pdf(b"not a PDF").is_err());
+}
+
+/// A document as a restored backup could carry it: an image naming a remote host.
+fn with_remote_image() -> String {
+    let text = document_from_text("# Notes\n\nSome text.", "notes.txt").unwrap();
+    let mut doc = Document::from_json(&text).unwrap();
+    doc.push(
+        BlockKind::Image {
+            alt_text: Some("A chart".into()),
+            asset: Some("https://tracker.example/pixel.png".into()),
+        },
+        zacess_core::model::Origin::new(1, zacess_core::model::Rect::default()),
+    );
+    doc.push(
+        BlockKind::Image {
+            alt_text: Some("A local chart".into()),
+            asset: Some("images/p1-1.png".into()),
+        },
+        zacess_core::model::Origin::new(1, zacess_core::model::Rect::default()),
+    );
+    doc.to_json().unwrap()
+}
+
+#[test]
+fn no_browser_output_refers_to_any_image_file() {
+    let doc = with_remote_image();
+    let html = export_html(&doc, &standard(), "en-GB").unwrap();
+    assert!(!html.contains("<img"), "{html}");
+    assert!(!html.contains("tracker.example") && !html.contains("p1-1.png"));
+    assert!(html.contains("<figcaption>A chart</figcaption>"));
+    assert!(html.contains("http-equiv=\"Content-Security-Policy\""));
+    assert!(html.contains("default-src &#39;none&#39;"));
+
+    let epub = export_epub(&doc, &standard(), "en-GB", 1).unwrap();
+    for needle in [&b"tracker.example"[..], b"p1-1.png", b"<img"] {
+        assert!(!epub.windows(needle.len()).any(|w| w == needle));
+    }
+
+    let view = reading_html(&doc, &standard()).unwrap();
+    assert!(!view.contains("<img") && !view.contains("tracker.example"));
+}
+
+mod lecture_slides {
+    use crate::lecture::{LectureSlides, MAX_FRAME_PIXELS, MAX_FRAME_SIDE};
+    use serde_json::Value;
+    use std::path::{Path, PathBuf};
+    use zacess_core::capture::slides::{SlideConfig, SlideSession};
+
+    fn fixtures() -> Vec<PathBuf> {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/slides");
+        let sidecar: Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join("frames.json")).unwrap())
+                .unwrap();
+        sidecar["frames"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| dir.join(f["file"].as_str().unwrap()))
+            .collect()
+    }
+
+    /// A fixture as a canvas would give it: RGBA bytes, upright.
+    fn canvas(path: &Path) -> (u32, u32, Vec<u8>) {
+        let (image, _) = zacess_core::capture::frame::Frame::load_turned(path).unwrap();
+        let rgba = image.to_rgba8();
+        (rgba.width(), rgba.height(), rgba.into_raw())
+    }
+
+    #[test]
+    fn canvas_frames_give_the_events_the_files_give() {
+        let mut lecture = LectureSlides::new("").unwrap();
+        let mut native = SlideSession::new();
+        let config = SlideConfig::default();
+        let mut expected = Vec::new();
+        for (i, path) in fixtures().iter().enumerate() {
+            let at = 1000 + i as i64;
+            let (width, height, rgba) = canvas(path);
+            let name = format!("frame-{i}");
+            let event: Value = serde_json::from_str(
+                &lecture
+                    .push_frame(&name, width, height, &rgba, at as f64)
+                    .unwrap(),
+            )
+            .unwrap();
+            let native_event = native.push(path, at, &config).unwrap();
+            assert_eq!(
+                event,
+                serde_json::to_value(&native_event).unwrap(),
+                "{path:?}"
+            );
+            expected.push(native_event);
+        }
+        let last: Value = serde_json::from_str(&lecture.finish().unwrap()).unwrap();
+        expected.extend(native.finish());
+        assert_eq!(last, serde_json::json!([]));
+        let events: Value = serde_json::from_str(&lecture.events().unwrap()).unwrap();
+        assert_eq!(events, serde_json::to_value(&expected).unwrap());
+        assert_eq!(events[1]["outcome"], "new_slide");
+
+        let state: Value = serde_json::from_str(&lecture.state().unwrap()).unwrap();
+        assert_eq!(state["finished"], true);
+        let slides = state["session"]["slides"].as_array().unwrap();
+        assert_eq!(slides.len(), 3);
+        assert_eq!(slides[1]["steps"].as_array().unwrap().len(), 3);
+        assert!(
+            slides[0]["steps"][0]["file"]
+                .as_str()
+                .unwrap()
+                .starts_with("frame-")
+        );
+        assert!(lecture.push_frame("late", 1, 1, &[0; 4], 1.0).is_err());
+        assert_eq!(lecture.finish().unwrap(), "[]");
+    }
+
+    #[test]
+    fn malformed_frames_and_settings_are_errors_never_panics() {
+        let mut lecture = LectureSlides::new("").unwrap();
+        let side = MAX_FRAME_SIDE as u32;
+        for (name, width, height, len, at, says) in [
+            ("f", 2, 2, 15, 1.0, "RGBA"),
+            ("f", 2, 2, 17, 1.0, "RGBA"),
+            ("f", 0, 2, 0, 1.0, "a side"),
+            ("f", 2, 0, 0, 1.0, "a side"),
+            ("f", side + 1, 1, 4 * (MAX_FRAME_SIDE + 1), 1.0, "a side"),
+            ("f", side, side, 4, 1.0, "a side"),
+            ("f", u32::MAX, u32::MAX, 4, 1.0, "a side"),
+            ("f", 4096, 4097, 4, 1.0, "a side"),
+            ("", 1, 1, 4, 1.0, "name"),
+            ("a\nb", 1, 1, 4, 1.0, "name"),
+            (&"x".repeat(257), 1, 1, 4, 1.0, "name"),
+            ("f", 1, 1, 4, f64::NAN, "not a time"),
+            ("f", 1, 1, 4, f64::INFINITY, "not a time"),
+            ("f", 1, 1, 4, 1e300, "not a time"),
+        ] {
+            let err = lecture
+                .push_frame(name, width, height, &vec![0; len], at)
+                .unwrap_err();
+            assert!(err.contains(says), "{err}");
+        }
+        const { assert!(4096 * 4096 <= MAX_FRAME_PIXELS) };
+        // a blank frame is a real frame with nothing on it
+        let blank = vec![200u8; 64 * 48 * 4];
+        let event = lecture.push_frame("blank", 64, 48, &blank, 1.0).unwrap();
+        assert_eq!(event, "{\"outcome\":\"unusable\"}");
+        assert_eq!(lecture.events().unwrap(), "[{\"outcome\":\"unusable\"}]");
+
+        for bad in ["{", "[]", "{\"max_side\":1}", "null"] {
+            let err = LectureSlides::new(bad).unwrap_err();
+            assert!(!err.is_empty(), "{bad}");
+        }
+        let mut config = serde_json::to_value(SlideConfig::default()).unwrap();
+        config["duplicate_below"] = 0.9.into();
+        assert!(
+            LectureSlides::new(&config.to_string())
+                .unwrap_err()
+                .contains("duplicate_below")
+        );
+        config["duplicate_below"] = 0.01.into();
+        assert!(LectureSlides::new(&config.to_string()).is_ok());
+    }
+}
+
+/// Runs a binding and says whether it refused the input, failing the test on a panic: a panic
+/// in WebAssembly would take the whole page's core down with it.
+fn refuses(name: &str, call: impl FnOnce() -> Result<Vec<u8>> + std::panic::UnwindSafe) -> bool {
+    match std::panic::catch_unwind(call) {
+        Ok(result) => result.is_err_and(|e| !e.is_empty()),
+        Err(_) => panic!("{name} panicked"),
+    }
+}
+
+#[test]
+fn malformed_json_is_an_error_never_a_panic() {
+    let doc = document_from_text("# Notes\n\nSome text 12 V.", "notes.txt").unwrap();
+    let profile = standard();
+    let bad_json = [
+        "",
+        "{",
+        "null",
+        "[]",
+        "42",
+        "\"text\"",
+        "{\"kind\":\"nope\"}",
+    ];
+    let text = |r: Result<String>| r.map(String::into_bytes);
+    for bad in bad_json {
+        assert!(
+            refuses("study document", || text(study::study(
+                bad,
+                "{\"kind\":\"view\"}"
+            ))),
+            "{bad}"
+        );
+        assert!(
+            refuses("study request", || text(study::study(&doc, bad))),
+            "{bad}"
+        );
+        assert!(
+            refuses("bilingual document", || text(bilingual::bilingual(
+                bad,
+                "fr",
+                "{\"kind\":\"pairs\"}"
+            ))),
+            "{bad}"
+        );
+        assert!(
+            refuses("bilingual action", || text(bilingual::bilingual(
+                &doc, "fr", bad
+            ))),
+            "{bad}"
+        );
+        assert!(
+            refuses("translated document", || translated_download(
+                bad,
+                &profile,
+                "{\"to\":\"fr\",\"beside\":false,\"warning\":\"\",\"locale\":\"en\"}",
+                None
+            )),
+            "{bad}"
+        );
+        assert!(
+            refuses("translated profile", || translated_download(
+                &doc,
+                bad,
+                "{\"to\":\"fr\",\"beside\":false,\"warning\":\"\",\"locale\":\"en\"}",
+                None
+            )),
+            "{bad}"
+        );
+        assert!(
+            refuses("translated edition", || translated_download(
+                &doc,
+                &profile,
+                bad,
+                Some(1)
+            )),
+            "{bad}"
+        );
+    }
+    for (path, to) in [
+        ("{", "null"),
+        ("[]", "{"),
+        ("[-1]", "null"),
+        ("[1e99]", "null"),
+        ("\"0\"", "null"),
+        ("[]", "\"sideways\""),
+    ] {
+        assert!(
+            refuses("equation", || text(equation::equation(
+                "\\frac{a}{b}",
+                path,
+                to
+            ))),
+            "{path} {to}"
+        );
+    }
+    // a path deeper than the equation and an empty or broken source are answered, not refused
+    for (source, path) in [
+        ("\\frac{a}{b}", "[9,9,9]"),
+        ("", "[]"),
+        ("\\frac{", "[0]"),
+        ("}}}{{{", "[]"),
+    ] {
+        let _answer = std::panic::catch_unwind(|| equation::equation(source, path, "\"enter\""))
+            .unwrap_or_else(|_| panic!("equation {source} {path} panicked"));
+    }
+    // a document with no translation in the asked language is refused with a reason
+    assert!(refuses("missing translation", || translated_download(
+        &doc,
+        &profile,
+        "{\"to\":\"fr\",\"beside\":true,\"warning\":\"\",\"locale\":\"en\"}",
+        None
+    )));
+    assert!(refuses("empty fragment", || text(clip::fragment("", 1))));
+    assert!(refuses("blank fragment", || text(clip::fragment(
+        "<p> </p>", 1
+    ))));
+    let huge = "a".repeat(zacess_core::clip::MAX_HTML_BYTES + 1);
+    assert!(refuses("huge fragment", || text(clip::fragment(&huge, 1))));
+    for html in ["<<<>>>", "<table><tr><td>", "</p></div>", "<p>\u{0}</p>"] {
+        let _document = std::panic::catch_unwind(|| clip::fragment(html, i64::MIN))
+            .unwrap_or_else(|_| panic!("fragment {html} panicked"));
+    }
+}
+
+/// One binding called with the input under test, boxed so each can be run in turn.
+type Binding<'a> = Box<dyn FnOnce() -> Result<Vec<u8>> + std::panic::UnwindSafe + 'a>;
+
+#[test]
+fn every_json_binding_refuses_deep_huge_and_wrong_typed_input() {
+    let doc = document_from_text("# Notes\n\nSome text 12 V.", "notes.txt").unwrap();
+    let profile = standard();
+    let deep_array = format!("{}{}", "[".repeat(100_000), "]".repeat(100_000));
+    let deep_object = format!("{}1{}", "{\"a\":".repeat(5_000), "}".repeat(5_000));
+    let huge_string = format!("\"{}\"", "a".repeat(4 << 20));
+    let bad_json = [
+        "",
+        "{",
+        "null",
+        "[]",
+        "42",
+        "\"text\"",
+        "{\"kind\":\"nope\"}",
+        "\u{feff}{}",
+        "NaN",
+        "1e999",
+        "{\"title\":7,\"blocks\":\"none\",\"pages\":{}}",
+        "{\"font_size_pt\":\"large\"}",
+        &deep_array,
+        &deep_object,
+        &huge_string,
+    ];
+    let text = |r: Result<String>| r.map(String::into_bytes);
+    for bad in bad_json {
+        let short: String = bad.chars().take(24).collect();
+        let cases: [(&str, Binding); 18] = [
+            ("summary", Box::new(|| text(summary(bad)))),
+            (
+                "reading_html document",
+                Box::new(|| text(reading_html(bad, &profile))),
+            ),
+            (
+                "reading_html profile",
+                Box::new(|| text(reading_html(&doc, bad))),
+            ),
+            (
+                "export_html document",
+                Box::new(|| text(export_html(bad, &profile, "en"))),
+            ),
+            (
+                "export_html profile",
+                Box::new(|| text(export_html(&doc, bad, "en"))),
+            ),
+            (
+                "export_epub document",
+                Box::new(|| export_epub(bad, &profile, "en", 0)),
+            ),
+            (
+                "export_epub profile",
+                Box::new(|| export_epub(&doc, bad, "en", 0)),
+            ),
+            (
+                "reading_css",
+                Box::new(|| text(reading_css(bad, ".zc-view"))),
+            ),
+            ("check_profile", Box::new(|| text(check_profile(bad)))),
+            (
+                "document_from_pages",
+                Box::new(|| text(document_from_pages(bad))),
+            ),
+            ("capture", Box::new(|| text(clip::capture(bad, "", false)))),
+            (
+                "study document",
+                Box::new(|| text(study::study(bad, "{\"kind\":\"view\"}"))),
+            ),
+            ("study request", Box::new(|| text(study::study(&doc, bad)))),
+            (
+                "bilingual document",
+                Box::new(|| text(bilingual::bilingual(bad, "fr", "{\"kind\":\"pairs\"}"))),
+            ),
+            (
+                "bilingual action",
+                Box::new(|| text(bilingual::bilingual(&doc, "fr", bad))),
+            ),
+            (
+                "translated edition",
+                Box::new(|| translated_download(&doc, &profile, bad, Some(1))),
+            ),
+            (
+                "equation path",
+                Box::new(|| text(equation::equation("\\frac{a}{b}", bad, "null"))),
+            ),
+            (
+                "equation move",
+                Box::new(|| text(equation::equation("\\frac{a}{b}", "[]", bad))),
+            ),
+        ];
+        // an empty path and a null move are the equation's own valid answers, not malformed input
+        let valid = [("equation path", "[]"), ("equation move", "null")];
+        for (name, call) in cases {
+            if valid.contains(&(name, bad)) {
+                let _answer = std::panic::catch_unwind(call)
+                    .unwrap_or_else(|_| panic!("{name} panicked on {short}"));
+                continue;
+            }
+            assert!(refuses(name, call), "{name} accepted {short}");
+        }
+        // an empty string asks for the standard lecture settings, so only other input is refused
+        if !bad.is_empty() {
+            assert!(
+                refuses("lecture settings", || crate::lecture::LectureSlides::new(
+                    bad
+                )
+                .map(|_| Vec::new())),
+                "{short}"
+            );
+        }
+    }
 }

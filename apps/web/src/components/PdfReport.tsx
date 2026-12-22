@@ -1,10 +1,49 @@
 import { useEffect, useState } from "react";
 import { CircleCheck, CircleHelp, TriangleAlert } from "lucide-react";
-import type { PdfChecks } from "@/core";
-import { t } from "@/i18n";
+import type { PdfChecks, PdfFindingCode, PdfFixCode } from "@/core";
+import { t, type MessageKey } from "@/i18n";
 
 const icons = { pass: CircleCheck, review: CircleHelp, fail: TriangleAlert };
 const labels = { pass: "pdfPass", review: "pdfReview", fail: "pdfFail" } as const;
+
+/** The sentence for each finding the core names, so the report reads in the interface language. */
+export const findingKeys = {
+  tags_present: "pdfTagsPresent",
+  tags_missing: "pdfTagsMissing",
+  title_present: "pdfTitlePresent",
+  title_missing: "pdfTitleMissing",
+  language_present: "pdfLanguagePresent",
+  language_missing: "pdfLanguageMissing",
+  text_layer_found: "pdfTextFound",
+  text_layer_missing: "pdfTextMissing",
+  headings_skipped: "pdfHeadingsSkipped",
+  headings_none: "pdfHeadingsNone",
+  headings_unclear: "pdfHeadingsUnclear",
+  headings_in_order: "pdfHeadingsInOrder",
+  order_untagged_no_text: "pdfOrderUntaggedNoText",
+  order_untagged_matches: "pdfOrderUntaggedMatches",
+  order_untagged_differs: "pdfOrderUntaggedDiffers",
+  order_unmatched_text: "pdfOrderUnmatchedText",
+  order_goes_back: "pdfOrderGoesBack",
+  order_page_untagged: "pdfOrderPageUntagged",
+  order_content_without_text: "pdfOrderContentWithoutText",
+  order_reference_repeated: "pdfOrderReferenceRepeated",
+  order_text_omitted: "pdfOrderTextOmitted",
+  order_follows_layout: "pdfOrderFollowsLayout",
+  order_text_differs: "pdfOrderTextDiffers",
+  order_differs: "pdfOrderDiffers",
+} as const satisfies Record<PdfFindingCode, MessageKey>;
+
+/** The sentence for each repair the core names. */
+export const fixKeys = {
+  fix_tags: "pdfFixTags",
+  fix_title: "pdfFixTitle",
+  fix_language: "pdfFixLanguage",
+  fix_text_layer: "pdfFixText",
+  fix_headings: "pdfFixHeadings",
+  fix_reading_order: "pdfFixOrder",
+} as const satisfies Record<PdfFixCode, MessageKey>;
+
 export function PdfReport({ file }: { file: File }) {
   const rules = {
     tags: t("pdfTags"), title: t("pdfTitle"), language: t("pdfLanguage"),
@@ -44,16 +83,29 @@ export function PdfReport({ file }: { file: File }) {
             {t("pdfResults")}
           </summary>
           <ul className="grid gap-3">
-            {result.checks.map(({ rule, page, status, message, fix }, row) => {
-              const Icon = icons[status];
+            {result.checks.map(({ rule, page, status, code, params, fix_code }, row) => {
+              // a core from another build can name a status, rule, finding or repair this page has no
+              // words for. A status it cannot judge is left to the reader to check by hand and the row
+              // says plainly that it cannot be described. The core's English never stands in for the words
+              const known = Object.hasOwn(icons, status) ? status : "review";
+              const Icon = icons[known];
+              const place = page === null ? t("pdfWhole") : t("pageMarker", { number: page });
+              const finding = Object.hasOwn(findingKeys, code) ? findingKeys[code] : null;
+              const fix = fix_code && Object.hasOwn(fixKeys, fix_code) ? fixKeys[fix_code] : null;
               return (
                 <li key={row} className="grid gap-2 border-t-2 border-fg pt-3" data-rule={rule} data-status={status} data-page={page}>
                   <h3 className="flex items-start gap-2 font-bold">
                     <Icon aria-hidden="true" className="mt-1 size-5 shrink-0" />
-                    <span>{t(labels[status])} · {rules[rule]} · {page === null ? t("pdfWhole") : t("pageMarker", { number: page })}</span>
+                    <span>
+                      {t("pdfResultHeading", {
+                        status: t(labels[known]),
+                        rule: Object.hasOwn(rules, rule) ? rules[rule] : t("pdfRuleUnknown"),
+                        place,
+                      })}
+                    </span>
                   </h3>
-                  <p lang="en-GB" dir="ltr">{message}</p>
-                  {fix ? <p lang="en-GB" dir="ltr">{fix}</p> : null}
+                  <p>{finding ? t(finding, params) : t("pdfFindingUnknown")}</p>
+                  {fix ? <p>{t(fix)}</p> : null}
                 </li>
               );
             })}

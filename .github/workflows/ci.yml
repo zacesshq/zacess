@@ -16,33 +16,94 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  workflows:
+    name: Workflow pins
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check every action is pinned to a full commit
+        run: |
+          node --test tools/workflows/check-pins.test.mjs
+          node tools/workflows/check-pins.mjs
+
+  dependencies:
+    name: Dependency review
+    # the review compares the two ends of a pull request, so a push has nothing to compare
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: moderate
+          # what ships to readers; the build and test tools are covered by the monthly updates
+          fail-on-scopes: runtime
+      # a build tool runs on the runner and produces what ships, so a serious advisory in one still stops the merge
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          fail-on-scopes: development, unknown
+
+  audit:
+    name: Rust advisories
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install cargo-audit as a prebuilt binary
+        uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
+        with:
+          tool: cargo-audit@0.23.0
+      - name: Check Cargo.lock against the RustSec advisory database
+        run: cargo audit
+
   rust:
     name: Rust
     runs-on: ubuntu-latest
     # keeps the under five minutes target enforced rather than hoped for
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch
+        with:
+          toolchain: stable
           components: rustfmt, clippy
       - name: Install the OCR and braille tools the tests and the quality suite use
         run: sudo apt-get update -q && sudo apt-get install -y -q tesseract-ocr poppler-utils liblouis-bin
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+        env:
+          # the tools are installed above, so a test that cannot find one fails here instead of skipping quietly
+          ZACESS_REQUIRE_TOOLS: "1"
 
   quality:
     name: Document quality
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch
+        with:
+          toolchain: stable
       - name: Install the OCR and braille tools the tests and the quality suite use
         run: sudo apt-get update -q && sudo apt-get install -y -q tesseract-ocr poppler-utils liblouis-bin
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Find the baselines to compare against
         env:
           BASE: ${{ github.base_ref }}
@@ -58,22 +119,29 @@ jobs:
           fi
           echo "BASELINES=$baselines" >> "$GITHUB_ENV"
       - name: Score the document quality suite
-        run: cargo run -q -p zacess-quality -- check $BASELINES
+        # the variable holds several separate arguments, so it is split on purpose
+        run: |
+          # shellcheck disable=SC2086
+          cargo run -q -p zacess-quality -- check $BASELINES
 
   accessibility:
     name: Accessible output
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: tools/accessibility/package-lock.json
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "21"
@@ -93,11 +161,14 @@ jobs:
         working-directory: tools/accessibility
         run: |
           npm ci
-          npx playwright install --with-deps chromium
+          npx --no playwright install --with-deps chromium
           node check.mjs ../../out/*.html ../../out-low-vision/*.html ../../out-hc-dark/*.html ../../out-hc-light/*.html ../../out-dc-dark/*.html ../../out-dc-light/*.html ../../out-warm-dark/*.html ../../out-warm-light/*.html
       - name: Check the EPUBs with EPUBCheck
         run: |
-          curl -sSL -o epubcheck.zip https://github.com/w3c/epubcheck/releases/download/v5.2.1/epubcheck-5.2.1.zip
+          curl --fail -sSL -o epubcheck.zip https://github.com/w3c/epubcheck/releases/download/v5.2.1/epubcheck-5.2.1.zip
+          # the release publishes no checksum, so this is the hash of the archive as first reviewed:
+          # a different file under the same name stops the job before anything from it runs
+          echo "0532f6291faa2bb729dd253f958868a2a57dbd2c32f881a97c7c980c5940309e  epubcheck.zip" | sha256sum --check --strict
           unzip -q epubcheck.zip
           for f in out/*.epub out-low-vision/*.epub out-hc-dark/*.epub out-hc-light/*.epub out-dc-dark/*.epub out-dc-light/*.epub out-warm-dark/*.epub out-warm-light/*.epub; do
             java -jar epubcheck-5.2.1/epubcheck.jar --quiet --failonwarnings "$f"
@@ -109,17 +180,20 @@ jobs:
     # OCR in the browser check takes about a minute on its own
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch
+        with:
+          toolchain: stable
           targets: wasm32-unknown-unknown
           components: clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Install wasm-bindgen, matching the version the crate pins
-        uses: taiki-e/install-action@v2
+        uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
         with:
           tool: wasm-bindgen@0.2.129
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -128,6 +202,10 @@ jobs:
         run: |
           cargo clippy -p zacess-wasm --target wasm32-unknown-unknown -- -D warnings
           cargo clippy -p zacess-wasm --features pdf-check --target wasm32-unknown-unknown -- -D warnings
+          # each reader is built on its own for the browser, so each must lint on its own
+          for feature in package rich sheet codes course; do
+            cargo clippy -p zacess-readers --no-default-features --features "$feature" --target wasm32-unknown-unknown -- -D warnings
+          done
       - run: npm ci
       - name: Build the core and the app
         run: npm run build -w apps/web
@@ -135,16 +213,21 @@ jobs:
         run: npm test -w apps/web
       - name: Use the built app in Chromium and WebKit and check it with axe
         run: |
-          npx playwright install --with-deps chromium webkit
+          npx --no playwright install --with-deps chromium webkit
           node apps/web/scripts/check-photo.mjs
           node apps/web/scripts/check-pages.mjs
           node apps/web/scripts/check-browser.mjs
           node apps/web/scripts/check-local.mjs
           node apps/web/scripts/check-offline.mjs
+          node apps/web/scripts/check-lecture.mjs
           node apps/web/scripts/check-downloads.mjs
-          ZACESS_ENGINE=chromium node apps/web/scripts/check-recording.mjs
+          node apps/web/scripts/check-recording.mjs
       - name: Clip local pages and check the Firefox build
         run: |
           node apps/extension/build.mjs
           node apps/extension/test.mjs
-          npx --yes web-ext@10.10.0 lint --source-dir apps/extension/dist/firefox
+          # the packaged reader is built by now, so the paste check covers it as well
+          node apps/web/scripts/check-paste.mjs
+          node --test apps/extension/background.test.mjs
+          # the lockfile pins web-ext. --no makes npx fail instead of installing when the locked copy is missing
+          npx --no web-ext lint --source-dir apps/extension/dist/firefox

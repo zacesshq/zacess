@@ -733,8 +733,30 @@ mod tests {
         let suite = load_suite(&dir).unwrap();
         let categories: std::collections::BTreeSet<&str> =
             suite.iter().map(|e| e.category.as_str()).collect();
-        for needed in ["numbers", "scanned", "slides", "textbook"] {
-            assert!(categories.contains(needed), "no {needed} fixture");
+        // every category the baseline scores must still have a fixture behind it, so a lost
+        // manifest entry can never quietly drop a category from the comparison
+        let baseline: Report = read_json(&dir.join("baseline.json")).unwrap();
+        assert!(!baseline.categories.is_empty());
+        for needed in baseline.categories.keys() {
+            assert!(
+                categories.contains(needed.as_str()),
+                "no {needed} fixture in the manifest"
+            );
+        }
+        // and the other way round: compare() only walks the baseline, so a category or fixture
+        // the baseline never scored would be checked against nothing
+        for category in &categories {
+            assert!(
+                baseline.categories.contains_key(*category),
+                "the {category} category has no score in baseline.json"
+            );
+        }
+        for e in &suite {
+            assert!(
+                baseline.fixtures.contains_key(&e.name),
+                "{} has no score in baseline.json",
+                e.name
+            );
         }
         for e in &suite {
             assert!(!e.blocks.is_empty(), "{} has no expected blocks", e.name);

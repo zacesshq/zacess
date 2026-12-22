@@ -5,8 +5,10 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
 import { Section } from "./Section";
+import { ErrorMessage } from "./ErrorMessage";
 
-export function ReadAloudPanel({ reader }: { reader: ReadAloud }) {
+/** `announce` is false beside the document, where the read aloud bar already says the voice notice. */
+export function ReadAloudPanel({ reader, announce = true }: { reader: ReadAloud; announce?: boolean }) {
   const voiceId = useId();
   const onlineId = useId();
   const onlineHint = useId();
@@ -38,7 +40,7 @@ export function ReadAloudPanel({ reader }: { reader: ReadAloud }) {
             ))}
           </NativeSelect>
         ) : (
-          <p role="status">{reader.voiceNotice}</p>
+          <p role={announce ? "status" : undefined}>{reader.voiceNotice}</p>
         )}
       </div>
 
@@ -76,9 +78,7 @@ export function ReadAloudPanel({ reader }: { reader: ReadAloud }) {
         {t("playbackHint")}
       </p>
       {reader.error ? (
-        <p role="alert" className="font-bold text-danger">
-          {reader.error}
-        </p>
+        <ErrorMessage alert={announce}>{reader.error}</ErrorMessage>
       ) : null}
     </Section>
   );

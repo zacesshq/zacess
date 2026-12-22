@@ -117,25 +117,25 @@ impl ContrastTheme {
                 text: "#111111",
                 background: "#ffffff",
                 link: "#0b3d91",
-                uncertain: "#ffe58a",
+                uncertain: "#ffe99a",
                 focus: "#0b3d91",
-                ruler: "#dbe7ff",
+                ruler: "#dce8ff",
             },
             ContrastTheme::LightOnDark => Palette {
                 text: "#f5f5f5",
                 background: "#121212",
                 link: "#9cc4ff",
-                uncertain: "#5c4300",
+                uncertain: "#2f2200",
                 focus: "#9cc4ff",
-                ruler: "#24324a",
+                ruler: "#111723",
             },
             ContrastTheme::YellowOnBlack => Palette {
                 text: "#ffeb3b",
                 background: "#000000",
                 link: "#8fd3ff",
-                uncertain: "#4a2a00",
+                uncertain: "#291700",
                 focus: "#ffffff",
-                ruler: "#2a2a2a",
+                ruler: "#292929",
             },
             ContrastTheme::BlackOnCream => Palette {
                 text: "#000000",
@@ -145,21 +145,21 @@ impl ContrastTheme {
                 focus: "#003a8c",
                 ruler: "#efe3c0",
             },
-            // the uncertain background is the other high contrast theme's warning colour and the
-            // ruler is the selection colour, so both come from the code themes' own palette
+            // the ruler is the code themes' selection colour and the uncertain background a shade
+            // of their warning colour, deep enough that a link keeps 7:1 on it under the ruler
             ContrastTheme::HighContrastDark => Palette {
                 text: "#ffffff",
                 background: "#000000",
                 link: "#8fd0ff",
-                uncertain: "#5a3a00",
+                uncertain: "#2a1b00",
                 focus: "#f5c400",
-                ruler: "#0a2552",
+                ruler: "#0a2551",
             },
             ContrastTheme::HighContrastLight => Palette {
                 text: "#000000",
                 background: "#ffffff",
                 link: "#003d99",
-                uncertain: "#ffd28a",
+                uncertain: "#ffd38e",
                 focus: "#003d99",
                 ruler: "#fff1a0",
             },
@@ -169,7 +169,7 @@ impl ContrastTheme {
                 text: "#ffffff",
                 background: "#000000",
                 link: "#6bceff",
-                uncertain: "#403300",
+                uncertain: "#251d00",
                 focus: "#ffff00",
                 ruler: "#1c1c38",
             },
@@ -177,9 +177,9 @@ impl ContrastTheme {
                 text: "#000000",
                 background: "#ffffff",
                 link: "#0037df",
-                uncertain: "#fff1a0",
+                uncertain: "#fff8cc",
                 focus: "#b5200d",
-                ruler: "#e8f0ff",
+                ruler: "#f2f7ff",
             },
             // the code themes only promise 4.5:1, so the link is a shade lighter (dark) or darker
             // (light) than theirs and the ruler and low-confidence fills sit a shade further from
@@ -189,17 +189,17 @@ impl ContrastTheme {
                 text: "#e5d5b6",
                 background: "#211b17",
                 link: "#f0c27e",
-                uncertain: "#422a02",
+                uncertain: "#3f2802",
                 focus: "#7abad3",
-                ruler: "#24384a",
+                ruler: "#0d141b",
             },
             ContrastTheme::WarmLight => Palette {
                 text: "#342410",
                 background: "#f4ead5",
                 link: "#5a2f02",
-                uncertain: "#f3d08a",
+                uncertain: "#f4d390",
                 focus: "#215779",
-                ruler: "#d6d9ea",
+                ruler: "#e6e8f2",
             },
         }
     }
@@ -554,8 +554,8 @@ pub fn profile_css(p: &ReadingProfile) -> String {
     let palette = p.contrast.palette();
     let light = p.contrast.is_light();
     let scheme = if light { "light" } else { "dark" };
-    // multiply darkens only the background on a light theme and screen lightens only the
-    // background on a dark one, so the ruler never lowers the text contrast
+    // multiply (light) and screen (dark) blend the text as well as the background, so the
+    // palette tests check that every pair keeps 7:1 under the band
     let blend = if light { "multiply" } else { "screen" };
     let fallback = match p.font.fallback {
         FontFallback::SansSerif => "sans-serif",
@@ -595,12 +595,18 @@ pub fn profile_css(p: &ReadingProfile) -> String {
     );
     if p.reading_ruler.enabled {
         css.push_str(&format!(
+            // the fill is a faint tint so text keeps 7:1 on it, so an edge line in the text
+            // colour is what makes the band stand out (7:1 or more in every theme). the edges
+            // sit just outside the band (content-box, pulled up by their own width) so they
+            // fall in the leading of the lines either side and not across the line being read
             ".zc-ruler {{ position: fixed; left: 0; right: 0; top: {top}%; \
-             height: calc({lines} * {line}em); background: {ruler}; pointer-events: none; \
+             height: calc({lines} * {line}em); box-sizing: content-box; margin-top: -2px; \
+             border-block: 2px solid {edge}; background: {ruler}; pointer-events: none; \
              mix-blend-mode: {blend}; }}\n",
             top = p.reading_ruler.position * 100.0,
             lines = p.reading_ruler.lines,
             line = p.line_spacing,
+            edge = palette.text,
             ruler = palette.ruler,
         ));
     }
@@ -791,10 +797,132 @@ mod tests {
         );
     }
 
+    /// A colour as it shows through the reading ruler. The ruler is drawn over the text with
+    /// `multiply` on a light theme and `screen` on a dark one, so text and fill are both blended.
+    /// The browser keeps the result in 8-bit channels, so the rounded colour is checked as well.
+    fn under_ruler(colour: &str, ruler: &str, light: bool, round: bool) -> [f64; 3] {
+        let channels = |hex: &str| {
+            let hex = hex.trim_start_matches('#');
+            [0, 2, 4].map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap() as f64 / 255.0)
+        };
+        let (c, r) = (channels(colour), channels(ruler));
+        [0, 1, 2].map(|i| {
+            let v = if light {
+                c[i] * r[i]
+            } else {
+                1.0 - (1.0 - c[i]) * (1.0 - r[i])
+            };
+            if round {
+                (v * 255.0).round() / 255.0
+            } else {
+                v
+            }
+        })
+    }
+
+    fn ratio_of(a: [f64; 3], b: [f64; 3]) -> f64 {
+        let luminance = |c: [f64; 3]| {
+            let lin = |v: f64| {
+                if v <= 0.04045 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
+        };
+        let (la, lb) = (luminance(a), luminance(b));
+        (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+    }
+
+    #[test]
+    fn under_ruler_blends_as_css_does() {
+        // multiply by white and screen with black change nothing
+        assert_eq!(
+            under_ruler("#336699", "#ffffff", true, true),
+            under_ruler("#336699", "#000000", false, true)
+        );
+        // multiply darkens and screen lightens by the ruler's own amount
+        assert_eq!(
+            under_ruler("#ffffff", "#808080", true, true)[0],
+            128.0 / 255.0
+        );
+        assert_eq!(
+            under_ruler("#000000", "#808080", false, true)[0],
+            128.0 / 255.0
+        );
+        assert_eq!(
+            under_ruler("#808080", "#808080", false, true)[0],
+            192.0 / 255.0
+        );
+        assert!((ratio_of([0.0; 3], [1.0; 3]) - 21.0).abs() < 1e-9);
+        assert!(
+            (ratio_of(
+                under_ruler("#111111", "#ffffff", true, true),
+                under_ruler("#ffffff", "#ffffff", true, true)
+            ) - contrast_ratio("#111111", "#ffffff"))
+            .abs()
+                < 1e-9
+        );
+    }
+
     #[test]
     fn every_theme_meets_aaa_contrast() {
         for theme in ContrastTheme::ALL {
             let p = theme.palette();
+            let light = theme.is_light();
+            // text and links in every state: on the page, under the ruler, on a low-confidence
+            // mark and on a mark under the ruler
+            for round in [false, true] {
+                let ruled = |c: &str| under_ruler(c, p.ruler, light, round);
+                for (name, ink) in [("text", p.text), ("link", p.link)] {
+                    for (state, ratio) in [
+                        ("under the ruler", ratio_of(ruled(ink), ruled(p.background))),
+                        (
+                            "on a mark under the ruler",
+                            ratio_of(ruled(ink), ruled(p.uncertain)),
+                        ),
+                    ] {
+                        assert!(
+                            ratio >= 7.0,
+                            "{theme:?} {name} {state}: {ratio:.2} (rounded {round})"
+                        );
+                    }
+                }
+            }
+            // the mark and the ruler fill stay a visible tint of the page (the mark also has a
+            // dotted underline and the ruler an edge line, so neither rests on the tint)
+            assert!(
+                contrast_ratio(p.uncertain, p.background) >= 1.07,
+                "{theme:?} mark"
+            );
+            let page = under_ruler(p.background, "#ffffff", true, true);
+            let band = under_ruler(p.background, p.ruler, light, true);
+            assert!(ratio_of(band, page) >= 1.07, "{theme:?} ruler");
+            // the ruler's edge line is drawn in the text colour and blended like the fill. it
+            // lies on the page or a mark just outside the band. WCAG 1.4.11 asks 3:1 of a visual
+            // cue, but the reading profiles guide promises 7:1 against everything it can touch on
+            // either side, so the test holds the edge to the promise
+            let mark = under_ruler(p.uncertain, "#ffffff", true, true);
+            let band_on_mark = under_ruler(p.uncertain, p.ruler, light, true);
+            for (over, backdrop) in [("the page", p.background), ("a mark", p.uncertain)] {
+                let edge = under_ruler(backdrop, p.text, light, true);
+                for (against, ratio) in [
+                    ("the page", ratio_of(edge, page)),
+                    ("a mark", ratio_of(edge, mark)),
+                    ("the band", ratio_of(edge, band)),
+                    ("a mark under the band", ratio_of(edge, band_on_mark)),
+                ] {
+                    assert!(
+                        ratio >= 7.0,
+                        "{theme:?} ruler edge over {over} next to {against}: {ratio:.2}"
+                    );
+                }
+            }
+            assert!(
+                contrast_ratio(p.link, p.uncertain) >= 7.0,
+                "{theme:?} link on a mark"
+            );
             assert!(
                 contrast_ratio(p.text, p.background) >= 7.0,
                 "{theme:?} text"
@@ -986,6 +1114,43 @@ mod tests {
         assert!(css.contains("max-width: 45ch"));
         assert!(css.contains("\"Atkinson Hyperlegible\", sans-serif"));
         assert!(css.contains(".zc-ruler"));
+        // the edge line is the ruler's cue that does not rest on a faint tint
+        let rule = |css: &str, name: &str| {
+            let start = css.find(name).expect("rule present");
+            css[start..start + css[start..].find('}').unwrap()].to_string()
+        };
+        let text = ReadingProfile::preset(Preset::LowVision)
+            .contrast
+            .palette()
+            .text;
+        let ruler = rule(&css, ".zc-ruler");
+        assert!(
+            ruler.contains(&format!("border-block: 2px solid {text}")),
+            "{ruler}"
+        );
+        // nothing later in the rule may hide or recolour the edge or fade the whole band
+        assert_eq!(ruler.matches("border").count(), 1, "{ruler}");
+        for hider in ["opacity", "visibility", "display", "filter", "clip"] {
+            assert!(!ruler.contains(hider), "{hider} in {ruler}");
+        }
+        // the edges sit outside the band, so the fill covers exactly the lines being read
+        assert!(ruler.contains("box-sizing: content-box"), "{ruler}");
+        assert!(ruler.contains("margin-top: -2px"), "{ruler}");
+        // low-confidence text must not rest on colour alone. no later declaration in the rule
+        // may take the underline away
+        let uncertain = rule(&css, ".zc-uncertain");
+        assert!(
+            uncertain.contains("text-decoration: underline dotted"),
+            "{uncertain}"
+        );
+        assert_eq!(
+            uncertain.matches("text-decoration").count(),
+            1,
+            "{uncertain}"
+        );
+        for hider in ["opacity", "visibility", "display"] {
+            assert!(!uncertain.contains(hider), "{hider} in {uncertain}");
+        }
         assert!(
             css.contains("mix-blend-mode: screen"),
             "a dark theme lightens under the ruler"

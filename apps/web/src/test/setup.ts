@@ -5,6 +5,7 @@ import { afterEach, vi } from "vitest";
 import { cleanup, configure } from "@testing-library/react";
 import { initSync as packages } from "@/core/pkg/package_reader.js";
 import { initSync as sheets } from "@/core/pkg/sheet_reader.js";
+import { initSync as rich } from "@/core/pkg/rich_reader.js";
 import { loadCoreSync } from "@/core";
 
 // a busy machine needs longer than a second to open a document
@@ -16,6 +17,7 @@ loadCoreSync(readFileSync(resolve(import.meta.dirname, "../core/pkg/zacess_wasm_
 // jsdom cannot fetch a file URL for a lazy reader
 packages({ module: readFileSync(resolve(import.meta.dirname, "../core/pkg/package_reader_bg.wasm")) });
 sheets({ module: readFileSync(resolve(import.meta.dirname, "../core/pkg/sheet_reader_bg.wasm")) });
+rich({ module: readFileSync(resolve(import.meta.dirname, "../core/pkg/rich_reader_bg.wasm")) });
 
 // jsdom has no layout, so the parts of the DOM that Radix and the reading view measure are stubbed
 class ResizeObserverStub {

@@ -290,6 +290,54 @@ pub(crate) fn open_document(
 mod tests {
     use super::*;
     #[test]
+    fn chart_points_and_repeats_stop_at_the_limit() {
+        let chart = |idx: usize| {
+            format!("<chart><ser><val><pt idx='{idx}'><v>1</v></pt></val></ser></chart>")
+        };
+        let mut html = String::new();
+        office(&chart(LIMIT - 1), &mut |_| vec![], &mut html).unwrap();
+        assert_eq!(
+            office(&chart(LIMIT), &mut |_| vec![], &mut html),
+            Err("chart index too large".into())
+        );
+        let open = |rows: usize| {
+            format!(
+                "<chart><table><table-row number-rows-repeated='{rows}'><table-cell>1</table-cell></table-row></table></chart>"
+            )
+        };
+        for (rows, fits) in [(LIMIT, true), (LIMIT + 1, false), (0, false)] {
+            let xml = open(rows);
+            let doc = parse(&xml).unwrap();
+            let read = od_chart(doc.root_element(), &mut |_| vec![], &mut String::new());
+            assert_eq!(read.is_ok(), fits, "{rows}");
+            if !fits {
+                assert_eq!(read, Err("invalid chart repetition".into()));
+            }
+        }
+        // each cell costs its text plus 32 bytes, so 10,000 rows of 50 cells fit in 16 MiB and 51 do not
+        let wide = |columns: usize| {
+            format!(
+                "<chart><table><table-row number-rows-repeated='{LIMIT}'><table-cell number-columns-repeated='{columns}'>1</table-cell></table-row></table></chart>"
+            )
+        };
+        for (columns, fits) in [(50, true), (51, false)] {
+            let xml = wide(columns);
+            let doc = parse(&xml).unwrap();
+            let read = od_chart(doc.root_element(), &mut |_| vec![], &mut String::new());
+            if fits {
+                read.unwrap();
+            } else {
+                assert_eq!(read, Err("chart too large".into()));
+            }
+        }
+    }
+    #[test]
+    fn chart_output_stops_at_sixteen_mebibytes() {
+        let mut out = String::new();
+        push(&mut out, &"x".repeat(16 * 1024 * 1024)).unwrap();
+        assert_eq!(push(&mut out, "x"), Err("chart too large".into()));
+    }
+    #[test]
     fn sparse_points_keep_labels_and_markup_is_inert() {
         let mut html = String::new();
         office(r#"<chart><ser><cat><pt idx="1"><v>&lt;b&gt;</v></pt></cat><val><pt idx="1"><v>3</v></pt></val></ser></chart>"#,&mut |_|vec![],&mut html).unwrap();

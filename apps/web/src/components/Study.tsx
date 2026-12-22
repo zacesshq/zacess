@@ -1,13 +1,16 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { list, locale, t } from "@/i18n";
+import { decimal, list, locale, t } from "@/i18n";
 import { study, type Entry } from "@/lib/library";
 import { blockOf } from "@/lib/place";
 import { Button } from "./ui/button";
+import { ErrorMessage } from "./ErrorMessage";
 import { NativeSelect } from "./ui/native-select";
 
 type Step = { kind: "read"; from: number; heading: string } |
   { kind: "review"; heading: string; cards: number[] } | { kind: "recap"; headings: string[] };
-interface Card { id: number; front: string; back: string; due: number; place: { block: number; page: number } }
+// the core refuses a card with no place or no block before it answers, but a card from a backup
+// can come without a page
+interface Card { id: number; front: string; back: string; due: number; place: { block: number; page?: number } }
 interface StudyData {
   state: { deck: { cards: Card[] }; plan: { paths: { steps: Step[]; position: number }[] } };
   ready: number[];
@@ -52,6 +55,35 @@ export function Study({ row, busy, commit, download, show }: Props) {
   const [period, setPeriod] = useState<string>(data?.progress[0]?.goal.period ?? "day");
   const review = useRef<HTMLHeadingElement>(null);
   const make = useRef<HTMLHeadingElement>(null);
+  const back = useRef<HTMLParagraphElement>(null);
+  const goalField = useRef<HTMLInputElement>(null);
+  // the Show answer button goes once it is pressed, so the focus moves to the answer and it is read out
+  const revealed = useRef(false);
+  useEffect(() => {
+    if (!shown || !revealed.current) return;
+    revealed.current = false;
+    back.current?.focus();
+  }, [shown]);
+  const area = useRef<HTMLDivElement>(null);
+  // a button in one card's row to move to once the list has caught up (else the review heading). The control
+  // that was pressed is always gone by then, so any other control holding the focus is one a person moved to
+  // while the change was saved. They keep it
+  const after = useRef<{ card: number; act: string } | null>(null);
+  useEffect(() => {
+    const target = after.current;
+    if (!target) return;
+    const now = document.activeElement;
+    if (now && now !== document.body) {
+      after.current = null;
+      return;
+    }
+    const button = area.current?.querySelector<HTMLButtonElement>(`[data-card="${target.card}"] ${target.act === "first" ? "button:not(:disabled)" : `[data-act="${target.act}"]`}`);
+    // the buttons are disabled while a change is saved, so the focus waits for it rather than missing it
+    if (button?.disabled && busy) return;
+    after.current = null;
+    if (button && !button.disabled) button.focus();
+    else review.current?.focus();
+  });
   const typed = useRef("");
   typed.current = answer;
   // the last answer taken from a selection, so words the person typed are never replaced
@@ -74,13 +106,14 @@ export function Study({ row, busy, commit, download, show }: Props) {
     return () => document.removeEventListener("selectionchange", capture);
   }, [editing]);
 
-  if (!data) return <p role="alert">{t("studyBroken")}</p>;
+  if (!data) return <ErrorMessage>{t("studyBroken")}</ErrorMessage>;
 
   const { steps, position } = data.state.plan.paths[0];
   const cards = data.state.deck.cards;
   const due = cards.find((card) => card.id === data.ready[0]);
   const progress = data.progress[0];
   const goal = Number(target);
+  const goalValid = target.trim() !== "" && Number.isInteger(goal) && goal >= 1 && goal <= 10000;
 
   // a storage reply can arrive after the reader has moved to a different control
   const returnToReview = (button: HTMLButtonElement) => {
@@ -94,7 +127,7 @@ export function Study({ row, busy, commit, download, show }: Props) {
   };
 
   return (
-    <div className="grid min-w-0 gap-3 [overflow-wrap:anywhere]">
+    <div ref={area} className="grid min-w-0 gap-3 [overflow-wrap:anywhere]">
         <h3 ref={review} tabIndex={-1} className="text-xl font-bold">{cards.length ? t("reviewCards", { count: data.ready.length }) : t("noCardsYet")}</h3>
         {!due && cards.length > 0 && (
           <p>{t("nextCard", {
@@ -104,7 +137,9 @@ export function Study({ row, busy, commit, download, show }: Props) {
         {due && <>
           <p dir="auto" lang={row.language} className="font-bold whitespace-pre-line">{due.front}</p>
           {shown ? <>
-            <p dir="auto" lang={row.language} className="whitespace-pre-line">{due.back}</p>
+            {/* the hidden word says what the focused text is; bdi keeps it out of the answer's own direction
+                and select-none keeps it out of a copy of the answer */}
+            <p ref={back} tabIndex={-1} dir="auto" lang={row.language} className="whitespace-pre-line"><bdi className="sr-only select-none" lang={locale}>{t("answerSpoken")} </bdi>{due.back}</p>
             <p id={`${ids}-rating`}>{t("ratingHelp")}</p>
             <div role="group" aria-labelledby={`${ids}-rating`} className="flex flex-wrap gap-2">
               {(["again", "hard", "good", "easy"] as const).map((rating) =>
@@ -116,7 +151,7 @@ export function Study({ row, busy, commit, download, show }: Props) {
                   }
                 }}>{t(rating)}</Button>)}
             </div>
-          </> : <Button onClick={() => setShown(true)}>{t("showAnswer")}</Button>}
+          </> : <Button onClick={() => { revealed.current = true; setShown(true); }}>{t("showAnswer")}</Button>}
         </>}
 
         <h3 ref={make} tabIndex={-1} className="mt-4 border-t-2 border-fg pt-4 text-lg font-bold">{t(editing === null ? "makeCard" : "changeCard")}</h3>
@@ -141,18 +176,23 @@ export function Study({ row, busy, commit, download, show }: Props) {
             returnToReview(button);
           }
         }}>{t(editing === null ? "addCard" : "saveCard")}</Button>
-        {editing !== null && <Button onClick={() => { clear(); make.current?.focus(); }}>{t("cancelLibrary")}</Button>}
+        {editing !== null && <Button onClick={() => { after.current = { card: editing, act: "edit" }; clear(); }}>{t("cancelLibrary")}</Button>}
 
         <h3 className="mt-4 border-t-2 border-fg pt-4 text-lg font-bold">{t("goalHeading")}</h3>
         <label htmlFor={`${ids}-goal`}>{t("cardGoal")}</label>
-        <input className={field} id={`${ids}-goal`} type="number" min={1} max={10000} value={target} onChange={(e) => setTarget(e.target.value)} />
+        <input ref={goalField} className={field} id={`${ids}-goal`} type="number" min={1} max={10000} value={target} onChange={(e) => setTarget(e.target.value)}
+          aria-invalid={!goalValid || undefined} aria-describedby={goalValid ? undefined : `${ids}-goal-error`} />
+        {/* said when the field is reached rather than while each digit is typed */}
+        {!goalValid && <ErrorMessage id={`${ids}-goal-error`} alert={false}>{t("goalInvalid", { max: decimal(10000, 0) })}</ErrorMessage>}
         <label htmlFor={`${ids}-period`}>{t("goalPeriod")}</label>
         <NativeSelect id={`${ids}-period`} value={period} onChange={(e) => setPeriod(e.target.value)}>
           <option value="day">{t("goalToday")}</option>
           <option value="week">{t("goalWeek")}</option>
         </NativeSelect>
-        <Button disabled={busy || !Number.isInteger(goal) || goal < 1 || goal > 10000}
-          onClick={() => void commit({ kind: "goal", target: goal, period })}>{t("setGoal")}</Button>
+        {/* aria-disabled keeps Save in the tab order, so the reason it cannot save is heard from it too */}
+        <Button disabled={busy} aria-disabled={!goalValid || undefined} aria-describedby={goalValid ? undefined : `${ids}-goal-error`}
+          className="aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+          onClick={() => goalValid ? void commit({ kind: "goal", target: goal, period }) : goalField.current?.focus()}>{t("setGoal")}</Button>
         {progress && <p role="status">{progress.done >= progress.goal.target ? t("goalMet") :
           t(progress.goal.period === "day" ? "goalDayLeft" : "goalWeekLeft", { count: progress.goal.target - progress.done })}</p>}
 
@@ -174,31 +214,38 @@ export function Study({ row, busy, commit, download, show }: Props) {
           <h3 className="mt-4 border-t-2 border-fg pt-4 text-lg font-bold">{t("yourCards", { count: cards.length })}</h3>
           <ul className="grid gap-3">
             {cards.map((card) => (
-              <li key={card.id} className="grid min-w-0 gap-2 border-t-2 pt-3">
+              <li key={card.id} data-card={card.id} className="grid min-w-0 gap-2 border-t-2 pt-3">
                 <strong dir="auto" lang={row.language}>{card.front}</strong>
                 {removing === card.id ? <>
                   <p id={`${ids}-loss`}>{t("loseCard")}</p>
                   <div className="flex flex-wrap gap-2">
-                    <Button autoFocus onClick={() => { setRemoving(null); review.current?.focus(); }}>{t("keepCard")}</Button>
+                    <Button autoFocus onClick={() => { setRemoving(null); after.current = { card: card.id, act: "remove" }; }}>{t("keepCard")}</Button>
                     <Button disabled={busy} aria-describedby={`${ids}-loss`} onClick={async (event) => {
                       const button = event.currentTarget;
+                      // the next card or else the one before when the last went (else the review heading)
+                      const at = cards.findIndex((item) => item.id === card.id);
+                      const next = cards[at + 1] ?? cards[at - 1];
                       if (await commit({ kind: "remove", card: card.id })) {
                         setRemoving(null);
                         if (editing === card.id) clear();
-                        returnToReview(button);
+                        if (document.activeElement === button || document.activeElement === document.body) {
+                          after.current = next ? { card: next.id, act: "first" } : null;
+                          if (!next) review.current?.focus();
+                        }
                       }
                     }}>{t("removeCard")}</Button>
                   </div>
                 </> : (
                   <div className="flex flex-wrap gap-2">
-                    <Button aria-label={t("cardSource", { name: card.front, page: card.place.page })} onClick={() => show(card.place.block)}>{t("showSource")}</Button>
-                    <Button disabled={busy} aria-label={t("editCard", { name: card.front })} onClick={() => {
+                    <Button aria-label={card.place.page === undefined ? t("cardSourceNoPage", { name: card.front })
+                      : t("cardSource", { name: card.front, page: card.place.page })} onClick={() => show(card.place.block)}>{t("showSource")}</Button>
+                    <Button data-act="edit" disabled={busy} aria-label={t("editCard", { name: card.front })} onClick={() => {
                       setEditing(card.id);
                       setQuestion(card.front);
                       setAnswer(card.back);
                       make.current?.focus();
                     }}>{t("edit")}</Button>
-                    <Button disabled={busy} aria-label={t("removeEntry", { name: card.front })} onClick={() => setRemoving(card.id)}>{t("libraryRemove")}</Button>
+                    <Button data-act="remove" disabled={busy} aria-label={t("removeEntry", { name: card.front })} onClick={() => setRemoving(card.id)}>{t("libraryRemove")}</Button>
                   </div>
                 )}
               </li>

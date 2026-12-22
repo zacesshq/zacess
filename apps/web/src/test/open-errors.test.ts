@@ -85,6 +85,10 @@ describe("text and file boundaries", () => {
     await expect(open(file)).rejects.toMatchObject({ key: "emptyFile" });
   });
 
+  it("reports a sheet of nothing but semicolons as empty", async () => {
+    await expect(open(new File([";;;\n;;"], "marks.csv"))).rejects.toMatchObject({ key: "emptyFile" });
+  });
+
   it("reports an empty Word body as empty", async () => {
     const zip = await JSZip.loadAsync(bytes(own, "week3.docx"));
     const xml = await zip.file("word/document.xml")!.async("string");

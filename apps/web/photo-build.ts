@@ -60,9 +60,17 @@ async function assets() {
   return files;
 }
 
+// the cache is named from everything that shapes the files, so a new model, runtime or vocabulary
+// build never meets an old copy that would fail its checksum and send the reader back for 134 MB
+function cacheKey() {
+  const runtime = JSON.parse(readFileSync(new URL("../../node_modules/onnxruntime-web/package.json", import.meta.url), "utf8")).version;
+  return hash(Buffer.from(revision + runtime + readFileSync(new URL(import.meta.url)).toString())).slice(0, 16);
+}
+
 export function photoBuild(): Plugin {
   return {
     name: "photo-equations",
+    config: () => ({ define: { __PHOTO_CACHE__: JSON.stringify(cacheKey()) } }),
     async generateBundle() {
       for (const [file, source] of await assets()) {
         this.emitFile({ type: "asset", fileName: "photo/" + file, source });

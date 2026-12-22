@@ -4,7 +4,8 @@ use std::io::Cursor;
 
 const MAX_CELLS: usize = 250_000;
 
-// a separator inside a quoted header belongs to the field, including after a doubled quote
+// only the header decides. A separator inside a quoted header belongs to the field, including after a
+// doubled quote. A header with neither keeps the comma so a later row cannot split one column
 fn separator(bytes: &[u8]) -> u8 {
     let mut quoted = false;
     let mut commas = 0;
@@ -14,7 +15,7 @@ fn separator(bytes: &[u8]) -> u8 {
             b'"' => quoted = !quoted,
             b',' if !quoted => commas += 1,
             b';' if !quoted => semis += 1,
-            b'\r' | b'\n' if !quoted && commas + semis > 0 => break,
+            b'\r' | b'\n' if !quoted => break,
             _ => {}
         }
     }
@@ -28,9 +29,19 @@ fn table(
     left: &mut usize,
 ) -> Result<(), String> {
     html.push_str(&format!("<table><caption>{}</caption>", escape(name)));
-    for (index, row) in rows.enumerate() {
+    // the cell budget is spent as rows arrive, so a long file stops before it is held. The rows are then
+    // kept so a header shorter than a later row can be widened: every cell needs a column name
+    let mut all = Vec::new();
+    for row in rows {
         let row = row?;
         *left = left.checked_sub(row.len()).ok_or("too many cells")?;
+        all.push(row);
+    }
+    let width = all.iter().map(Vec::len).max().unwrap_or(0);
+    for (index, mut row) in all.into_iter().enumerate() {
+        if index == 0 {
+            row.resize(width, String::new());
+        }
         let tag = if index == 0 { "th" } else { "td" };
         html.push_str("<tr>");
         for (column, value) in row.iter().enumerate() {
@@ -249,6 +260,14 @@ mod tests {
         assert!(html.contains("<td>10</td><td>other</td>"));
         let comma = super::read_sheet(b"\"Name;group\",Age\nA,20", "csv", "names").unwrap();
         assert!(comma.contains("<th>Name;group</th><th>Age</th>"));
+    }
+
+    #[test]
+    fn a_one_column_header_keeps_later_semicolons_and_names_every_column() {
+        let html = super::read_sheet(b"Comment\nGood; clear\nOK", "csv", "Notes").unwrap();
+        assert!(html.contains("<td>Good; clear</td>"), "{html}");
+        let html = super::read_sheet(b"Name\nAda,42", "csv", "People").unwrap();
+        assert!(html.contains("<th>Name</th><th>2</th>"), "{html}");
     }
 
     #[test]

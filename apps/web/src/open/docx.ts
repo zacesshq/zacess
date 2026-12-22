@@ -154,7 +154,8 @@ export async function checkArchive(zip: JSZip): Promise<void> {
       const {chunks, size} = await unpack(entry, Math.min(ARCHIVE.part, left, claimed(entry)));
       const decoder = new TextDecoder();
       const xml = chunks.map(chunk => decoder.decode(chunk, {stream:true})).join("") + decoder.decode();
-      remaining = elements(xml, remaining);
+      // mammoth never parses chart caches, custom XML or the glossary, so only the parts it reads count
+      if (!parsed || parsed.includes(entry.name) || entry.name.endsWith(".rels")) remaining = elements(xml, remaining);
       left -= size;
     } else {
       left -= await measure(entry, text ? Math.min(ARCHIVE.part, left) : left);

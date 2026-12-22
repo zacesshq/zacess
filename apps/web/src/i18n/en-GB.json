@@ -705,6 +705,7 @@
   "photoMathPicture": "Choose picture {number}",
   "photoMathFile": "Choose a picture file",
   "photoMathCanvas": "Original picture with the selected area outlined",
+  "photoMathCrop": "The part of the picture you chose",
   "photoMathBox": "Draw a box or set its position and size in pixels.",
   "photoMathX": "Left",
   "photoMathY": "Top",

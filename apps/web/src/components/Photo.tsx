@@ -215,7 +215,7 @@ export default function Photo({doc,file,accept,say}: Props) {
     }}>{t("photoMathRemove")}</Button>
     {accepted.map((item,i)=><figure key={i}>
       <figcaption>{t("photoMathCheck")}</figcaption>
-      <img src={item.url} alt={t("photoMathCanvas")}/>
+      <img src={item.url} alt={t("photoMathCrop")}/>
       <div style={{overflow:"auto"}} dangerouslySetInnerHTML={{__html:item.marked}}/>
     </figure>)}
   </details>;

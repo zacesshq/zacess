@@ -176,22 +176,27 @@ async function run(name,browser) {
   await press(button("Choose picture 1"));
   await read.waitFor();
   assert.ok(await panel.locator("canvas").isVisible());
-  assert.ok(await page.evaluate(()=>caches.has("zacess-equations-2")));
+  const saved = () => page.evaluate(async()=>(await caches.keys()).filter(name=>name.startsWith("zacess-equations-")));
+  const [cacheName] = await saved();
+  // the build names the cache from what made its files, never a fixed name an old copy could share
+  assert.match(cacheName ?? "", /^zacess-equations-[0-9a-f]{16}$/);
   await press(button(/Remove the equation reader/));
   await panel.getByText(/removed the saved/).waitFor();
-  assert.ok(!await page.evaluate(()=>caches.has("zacess-equations-2")));
+  assert.deepEqual(await saved(), []);
   // a corrupt cached decoder must fail before a new worker can use it
-  await page.evaluate(async ()=>{
-    const cache=await caches.open("zacess-equations-2");
+  await page.evaluate(async (name)=>{
+    const cache=await caches.open(name);
     const url=new URL("photo/decoder-2.bin",document.baseURI);
     await cache.put(url,new Response(new Uint8Array([0])));
-  });
+    // a copy left by an older build must go when the reader starts
+    await (await caches.open("zacess-equations-0000000000000000")).put(url,new Response(new Uint8Array([0])));
+  }, cacheName);
   await press(read);
   await panel.getByText(/could not open/).waitFor();
   assert.equal(await edit.count(),0);
   await press(button(/Remove the equation reader/));
   await panel.getByText(/removed the saved/).waitFor();
-  assert.ok(!await page.evaluate(()=>caches.has("zacess-equations-2")));
+  assert.deepEqual(await saved(), []);
   assert.deepEqual(errors,[]);
   console.log(name,"keyboard, edit, export, cancellation and removal passed");
 }

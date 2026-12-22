@@ -168,7 +168,7 @@ function readText(bytes: Uint8Array): string {
 function readerBytes(name: string, bytes: Uint8Array): Uint8Array {
   const extension = extensionOf(name);
   // what a cell holds besides spaces, quotes and the separator, where a tab is a space already
-  const content = extension === "csv" ? /[^\s",]/ : extension === "tsv" ? /[^\s"]/ : null;
+  const content = extension === "csv" ? /[^\s",;]/ : extension === "tsv" ? /[^\s"]/ : null;
   if (!content) return bytes;
   const text = readText(bytes);
   // a sheet of nothing but separators and quotes has no cell to show

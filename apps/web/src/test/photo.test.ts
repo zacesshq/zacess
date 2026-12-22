@@ -38,6 +38,13 @@ it("keeps every column of a table or refuses the reading", () => {
   expect(pictureSource("( \\textsc { } 7 \\textrm { } 8 \\textrm { } 9 )")).toBeNull();
   expect(pictureSource("( 7 \\, \\enskip 8 )")).toBeNull();
   expect(pictureSource("( \\, 7 \\, \\, 8 \\, \\, 9 \\, )")).toBeNull();
+  // rows split outside a table, medium spaces and spacing commands a reader would say aloud
+  for (const lost of [
+    "\\left( 1 \\, 2 \\\\ 3 \\, 4 \\right)", "\\left( 1 \\\\ 2 \\right)", "\\left( a \\\\ b \\right)",
+    "\\left( 1 \\; 2 \\right)", "( 1 \\enspace 2 )", "( 1 \\hspace{1em} 2 )", "( 1 \\hfill 2 )", "( x \\quad y )",
+  ]) expect(pictureSource(lost), lost).toBeNull();
+  // the same spacing outside brackets is only spacing, as typed in the edit box
+  for (const kept of ["\\int_{0}^{1} x^{2} \\, \\, d x", "a \\; \\; b"]) expect(pictureSource(kept), kept).not.toBeNull();
   // what Chromium on Linux read for a 2 by 2 matrix of a number and fractions
   expect(pictureSource("\\left( \\, 1 \\, \\, \\frac { 2 } { 3 } \\, \\, \\frac { 1 } { 4 } \\, \\right)")).toBeNull();
   expect(pictureSource("\\left( 1 \\ \\, 2 \\atop 3 \\ \\, 4 \\right)")).toBeNull();

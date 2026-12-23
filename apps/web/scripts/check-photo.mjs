@@ -64,7 +64,7 @@ async function run(name,browser) {
   page.context().on("request",r=>{
     const url = new URL(r.url());
     if(["http:","https:"].includes(url.protocol) && url.origin!==new URL(base).origin) errors.push(url.origin);
-    if(url.pathname.includes("/photo/") || /\.onnx$/.test(url.pathname)) requests.add(url.pathname);
+    if(url.pathname.includes("/photo/") || url.pathname.endsWith(".onnx")) requests.add(url.pathname);
   });
   await page.goto(base);
   const open = path=>page.getByTestId("file-input").setInputFiles(path);

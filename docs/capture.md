@@ -217,7 +217,8 @@ chapter. Boards and slides can be placed on the same timeline together.
 
 The **Lecture** page of the [browser version](browser-version.md#lecture-mode), at `#lecture`, runs
 this core on a live camera. It is in the menu on a wide screen (from 56rem, 896 pixels at the default
-text size). On a narrow screen the bottom menu has no room for it, so it opens at its address.
+text size). On a narrow screen the bottom menu has no room for it. There **Home** links to it with
+**Read the slides in a lecture** and it opens at its address.
 Everything happens in the page. The pictures and their text stay in the browser and nothing is sent
 anywhere. The security headers allow the camera to the app's own origin
 alone (`camera=(self)`). The code is in `apps/web/src/components/LecturePage.tsx` and

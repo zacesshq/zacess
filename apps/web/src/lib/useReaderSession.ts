@@ -1,5 +1,5 @@
 import { readLanguage, type Language } from "@/open/languages";
-import { locale, locales, t } from "@/i18n";
+import { locale, locales, t, UserError } from "@/i18n";
 import { useCallback, useLayoutEffect, useEffectEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   checkProfile,
@@ -250,16 +250,20 @@ export function useReaderSession(shown: (saved?: Entry) => void) {
     return () => { if (sequence === counter.current) counter.current++; };
   }, [show]);
 
-  const paste = (text: string, html: string | null) => {
+  /** Opens pasted text. False means it held nothing readable, which the paste box says in place of an alert. */
+  const paste = (text: string, html: string | null): boolean => {
     latest.current++;
     setError(null);
     try {
+      const opened = openPasted(text, html);
       setPdf(null);
-      show(openPasted(text, html));
+      show(opened);
       setProgress({ message: () => t("openedPaste"), fraction: 1 });
     } catch (e) {
+      if (e instanceof UserError && e.key === "pasteFirst") return false;
       setError({ cause: e });
     }
+    return true;
   };
 
   // a file dropped anywhere on the page opens, rather than the browser leaving the app to show it

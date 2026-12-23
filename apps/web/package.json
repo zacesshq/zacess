@@ -1,18 +1,19 @@
 {
   "name": "@zacess/web",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
     "build:wasm": "node scripts/build-wasm.mjs",
     "assets": "node scripts/copy-assets.mjs",
-    "dev": "npm run assets && vite",
-    "build": "npm run build:wasm && npm run assets && tsc --noEmit && vite build",
+    "photo:model": "node scripts/photo-model.mjs",
+    "dev": "npm run assets && npm run photo:model && vite",
+    "build": "npm run build:wasm && npm run assets && npm run photo:model && tsc --noEmit && vite build",
     "preview": "vite preview --port 4174 --strictPort",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "lint": "oxlint --deny-warnings src *.ts",
+    "lint": "oxlint --deny-warnings src scripts *.ts photo-worker.mjs",
     "check:browser": "node scripts/check-browser.mjs"
   },
   "dependencies": {

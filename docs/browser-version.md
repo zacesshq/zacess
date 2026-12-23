@@ -39,7 +39,7 @@ the one item that cannot be checked here.
 
 The app is a set of pages with one menu. On a wide screen (from 56rem, 896 pixels at the default text size) the
 menu sits down the side. On a narrow screen it moves to the bottom, where a thumb reaches it. The bottom menu has
-room for five pages, so Lecture is left out there and opens at its address, `#lecture`. On a very low screen, such as a phone on its side or a page
+room for five pages. Lecture is left out there. **Home** links to it and it opens at its address, `#lecture`. On a very low screen, such as a phone on its side or a page
 zoomed a long way in, it scrolls with the page so it never covers the words. The current page has a filled
 background and an underline.
 
@@ -48,7 +48,7 @@ background and an underline.
 | Home | `#home` | Choose a file, take a photo on a touch screen, paste text or record audio. Below them are the last three saved documents with how far each has been read and the cards due today |
 | Library | `#library` | Every saved document with its kind, when it was last opened and how far it has been read. Search, order, open, rename, remove and back up |
 | Recordings | `#recordings` | The recorder and its recordings |
-| Lecture | `#lecture` | In the menu on a wide screen and at its address on a narrow one. [Lecture mode](#lecture-mode): the camera pointed at a projector, a line saying what each picture was, the slides so far with their text in the reading profile and saving the lecture to the library |
+| Lecture | `#lecture` | In the menu on a wide screen. On a narrow one Home links to it and it opens at its address. [Lecture mode](#lecture-mode): the camera pointed at a projector, a line saying what each picture was, the slides so far with their text in the reading profile and saving the lecture to the library |
 | Study | `#study` | Cards due today and the cards of each document, which have an address of their own |
 | Reader | `#reader` | The open document |
 | Settings | `#settings` | Reading settings, app colours, read aloud, languages and offline, storage and about, each with its own address |
@@ -163,8 +163,8 @@ A lecture from [lecture mode](#lecture-mode) is saved as one document with a pag
 ## Lecture mode
 
 Open **Lecture** from the menu, point the camera at the projector and press **Start the camera**.
-On a narrow screen the bottom menu has no room for Lecture, so on a phone it opens at its
-address, `#lecture`. The slides are read in the document language, which the page names with a link to change it. Once a second we
+On a narrow screen the bottom menu has no room for Lecture. On a phone **Read the slides in a
+lecture** on **Home** opens it, as does its address, `#lecture`. The slides are read in the document language, which the page names with a link to change it. Once a second we
 judge a picture of the projector with the core's [slide capture](capture.md#slide-capture). A line
 under the controls says what each picture was. A polite announcement says when a slide is new, has
 a new step or comes back. A slide that stays on screen is not announced again. We read the text of

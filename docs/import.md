@@ -69,16 +69,23 @@ doubtful word or number and the way OCR words become fragments are in [ocr.md](o
 
 ### Printed equations in pictures
 
-We keep this experiment out of the normal build. The model files are not in this
-repository. It needs them in `target/photo/trial` and a decision on redistribution before release. We do not support handwriting.
-With those files in place run `ZACESS_PHOTO_MATH=1 npm run build -w apps/web`. Serve
-`target/photo/build` on localhost. Run `node apps/web/scripts/check-photo.mjs chromium`
-and repeat with `webkit` for the full trial. Without an argument the test checks the normal build.
+The normal build ships this reader. We do not support handwriting. The model files are not in this
+repository. Before each build `apps/web/scripts/photo-model.mjs` puts them in
+`target/photo/<revision>`. It takes each file from the first place that holds a copy with the
+SHA-256 pinned in `apps/web/photo-build.ts`: that folder, then the folder `ZACESS_PHOTO_CACHE`
+names, then Hugging Face. A file that fails its checksum is never used. When no copy can be found the
+build stops and says which file to fetch and where to put it. CI keeps the files in its own cache.
+A clean build there does not depend on Hugging Face.
+
+After `npm run build -w apps/web` run `node apps/web/scripts/check-photo.mjs chromium` and repeat
+with `webkit` for the full trial. Without an argument it checks both. `ZACESS_PHOTO_SMOKE=1` skips
+the fixture readings and keeps the keyboard, export, cancellation and removal checks.
 
 Open a document and expand **Read a printed equation in a picture**. Choose a page, a picture
 from the file or a separate picture. Draw a box or use the four number fields. Press
-**Read this as an equation** to load about 69 MB from the same site. We check both sets of
-weights before we read the crop in a worker. You can cancel and remove the saved data.
+**Read this as an equation**. The first time this loads about 134 MB from the same site and shows
+how far the download has gone. We check every file before we read the crop in a worker. You can
+cancel and remove the saved data.
 
 The model can run the narrow columns of a matrix together. We split them again only when every row
 agrees. We refuse the reading when they differ or when two numbers might have become one.

@@ -15,7 +15,10 @@ import { format } from "zacess-low-vision";
 //   npm run build && node scripts/check-browser.mjs
 //
 // Set CHROMIUM_PATH to use an installed browser instead of Playwright's own.
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { crc32, deflateSync } from "node:zlib";
+import JSZip from "jszip";
 import { createRequire } from "node:module";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -88,6 +91,52 @@ async function openFile(page, path, expectText, timeout = 30_000) {
     console.log(`  opening ${path} showed: ${JSON.stringify(shown)}`);
     throw error;
   }
+}
+
+/** A picture of random colours. It packs no smaller than its pixels and the browser still decodes it. */
+function noisyPicture(side) {
+  const row = side * 3 + 1;
+  const pixels = Buffer.alloc(row * side);
+  const noise = randomBytes(side * side * 3);
+  for (let y = 0; y < side; y++) noise.copy(pixels, y * row + 1, y * side * 3, (y + 1) * side * 3);
+  const chunk = (type, data) => {
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const check = Buffer.alloc(4);
+    check.writeUInt32BE(crc32(body) >>> 0);
+    return Buffer.concat([length, body, check]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(side, 0);
+  header.writeUInt32BE(side, 4);
+  header[8] = 8;
+  header[9] = 2;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", header),
+    chunk("IDAT", deflateSync(pixels, { level: 0 })), chunk("IEND", Buffer.alloc(0))]);
+}
+
+// pictures once went into the HTML as base64. A Word file with more than about 7.5 MiB of them then
+// passed the core's 10 MiB limit for HTML and could not open. This one holds about 13 MiB of them
+async function picturedWord() {
+  const zip = await JSZip.loadAsync(readFileSync(join(web, "src/test/fixtures/handout-code.docx")));
+  const drawing = "http://schemas.openxmlformats.org/drawingml/2006";
+  const relationships = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  let document = await zip.file("word/document.xml").async("string");
+  let links = await zip.file("word/_rels/document.xml.rels").async("string");
+  for (let i = 0; i < 3; i++) {
+    zip.file(`word/media/noise${i}.png`, noisyPicture(1200));
+    document = document.replace("</w:body>", `<w:p><w:r><w:drawing><wp:inline xmlns:wp="${drawing}/wordprocessingDrawing">`
+      + `<wp:docPr id="${900 + i}" name="Noise" descr="Noise ${i + 1}"/><a:graphic xmlns:a="${drawing}/main"><a:graphicData uri="${drawing}/picture">`
+      + `<pic:pic xmlns:pic="${drawing}/picture"><pic:blipFill><a:blip xmlns:r="${relationships}" r:embed="rIdNoise${i}"/></pic:blipFill>`
+      + "</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p></w:body>");
+    links = links.replace("</Relationships>", `<Relationship Id="rIdNoise${i}" Type="${relationships}/image" Target="media/noise${i}.png"/></Relationships>`);
+  }
+  zip.file("word/document.xml", document);
+  zip.file("word/_rels/document.xml.rels", links);
+  const path = join(out, "pictured.docx");
+  writeFileSync(path, await zip.generateAsync({ type: "nodebuffer", compression: "STORE" }));
+  return path;
 }
 
 const READING_THEMES = [
@@ -245,6 +294,8 @@ async function session(scheme, width) {
       if (file === "course.rtf" && [...readers].join() !== "rich") fail("a rich text file loaded other engines");
     }
     await openFile(page, join(web, "src/test/fixtures/handout-code.docx"), "ROOM42");
+    await openFile(page, await picturedWord(), "ROOM42", 120_000);
+    console.log("  opened a Word file with about 13 MiB of pictures");
     if (readers.has("sheet")) fail("the spreadsheet engine loaded early");
     for (const ext of ["csv", "tsv", "xls", "xlsx", "ods"]) {
       await openFile(page, join(repo, "tests/fixtures/modules." + ext), "Computing");

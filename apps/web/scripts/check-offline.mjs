@@ -14,7 +14,7 @@ const headers = Object.fromEntries([...asset("_headers").toString().split("\n/")
 // the host joins every value from every matching rule with a comma, so each security header must appear once
 // for each path and a later entry in the permissions policy must not be able to widen an earlier one
 const rules = asset("_headers").toString().split("\n").reduce((all, line) => {
-  if (/^\//.test(line)) all.push({ pattern: line.trim(), lines: [] });
+  if (line.startsWith("/")) all.push({ pattern: line.trim(), lines: [] });
   else if (/^ +[\w-]+: /.test(line) && all.length) all.at(-1).lines.push(line.trim());
   return all;
 }, []);

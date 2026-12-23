@@ -87,8 +87,9 @@ sighted reader gets from the highlight.
 
 ## Checking it
 
-The tests that need liblouis run when `lou_translate` is installed. CI installs it (see the
-workflow), so they run there; on a machine without it they report that they were skipped.
+The tests that need liblouis run when `lou_translate` is installed. CI installs it and sets
+`ZACESS_REQUIRE_TOOLS=1`, which turns a missing liblouis into a failure there. On a machine without it
+they are skipped with a line on stderr that names the tool (see `crates/zacess-core/src/test_tools.rs`).
 
 - **Known translations.** Written-out cells, uppercase as a BRF has them, for the strong contractions (the, and, for, with, of),
   the alphabetic wordsigns (knowledge, children, braille), groupsigns, capitals, numbers and a

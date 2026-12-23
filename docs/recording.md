@@ -166,8 +166,16 @@ because the store above needs a file system. It keeps the same promises where a 
   starts the recording.
 - A device with room for less than ten seconds of sound does not start a recording. Before the microphone
   is asked for, it says there is no space left to record and asks for some to be freed.
-- The screen is asked to stay awake. If the device stops the sound anyway, as a phone does when it locks or
-  another app takes the microphone, the app says how much was missed.
+- The screen is asked to stay awake. Where the browser cannot keep it on, the bar says so and asks the person
+  to turn off auto-lock. A screen reader hears it once. If the device stops the sound anyway, as a phone does
+  when it locks or another app takes the microphone, the app says how much was missed.
+- A call or another app can hold the microphone without ending it. The browser marks the microphone as muted and
+  it gives silence. The bar says so at once and the recording carries on by itself when the microphone is free.
+  The silence stays in the recording to keep its length. Its time is counted as missed. The count is said once,
+  when the microphone is back.
+- The time a device missed is kept with the recording even when the person stops before any sound comes back.
+- A recording runs on while the page is out of view, where the device lets it. A screen reader says nothing for
+  a hidden page. A recording that stopped there or ran low on space says so when the person comes back.
 - A recording can be renamed, played, moved through, exported as a WAV file and removed. A name holds up to
   120 characters, counted as the browser's text field counts them, so an emoji takes two or more. A
   longer name is cut between whole characters. A name with nothing visible in what is kept leaves the
@@ -180,7 +188,13 @@ because the store above needs a file system. It keeps the same promises where a 
   is cleared once the person leaves the Library.
 
 Nothing is uploaded. There is no transcription and no cloud copy. Recordings are stored apart from the
-library's documents and are not part of its export. Clearing site data removes them, so export anything that matters.
+library's documents and are not part of its export. Clearing site data removes them. Export anything that matters.
+
+Each recording asks the browser to keep the storage when the device runs short of space. A browser can say no.
+Safari also clears a site's storage after seven days of browsing without a visit to it, unless the site was
+added to the home screen.
+Where the browser has not promised to keep it, the message that a recording is saved says so and asks for an
+export. A line under the list says it too.
 
 ### What was measured
 
@@ -194,10 +208,15 @@ recording. `ZACESS_RECORD_SECONDS` sets the length.
 | Chromium, a test microphone | 19.0 s | 17.0 s | 4 |
 | WebKit, a test tone in place of the microphone | 19.0 s | 17.0 s | 4 |
 
+The check also stores a two-hour recording, 1,440 chunks as the recorder leaves them, then exports and plays it.
+The WAV file is 230,400,044 bytes with every chunk in its place. The export took 0.3 seconds on a laptop in both
+engines.
+
 Each run lost no more than the chunk being filled. CI runs the short test in Chromium and WebKit on every change.
 WebKit records the test tone there, so its microphone permission is never asked for. The checks for a refused
-microphone, a silent one and what the player's controls do run in Chromium only. WebKit still opens the player
-and presses them.
+microphone, a silent one, one held by a call and what the player's controls do run in Chromium only. WebKit still
+opens the player and presses them. No test browser takes a real call. The check marks the microphone as muted, as
+a browser does during one.
 
 These were not tested: a real microphone in a lecture room, Safari on an iPhone or iPad, Chrome on Android,
 Firefox, a phone that locks part way through and a battery that dies. A browser tab on a phone cannot record

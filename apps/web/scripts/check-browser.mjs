@@ -159,18 +159,20 @@ async function charts(page, label) {
     await openFile(page, join(repo, "tests/fixtures/visits." + ext), "Weekly visits");
     const table = page.getByRole("table", { name: "Weekly visits" });
     const headers = await table.locator('th[scope="col"]').allTextContents();
+    const rows = await table.getByRole("rowheader").allTextContents();
     const values = await table.locator("td").allTextContents();
-    if (headers.join() !== "Category,Visits" || values.join() !== "North,24,South,37") fail(label + " lost chart data in " + ext);
+    if (headers.join() !== "Category,Visits" || rows.join() !== "North,South" || values.join() !== "24,37") fail(label + " lost chart data in " + ext);
     await axe(page, label + " chart " + ext);
     await noSideways(page, label + " chart " + ext);
   }
 }
 
+const pictures = [["lesson.png", "https://example.org/lesson", ["https://example.org/lesson"]], ["room.png", "ROOM42", []]];
+
 async function pictureCodes(page, label) {
   // each picture holds one code, so its value is shown once as a whole word. A web address in a code
   // becomes a link. A substring count would let a wrong value such as XROOM42 through
   const before = problems.length;
-  const pictures = [["lesson.png", "https://example.org/lesson", ["https://example.org/lesson"]], ["room.png", "ROOM42", []]];
   for (const [file, value, links] of pictures) {
     await openFile(page, join(repo, "tests/fixtures", file), value, 120_000);
     const words = await page.locator(".zc-view .zc-doc").evaluate(doc => {
@@ -292,6 +294,9 @@ async function session(scheme, width) {
     ]) {
       await openFile(page, join(repo, "tests/fixtures", file), value);
       if (file === "course.rtf" && [...readers].join() !== "rich") fail("a rich text file loaded other engines");
+    }
+    for (const [picture, value] of pictures) {
+      await openFile(page, join(repo, "tests/fixtures", picture.replace(".png", ".docx")), value);
     }
     await openFile(page, join(web, "src/test/fixtures/handout-code.docx"), "ROOM42");
     await openFile(page, await picturedWord(), "ROOM42", 120_000);

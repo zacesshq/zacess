@@ -1,0 +1,17 @@
+{
+  "name": "reader-photo-line-png",
+  "category": "photo",
+  "file": "photo/line.png",
+  "has_text_layer": false,
+  "pages": 1,
+  "blocks": [
+    {
+      "page": 1,
+      "type": "equation",
+      "text": "y=2x+1",
+      "equations": [
+        "y=2x+1"
+      ]
+    }
+  ]
+}

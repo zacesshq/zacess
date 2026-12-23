@@ -159,7 +159,14 @@ async function test(engine) {
   await page.bringToFront();
   await page.waitForTimeout(1200);
   await button(page, "Stop and save").click();
-  await page.getByText("Recording saved.", { exact: true }).waitFor();
+  // a browser that may clear the storage says so in the same breath and beside the list
+  const promised = await page.evaluate(() => navigator.storage.persisted?.());
+  const mayGo = promised === false;
+  await page.getByText(mayGo ? "Recording saved. This browser may clear it later. Export it to keep it." : "Recording saved.", { exact: true }).waitFor();
+  const warnings = page.getByText("This browser has not promised to keep your recordings.", { exact: false });
+  if (mayGo) await warnings.waitFor();
+  else assert.equal(await warnings.count(), 0);
+  console.log(`${name}: the browser ${mayGo ? "may clear" : "keeps"} the recordings and the page says so`);
   const all = await rows(page);
   assert.deepEqual(all.map((row) => row.ended).sort(), ["recovered", "stopped"]);
   await page.getByRole("button", { name: /^Remove Recording/ }).first().click();
@@ -168,6 +175,56 @@ async function test(engine) {
   await page.waitForFunction(() => document.querySelectorAll("button[aria-label^='Remove Recording']").length === 1);
   await page.context().close();
   console.log(`${name}: recovered, exported, played, stopped and removed`);
+}
+
+/** A two-hour recording, put in the store as the recorder would have left it, then exported and played. */
+async function long(engine) {
+  const name = engine.name();
+  const CHUNKS = 1440;
+  const browser = await engine.launch();
+  const page = await browser.newPage();
+  page.setDefaultTimeout(60_000);
+  await page.goto(base);
+  await visit(page, "Recordings");
+  await page.getByText("No recordings yet", { exact: false }).waitFor();
+  await page.evaluate(async ([chunks, samples]) => {
+    const db = await new Promise((done, fail) => {
+      const open = indexedDB.open("zacess-recordings");
+      open.onsuccess = () => done(open.result);
+      open.onerror = () => fail(open.error);
+    });
+    const write = (fill) => new Promise((done, fail) => {
+      const tx = db.transaction(["recordings", "chunks"], "readwrite");
+      tx.oncomplete = done;
+      tx.onabort = () => fail(tx.error);
+      fill(tx);
+    });
+    // a hundred or so at a time, since all of them at once would be held in memory
+    for (let from = 0; from < chunks; from += 120) await write((tx) => {
+      for (let index = from; index < Math.min(chunks, from + 120); index++) {
+        const sound = new Int16Array(samples);
+        // the first sample of a chunk is its number, which shows where the chunk ends up in the file
+        sound[0] = index;
+        tx.objectStore("chunks").put({ id: "long", index, data: sound.buffer });
+      }
+    });
+    await write((tx) => tx.objectStore("recordings").put({
+      id: "long", name: "Two hours", startedAt: Date.now(), frames: chunks * samples, chunks, missedSeconds: 0, ended: "stopped",
+    }));
+    db.close();
+  }, [CHUNKS, CHUNK * 16000]);
+  await page.reload();
+  const [saved] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export as WAV: Two hours", exact: true }).click()]);
+  const wav = readFileSync(await saved.path());
+  const bytes = CHUNK * 16000 * 2;
+  assert.equal(wav.length, 44 + CHUNKS * bytes);
+  assert.equal(wav.readUInt32LE(40), CHUNKS * bytes);
+  for (let i = 0; i < CHUNKS; i++) assert.equal(wav.readInt16LE(44 + i * bytes), i, "every chunk is in its place");
+  await page.getByRole("button", { name: "Play Two hours", exact: true }).click();
+  await button(page, "Close player").waitFor();
+  await page.waitForFunction(() => document.querySelector("audio").duration === 7200);
+  await browser.close();
+  console.log(`${name}: a two-hour recording of ${(wav.length / 1e6).toFixed(0)} MB is exported whole and opens in the player`);
 }
 
 async function silent() {
@@ -184,6 +241,40 @@ async function silent() {
   await page.getByText("No sound is coming from the microphone", { exact: false }).waitFor({ timeout: 10_000 });
   await context.close();
   console.log("a microphone that gives nothing is pointed out");
+}
+
+async function held() {
+  const browser = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required"] });
+  const page = await browser.newPage();
+  page.setDefaultTimeout(10_000);
+  await page.addInitScript(() => {
+    const ask = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async (constraints) => (window.microphone = await ask(constraints));
+  });
+  await page.goto(base);
+  await visit(page, "Recordings");
+  await button(page, "Record").click();
+  await button(page, "I have permission, start recording").click();
+  await button(page, "Stop and save").waitFor();
+  // no test browser takes a call. The track is marked the way a browser marks it during one
+  const hold = (muted) => page.evaluate((muted) => {
+    const [track] = window.microphone.getAudioTracks();
+    Object.defineProperty(track, "muted", { configurable: true, get: () => muted });
+    track.dispatchEvent(new Event(muted ? "mute" : "unmute"));
+  }, muted);
+  await hold(true);
+  await page.getByText("A call or another app is using the microphone.", { exact: false }).waitFor();
+  await audit(page, "microphone held");
+  await page.waitForTimeout(3000);
+  assert.equal(await page.getByText(/not recorded/).count(), 0, "the missed time is not counted out loud during a call");
+  await hold(false);
+  await page.getByText(/^\d+ seconds were not recorded/).waitFor();
+  await button(page, "Stop and save").click();
+  await page.getByText(/^Recording saved\./).waitFor();
+  const [row] = await rows(page);
+  assert.ok(row.missedSeconds >= 3 && row.missedSeconds < 8, `${row.missedSeconds} s missed`);
+  await browser.close();
+  console.log(`a microphone held by a call is named and its ${row.missedSeconds.toFixed(1)} s are counted once`);
 }
 
 async function refused() {
@@ -205,7 +296,11 @@ async function refused() {
 try {
   await refused();
   await silent();
-  for (const engine of process.env.ZACESS_ENGINE ? [{ chromium, webkit }[process.env.ZACESS_ENGINE]] : [chromium, webkit]) await test(engine);
+  await held();
+  for (const engine of process.env.ZACESS_ENGINE ? [{ chromium, webkit }[process.env.ZACESS_ENGINE]] : [chromium, webkit]) {
+    await test(engine);
+    await long(engine);
+  }
 } finally {
   server.close();
   server.closeAllConnections();

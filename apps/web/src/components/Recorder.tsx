@@ -3,11 +3,12 @@ import { createPortal } from "react-dom";
 import { Circle, Pause, Play, RotateCcw, RotateCw, Square } from "lucide-react";
 import { decimal, duration, locale, reason, t, UserError, type MessageKey } from "@/i18n";
 import {
-  audioOf, changeRecording, cutOff, listRecordings, NAME_LIMIT, recordingName, removeRecording, renameRecording, secondsOf,
+  audioOf, changeRecording, cutOff, lasting, listRecordings, NAME_LIMIT, recordingName, removeRecording, renameRecording, secondsOf,
   type Ended, type Recording,
 } from "@/lib/recordings";
 import { roomNow, startRecording, type Recorder as Engine } from "@/lib/recorder";
 import { load, save } from "@/lib/storage";
+import { useSeen } from "@/lib/useSeen";
 import { fileStem } from "@/lib/utils";
 import { Button } from "./ui/button";
 import { NativeSelect } from "./ui/native-select";
@@ -59,7 +60,9 @@ export function Recorder({ onActive, download, bar, notices, page }: Props) {
   const [awake, setAwake] = useState<boolean | null>(null);
   const [quiet, setQuiet] = useState(false);
   const [silent, setSilent] = useState(false);
+  const [held, setHeld] = useState(false);
   const [room, setRoom] = useState<number | null>(null);
+  const [mayGo, setMayGo] = useState(false);
   // once warned, the warning stays for the rest of the recording, so a count that wavers never repeats it
   const [low, setLow] = useState(false);
   const [notice, setNotice] = useState("");
@@ -78,6 +81,7 @@ export function Recorder({ onActive, download, bar, notices, page }: Props) {
       setRows(found);
       setBroken(await cutOff(found));
       setRoom(await roomNow());
+      setMayGo(await lasting() === false);
     } catch {
       // the list on screen is now stale, so nothing waits to move the focus into it
       after.current = null;
@@ -142,7 +146,9 @@ export function Recorder({ onActive, download, bar, notices, page }: Props) {
     setMissed(0);
     setQuiet(false);
     setSilent(false);
+    setHeld(false);
     setLow(false);
+    setAwake(null);
     setPlaying(null);
     lastLoud.current = Date.now();
     const name = t("recordingName", { date: new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(Date.now()) });
@@ -159,11 +165,17 @@ export function Recorder({ onActive, download, bar, notices, page }: Props) {
           setQuiet(Date.now() - lastLoud.current > 10_000);
         },
         missed: setMissed,
+        held: (now) => {
+          setHeld(now);
+          // the silence of a call is no sign of a covered microphone
+          lastLoud.current = Date.now();
+        },
         awake: setAwake,
         ended: (why) => {
           engine.current = null;
           setState("idle");
-          setNotice(t(ENDED[why]));
+          // asked before anything is said, since a second notice would talk over the first
+          void lasting().then((kept) => setNotice(t(why === "stopped" && kept === false ? "recordingTemporary" : ENDED[why])));
           void refresh();
           document.querySelector<HTMLElement>("[data-page]:not([hidden]) h1")?.focus();
         },
@@ -185,12 +197,14 @@ export function Recorder({ onActive, download, bar, notices, page }: Props) {
     });
   };
   const clock = duration(seconds);
+  // a recording runs on while the page is hidden. What goes wrong there is said once the person is back
+  const told = useSeen({ notice, error, awake, held, silent, quiet, missed, low });
 
   return (
     <div ref={list} data-recording-busy={state !== "idle" || undefined} className="grid min-w-0 gap-4 [overflow-wrap:anywhere]">
         <h1 ref={heading} tabIndex={-1}>{t("recordingsHeading")}</h1>
-        {notices && createPortal(<p role="status" className="zc-notice empty:hidden">{notice}</p>, notices)}
-        {error ? <ErrorMessage>{reason(error)}</ErrorMessage> : null}
+        {notices && createPortal(<p role="status" className="zc-notice empty:hidden">{told.notice}</p>, notices)}
+        {told.error ? <ErrorMessage>{reason(told.error)}</ErrorMessage> : null}
         {live ? bar && createPortal(
           // a named region, so the bar is a landmark of its own on every page it follows the person to
           <div role="region" aria-label={t("recordingControls")} className="zc-recording">
@@ -203,13 +217,15 @@ export function Recorder({ onActive, download, bar, notices, page }: Props) {
               <span aria-hidden="true">{clock.shown}</span>
               <span className="sr-only">{t("recordedSoFar", { time: clock.spoken })}</span>
             </p>
-            <p className="text-sm">{t(awake ? "screenAwake" : "screenMaySleep")}</p>
+            {awake && <p className="text-sm">{t("screenAwake")}</p>}
+            {/* a screen that will lock stops the sound. It is said and not only shown */}
+            <p role="status" className="text-sm font-bold empty:hidden">{told.awake === false ? t("screenMaySleep") : ""}</p>
             {/* the space left changes with every chunk, so it is read when a person moves to it and never by itself */}
             {room !== null && <p className="text-sm">{roomWords(room)}</p>}
-            <p role="status" className="font-bold empty:hidden">{state !== "on" ? "" : silent ? t("noSound") : quiet ? t("tooQuiet") : ""}</p>
-            <p role="status" className="font-bold empty:hidden">{missed > 0 ? t("soundMissed", { count: Math.round(missed) }) : ""}</p>
+            <p role="status" className="font-bold empty:hidden">{state !== "on" ? "" : told.held ? t("microphoneHeld") : told.silent ? t("noSound") : told.quiet ? t("tooQuiet") : ""}</p>
+            <p role="status" className="font-bold empty:hidden">{told.missed > 0 ? t("soundMissed", { count: Math.round(told.missed) }) : ""}</p>
             {/* the warning holds no number, so it is heard once when the space runs low and not again */}
-            <p role="status" className="font-bold empty:hidden">{low ? t("roomLow") : ""}</p>
+            <p role="status" className="font-bold empty:hidden">{told.low ? t("roomLow") : ""}</p>
             {/* the buttons come last: when a page zoomed far in is shorter than the bar, the bar's foot is what stays in view */}
             <div className="flex flex-wrap gap-2">
               <Button ref={first} disabled={state === "saving"} onClick={async () => {
@@ -325,6 +341,7 @@ export function Recorder({ onActive, download, bar, notices, page }: Props) {
         <section className="mt-4 grid gap-2 rounded-md bg-surface p-5">
           <h2 className="text-lg font-bold">{t("recordingHeading")}</h2>
           <p>{t("recordingPrivacy")}</p>
+          {mayGo && rows.length > 0 && <p>{t("recordingsMayGo")}</p>}
           {room !== null && <p>{roomWords(room)}</p>}
         </section>
     </div>

@@ -13,6 +13,10 @@
 
 pub mod change;
 pub mod frame;
+pub mod look;
+#[cfg(test)]
+mod projector;
+pub mod screen;
 pub mod slides;
 
 use crate::ask::{Index, SourceRef};

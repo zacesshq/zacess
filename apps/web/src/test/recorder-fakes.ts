@@ -5,7 +5,13 @@ import { vi } from "vitest";
 
 export class FakeTrack extends EventTarget {
   stopped = false;
+  muted = false;
   stop() { this.stopped = true; }
+  /** A call or another app takes the microphone for a while, then lets it go. The browser says so with an event. */
+  hold(muted: boolean) {
+    this.muted = muted;
+    this.dispatchEvent(new Event(muted ? "mute" : "unmute"));
+  }
 }
 
 /**
@@ -94,6 +100,8 @@ export interface Audio {
   /** Free bytes the storage estimate gives. Null stands for a browser that will not say. */
   room: { quota: number; usage: number } | null;
   hidden: boolean;
+  /** Whether the browser promises to keep the storage. Null stands for a browser that will not say. */
+  lasting: boolean | null;
 }
 
 const define = (target: object, name: string, value: unknown) => Object.defineProperty(target, name, { configurable: true, value });
@@ -108,6 +116,7 @@ export function installAudio(): Audio {
     wakeLock: { request: vi.fn(async () => new FakeSentinel()) },
     room: { quota: 10_000_000_000, usage: 0 },
     hidden: false,
+    lasting: true,
   };
   const stream = { getTracks: () => [track], getAudioTracks: () => [track] };
   vi.stubGlobal("AudioContext", FakeContext);
@@ -116,7 +125,11 @@ export function installAudio(): Audio {
   define(navigator, "wakeLock", audio.wakeLock);
   define(navigator, "storage", {
     estimate: async () => audio.room ?? {},
-    persist: vi.fn(async () => true),
+    persist: vi.fn(async () => audio.lasting ?? false),
+    persisted: async () => {
+      if (audio.lasting === null) throw new TypeError("persisted is not a function");
+      return audio.lasting;
+    },
   });
   Object.defineProperty(document, "hidden", { configurable: true, get: () => audio.hidden });
   return audio;

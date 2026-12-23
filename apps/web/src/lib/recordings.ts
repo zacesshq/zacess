@@ -216,6 +216,15 @@ export async function cutOff(recordings: Recording[]): Promise<string[]> {
   return open.filter((r) => !held.has(lockName(r.id))).map((r) => r.id);
 }
 
+/** Whether the browser has promised to keep what is stored here. Null when it will not say. */
+export async function lasting(): Promise<boolean | null> {
+  try {
+    return await navigator.storage.persisted();
+  } catch {
+    return null;
+  }
+}
+
 /** Seconds of sound that still fit. Null when the browser will not say. */
 export async function roomLeft(): Promise<number | null> {
   try {

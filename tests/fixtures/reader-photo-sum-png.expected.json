@@ -1,0 +1,17 @@
+{
+  "name": "reader-photo-sum-png",
+  "category": "photo",
+  "file": "photo/sum.png",
+  "has_text_layer": false,
+  "pages": 1,
+  "blocks": [
+    {
+      "page": 1,
+      "type": "equation",
+      "text": "1+2=3",
+      "equations": [
+        "1+2=3"
+      ]
+    }
+  ]
+}

@@ -129,14 +129,13 @@ export type SlideEvent =
  * core refuses a missing or unknown field.
  */
 export interface SlideSettings {
-  /** 64 to 2048. */
-  max_side: number;
-  duplicate_below: number;
-  new_above: number;
   near_duplicate_below: number;
-  edge_floor: number;
-  mask_pool: number;
-  change: { max_shift: number; same_above: number; repeat_below: number; new_board_above: number; min_band_ink: number };
+  /** Grey levels, 0 to 255. */
+  mark_above: number;
+  same_above: number;
+  /** Marks, as are those of `gone_above`. */
+  min_change: number;
+  gone_above: number;
   min_contrast: number;
   max_steps: number;
   confirm_frames: number;

@@ -18,6 +18,11 @@ and fails if any score goes down.
 | `spacing-one-and-a-half.pdf` | Spacing | The same write-up at 1.5 times spacing, on 19 pt leading |
 | `spacing-double.pdf` | Spacing | The same write-up at double spacing, on 25 pt leading. All three share one answer, so a paragraph split into its printed lines lowers the reading order score |
 | `equations.docx`, `.pptx`, `.odt` and `.epub` | Equations | The same ten equations, two more in a sentence and one in a list item, written by pandoc. See [Equations](#equations) |
+| `order.pptx` | Slides | We put the second slide first in the presentation and leave the files in their original order |
+| `outline.odt` and `titles.odp` | Documents | We check a subsection in a text document and distinguish a slide title from its subtitle |
+| `lesson.docx` | QR | We check the code in a Word handout after the introductory text |
+| `room.docx` | Barcode | We check the code in a Word handout after the introductory text |
+| `photo/sum.png` and `photo/line.png` | Photo | We score the symbols and structure of two printed equations after optical character recognition |
 | `outline.rtf` | Documents | RTF saved by LibreOffice with heading styles, a nested bulleted list, a numbered list and a table. See [Structured RTF](#structured-rtf) |
 | `volts.odt`, `signal.odp`, `course.rtf` and `chapter.epub` | Documents | OpenDocument text with a heading, a one-slide OpenDocument deck, flat RTF with no headings and a book whose two chapters are stored in reverse filename order. See [Other readers](#other-readers) |
 | `lesson.pptx`, `.png` and `.pdf` | QR | A QR code for a web address: in a deck with two slide titles, as a picture on its own and below a line of text in a PDF. See [Other readers](#other-readers) |

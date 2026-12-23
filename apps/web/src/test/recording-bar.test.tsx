@@ -6,7 +6,7 @@ import { t } from "@/i18n";
 import { listRecordings, NAME_LIMIT, removeRecording, saveRecording } from "@/lib/recordings";
 import { save } from "@/lib/storage";
 import { axeViolations } from "./helpers";
-import { FakeNode, fillTheDisk, installAudio, removeAudio, type Audio } from "./recorder-fakes";
+import { FakeNode, FakeSentinel, fillTheDisk, installAudio, removeAudio, type Audio } from "./recorder-fakes";
 
 const MINUTE = 16000 * 2 * 60;
 let audio: Audio;
@@ -221,6 +221,144 @@ describe("the space left in the recording bar", () => {
     }
     watch.disconnect();
     expect(spoken).toEqual([]);
+  });
+});
+
+describe("the screen in the recording bar", () => {
+  const LIVE = "[role=status], [role=alert], [aria-live]:not([aria-live=off])";
+
+  it("is said to be free to sleep, once, when the browser refuses to keep it on", async () => {
+    audio.wakeLock.request.mockRejectedValue(new DOMException("Wake lock refused.", "NotAllowedError"));
+    const user = userEvent.setup();
+    show();
+    const region = await record(user);
+    const line = await within(region).findByText(t("screenMaySleep"));
+    expect(line).toHaveAttribute("role", "status");
+    act(() => FakeNode.last.chunk());
+    await waitFor(async () => expect((await listRecordings())[0]?.chunks).toBe(1));
+    expect(within(region).getByText(t("screenMaySleep"))).toBe(line);
+    expect(within(region).queryByText(t("screenAwake"))).toBeNull();
+    expect(await axeViolations(region)).toEqual([]);
+  });
+
+  it("is shown as kept on without being said and only once the browser has agreed", async () => {
+    let give = () => {};
+    audio.wakeLock.request.mockImplementationOnce(() => new Promise((resolve) => { give = () => resolve(new FakeSentinel()); }));
+    const user = userEvent.setup();
+    show();
+    const region = await record(user);
+    // neither line would be true before the browser answers
+    expect(within(region).queryByText(t("screenAwake"))).toBeNull();
+    expect(within(region).queryByText(t("screenMaySleep"))).toBeNull();
+    await act(async () => give());
+    expect((await within(region).findByText(t("screenAwake"))).closest(LIVE)).toBeNull();
+  });
+
+  it("starts a new recording without the last one's answer", async () => {
+    audio.wakeLock.request.mockRejectedValueOnce(new DOMException("Wake lock refused.", "NotAllowedError"));
+    const user = userEvent.setup();
+    show();
+    let region = await record(user);
+    await within(region).findByText(t("screenMaySleep"));
+    await user.click(within(region).getByRole("button", { name: "Stop and save" }));
+    await within(notices).findByText(t("recordingSaved"));
+    audio.wakeLock.request.mockImplementationOnce(() => new Promise(() => {}));
+    region = await record(user);
+    expect(within(region).queryByText(t("screenMaySleep"))).toBeNull();
+  });
+});
+
+describe("a microphone held by a call or another app", () => {
+  it("is named in place of the other warnings, then what was missed is said", async () => {
+    let clock = 1_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => clock);
+    const user = userEvent.setup();
+    show();
+    const region = await record(user);
+    act(() => FakeNode.last.level());
+    act(() => audio.track.hold(true));
+    expect(within(region).getByText(t("microphoneHeld"))).toHaveAttribute("role", "status");
+    // the silence of a call is not a covered microphone
+    clock += 12_000;
+    act(() => FakeNode.last.level(0));
+    expect(within(region).getByText(t("microphoneHeld"))).toBeVisible();
+    expect(within(region).queryByText(t("tooQuiet"))).toBeNull();
+    expect(within(region).queryByText(/seconds were not recorded/)).toBeNull();
+    expect(await axeViolations(region)).toEqual([]);
+    act(() => audio.track.hold(false));
+    act(() => FakeNode.last.level(0));
+    expect(within(region).queryByText(t("microphoneHeld"))).toBeNull();
+    expect(within(region).queryByText(t("tooQuiet"))).toBeNull();
+    expect(within(region).getByText(t("soundMissed", { count: 12 }))).toHaveAttribute("role", "status");
+  });
+});
+
+describe("storage the browser may clear", () => {
+  async function recordOne() {
+    const user = userEvent.setup();
+    show();
+    const region = await record(user);
+    act(() => FakeNode.last.chunk());
+    await waitFor(async () => expect((await listRecordings())[0]?.chunks).toBe(1));
+    await user.click(within(region).getByRole("button", { name: "Stop and save" }));
+  }
+
+  it("is named once a recording is saved and beside the list", async () => {
+    audio.lasting = false;
+    await recordOne();
+    expect(await within(notices).findByText(t("recordingTemporary"))).toHaveAttribute("role", "status");
+    expect(await screen.findByText(t("recordingsMayGo"))).toBeVisible();
+    expect(await axeViolations()).toEqual([]);
+  });
+
+  it.each([["promises to keep it", true], ["will not say", null]])("is not mentioned when the browser %s", async (_, answer) => {
+    audio.lasting = answer;
+    await recordOne();
+    expect(await within(notices).findByText(t("recordingSaved"))).toBeVisible();
+    await screen.findByRole("button", { name: /^Export as WAV: Recording/ });
+    expect(screen.queryByText(t("recordingsMayGo"))).toBeNull();
+  });
+
+  it("is not mentioned before there is anything to lose", async () => {
+    audio.lasting = false;
+    show();
+    expect(await screen.findByText(t("noRecordings"))).toBeVisible();
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
+    expect(screen.queryByText(t("recordingsMayGo"))).toBeNull();
+  });
+});
+
+describe("a recording on a page that is hidden", () => {
+  const look = (hidden: boolean) => act(() => {
+    audio.hidden = hidden;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+
+  it("says why it stopped once the person is back, when a screen reader can say it", async () => {
+    const user = userEvent.setup();
+    show();
+    await record(user);
+    act(() => FakeNode.last.chunk());
+    await waitFor(async () => expect((await listRecordings())[0]?.chunks).toBe(1));
+    look(true);
+    act(() => { audio.track.dispatchEvent(new Event("ended")); });
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Recording controls" })).toBeNull());
+    expect(within(notices).queryByText(t("microphoneGone"))).toBeNull();
+    look(false);
+    expect(within(notices).getByText(t("microphoneGone"))).toHaveAttribute("role", "status");
+  });
+
+  it("says that space ran low once the person is back", async () => {
+    const user = userEvent.setup();
+    show();
+    const region = await record(user);
+    look(true);
+    audio.room = { quota: MINUTE * 5, usage: 0 };
+    act(() => FakeNode.last.chunk());
+    await within(region).findByText("There is room for about 5 more minutes.");
+    expect(within(region).queryByText(t("roomLow"))).toBeNull();
+    look(false);
+    expect(within(region).getByText(t("roomLow"))).toHaveAttribute("role", "status");
   });
 });
 

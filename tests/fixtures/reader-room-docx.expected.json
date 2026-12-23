@@ -1,0 +1,19 @@
+{
+  "name": "reader-room-docx",
+  "category": "barcode",
+  "file": "room.docx",
+  "has_text_layer": true,
+  "pages": 1,
+  "blocks": [
+    {
+      "page": 1,
+      "type": "paragraph",
+      "text": "Lecture notes"
+    },
+    {
+      "page": 1,
+      "type": "paragraph",
+      "text": "ROOM42"
+    }
+  ]
+}

@@ -7,15 +7,18 @@
 // explain a camera that fails and work again offline. Each state is checked with axe, the 44 pixel
 // targets and the low vision checks. The app is served with the real _headers file, since a permissions
 // policy that blocks the camera only shows on the live site. WebKit has no fake camera that plays a
-// file, so lecture mode is checked in Chromium. Set CHROMIUM_PATH to use an installed browser instead of
-// Playwright's own.
+// file. Most of lecture mode is therefore checked in Chromium. A canvas stands in for the camera in both
+// browsers for the view from the back of a hall: a small, turned slide on a phone that is stood on its
+// end part way through. The browser is then killed part way through a lecture. The next start must offer
+// the lecture with its slides, carry on with it and save it. Set CHROMIUM_PATH to use an installed browser instead of Playwright's own.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { extname, join, normalize, resolve } from "node:path";
-import { chromium } from "playwright";
+import { chromium, webkit } from "playwright";
 import { format } from "zacess-low-vision";
 import { writeLectureVideo } from "./lecture-video.mjs";
 import { lowVision, visit } from "./pages.mjs";
@@ -119,6 +122,153 @@ async function press(page, name) {
   await page.keyboard.press("Enter");
 }
 
+/** A canvas in place of the camera. It shows a slide on the wall of a hall as a phone sees it. */
+const hall = () => {
+  const canvas = document.createElement("canvas");
+  let drawing;
+  window.show = async (src, width, height, share) => {
+    const slide = new Image();
+    slide.src = src;
+    await slide.decode();
+    clearInterval(drawing);
+    Object.assign(canvas, { width, height });
+    const context = canvas.getContext("2d");
+    const draw = () => {
+      context.resetTransform();
+      const wall = context.createLinearGradient(0, 0, width, height);
+      wall.addColorStop(0, "rgb(44 42 40)");
+      wall.addColorStop(1, "rgb(60 58 54)");
+      context.fillStyle = wall;
+      context.fillRect(0, 0, width, height);
+      // a lamp, a lit exit sign and the heads in the rows in front
+      context.fillStyle = "white";
+      context.fillRect(width * 0.1, height * 0.04, width * 0.08, height * 0.015);
+      context.fillStyle = "rgb(20 190 90)";
+      context.fillRect(width * 0.9, height * 0.3, width * 0.04, height * 0.03);
+      context.fillStyle = "rgb(16 14 16)";
+      for (const x of [0.12, 0.34, 0.58, 0.83]) {
+        context.beginPath();
+        context.ellipse(width * x, height, width * 0.07, height * 0.12, 0, 0, 7);
+        context.fill();
+      }
+      context.translate(width * 0.48, height * 0.42);
+      context.rotate(0.04);
+      // the fixture has a strip of wall round the slide, which is left out
+      const [wide, high] = [width * share, (width * share * 538) / 958];
+      context.imageSmoothingQuality = "high";
+      context.drawImage(slide, 41, 41, 958, 538, -wide / 2, -high / 2, wide, high);
+    };
+    draw();
+    // a stream gives a picture only when its canvas is drawn on
+    drawing = setInterval(draw, 100);
+  };
+  const getUserMedia = async () => canvas.captureStream(10);
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
+};
+
+/** The view from the back of the hall, with the phone turned part way through. */
+async function fromTheBack(engine) {
+  const browser = await engine.launch({ executablePath: (engine === chromium && process.env.CHROMIUM_PATH) || undefined });
+  try {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    await context.addInitScript(hall);
+    await context.addInitScript(watch);
+    const page = await context.newPage();
+    page.setDefaultTimeout(15_000);
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    const show = (name, ...way) => page.evaluate(([src, ...way]) => window.show(src, ...way),
+      ["data:image/jpeg;base64," + readFileSync(join(import.meta.dirname, "../../../tests/fixtures/slides", name)).toString("base64"), ...way]);
+    const says = (words) => page.waitForFunction((words) => window.heard.includes(words), words);
+    await page.goto(base + "#lecture");
+    await page.locator("[data-page='lecture'] h1").waitFor();
+    const [flat, upright] = [[1920, 1080, 0.33], [1080, 1920, 0.6]];
+    await show("a1-slide-one.jpg", ...flat);
+    await press(page, "Start the camera");
+    await says("Slide 1 is new.");
+    await show("b1-slide-two-step1.jpg", ...flat);
+    await says("Slide 2 is new.");
+    await show("b3-slide-two-step2.jpg", ...upright);
+    await says("Slide 2 changed, step 2.");
+    await show("a1-slide-one.jpg", ...upright);
+    await says("Back to slide 1.");
+    const heard = (await page.evaluate(() => window.heard)).filter((words) => /slide \d/i.test(words));
+    assert.deepEqual(heard, ["Slide 1 is new.", "Slide 2 is new.", "Slide 2 changed, step 2.", "Back to slide 1."], engine.name());
+    const kept = slide(page, 2).locator("img");
+    await kept.waitFor();
+    assert.deepEqual(await kept.evaluate((picture) => [picture.naturalWidth, picture.naturalHeight]), [1080, 1920], "the picture is kept the way the phone was held");
+    await press(page, "Stop the camera");
+    assert.deepEqual(errors, []);
+    console.log(`${engine.name()}: a small slide and a turned phone`);
+  } finally {
+    await browser.close();
+  }
+}
+
+/** The browser is killed part way through a lecture, as when a phone runs out of power. */
+async function killed(engine) {
+  const profile = mkdtempSync(join(tmpdir(), "zacess-lecture-killed-"));
+  const launch = async () => {
+    const context = await engine.launchPersistentContext(profile, {
+      viewport: { width: 390, height: 844 }, executablePath: (engine === chromium && process.env.CHROMIUM_PATH) || undefined,
+    });
+    await context.addInitScript(hall);
+    await context.addInitScript(watch);
+    const page = await context.newPage();
+    page.setDefaultTimeout(15_000);
+    await page.goto(base + "#lecture");
+    await page.locator("[data-page='lecture'] h1").waitFor();
+    return page;
+  };
+  const show = (page, name) => page.evaluate((src) => window.show(src, 1920, 1080, 0.6),
+    "data:image/jpeg;base64," + readFileSync(join(import.meta.dirname, "../../../tests/fixtures/slides", name)).toString("base64"));
+  const says = (page, words) => page.waitForFunction((words) => window.heard.includes(words), words);
+  try {
+    let page = await launch();
+    await show(page, "a1-slide-one.jpg");
+    await press(page, "Start the camera");
+    await says(page, "Slide 1 is new.");
+    await slide(page, 1).locator(".zc-slide-text").getByText("periodic signal", { exact: false }).waitFor({ timeout: 120_000 });
+    await show(page, "b1-slide-two-step1.jpg");
+    await says(page, "Slide 2 is new.");
+    // the picture and what the core knows of it are written at once. Its text may still be on the way
+    await page.waitForTimeout(1500);
+    execFileSync("pkill", ["-9", "-f", profile]);
+    await page.context().close().catch(() => {});
+
+    page = await launch();
+    await page.getByRole("heading", { level: 2, name: "Lectures not saved yet" }).waitFor();
+    await page.getByText(/^2 slides, started /).waitFor();
+    await audit(page, `${engine.name()}, a lecture that was cut off`);
+    await page.getByRole("button", { name: /^Carry on with Lecture / }).focus();
+    await page.keyboard.press("Enter");
+    await says(page, "Your slides are back. Start the camera again to add to them or save them to your library.");
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Start the camera again");
+    await slide(page, 1).locator(".zc-slide-text").getByText("periodic signal", { exact: false }).waitFor();
+    const widths = await page.locator("[data-page='lecture'] ol img").evaluateAll(async (pictures) => {
+      await Promise.all(pictures.map((picture) => picture.decode()));
+      return pictures.map((picture) => picture.naturalWidth);
+    });
+    assert.deepEqual(widths, [1920, 1920], "both pictures are back");
+    await show(page, "a1-slide-one.jpg");
+    await press(page, "Start the camera again");
+    await says(page, "Back to slide 1.");
+    await show(page, "c2-diagram.jpg");
+    await says(page, "Slide 3 is new.");
+    await press(page, "Stop the camera");
+    await press(page, "Save to library");
+    await button(page, "Read it in the reader").waitFor({ timeout: 120_000 });
+    await page.reload();
+    await button(page, "Start the camera").waitFor();
+    await page.waitForTimeout(500);
+    assert.equal(await page.getByRole("heading", { name: "Lectures not saved yet" }).count(), 0, "a saved lecture is not offered again");
+    await page.context().close();
+    console.log(`${engine.name()}: a lecture cut off by a killed browser is carried on and saved`);
+  } finally {
+    rmSync(profile, { recursive: true, force: true });
+  }
+}
+
 // the folder is removed however the check ends, even when the video or the browser fails to start
 const folder = mkdtempSync(join(tmpdir(), "zacess-lecture-"));
 let browser;
@@ -211,6 +361,24 @@ try {
   assert.equal(await live(page), 0, "a camera taken away turns every track off");
   await page.getByText("The camera stopped. It may have been disconnected", { exact: false }).waitFor();
 
+  // a call or another app holds the camera for a while. Its last picture is not judged again and again
+  await press(page, "Start the camera again");
+  await button(page, "Stop the camera").waitFor();
+  const line = page.getByText(/^Picture \d+: /);
+  await line.waitFor();
+  const hold = (muted) => page.evaluate((muted) => {
+    Object.defineProperty(window.cameras.at(-1).getVideoTracks()[0], "muted", { configurable: true, get: () => muted });
+  }, muted);
+  await hold(true);
+  await page.getByText("The camera is giving no pictures.", { exact: false }).waitFor();
+  assert.equal(await line.count(), 0, "nothing is judged while something else holds the camera");
+  assert.equal(await live(page), 1, "the camera stays on for when it comes back");
+  await audit(page, "camera held by another app");
+  await hold(false);
+  await page.waitForFunction(() => window.heard.includes("The camera is back. A slide shown while it was away is missing."));
+  await line.waitFor();
+  await press(page, "Stop the camera");
+
   // leaving the page turns the camera off. So does hiding it
   await press(page, "Start the camera again");
   await button(page, "Stop the camera").waitFor();
@@ -227,11 +395,18 @@ try {
     document.dispatchEvent(new Event("visibilitychange"));
   });
   assert.equal(await live(page), 0, "hiding the page turns the camera off");
+  // a screen reader says nothing for a hidden page. The reason waits until the person is back
+  const reason = "The camera stopped because the page was hidden or the screen locked.";
+  const before = await page.evaluate(() => window.heard.length);
+  assert.equal(await page.getByText(reason, { exact: false }).count(), 0, "the reason waits while the page is hidden");
   await page.evaluate(() => {
     delete document.hidden;
     delete document.visibilityState;
+    document.dispatchEvent(new Event("visibilitychange"));
   });
-  await page.getByText("The camera stopped because the page was hidden", { exact: false }).waitFor();
+  await page.getByText(reason, { exact: false }).waitFor();
+  const returned = (await page.evaluate(() => window.heard)).slice(before);
+  assert.equal(returned.filter((words) => words.startsWith(reason)).length, 1, returned.join(" | "));
 
   // saved as one document with a page a slide, then read in the reader
   await press(page, "Save to library");
@@ -316,7 +491,11 @@ try {
   assert.ok(told.includes("The camera stopped because you left this page. Your slides are kept. Start the camera again to carry on."), told.join(" | "));
   assert.ok(!told.includes("Camera on. We will say when a new slide appears."), told.join(" | "));
   await slow.close();
-  console.log("lecture mode passed: slides, steps, returns, text, saving, the camera turned off, failures, a slow start and offline");
+  for (const engine of [chromium, webkit]) {
+    await fromTheBack(engine);
+    await killed(engine);
+  }
+  console.log("lecture mode passed: slides, steps, returns, text, saving, the camera turned off, failures, a slow start, offline, the back of the hall and a killed browser");
 } finally {
   await browser?.close();
   server.close();

@@ -5,22 +5,22 @@
 // and find the recording, offer its export once it is stopped there and find it by name. At 400 percent
 // zoom with space running low, Pause and Stop and save can be reached with nothing over them. A control reached with Shift and Tab
 // must never sit under the read aloud bar at the top. A part of the settings must bring its heading into
-// view with the focus, even on a short window. On a window zoomed to 400%, nothing that stays in place may
-// cover the focus while a recording runs.
+// view with the focus, even on a short window. An opened document must start with its first heading in view.
+// On a window zoomed to 400%, nothing that stays in place may cover the focus while a recording runs.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { chromium, webkit } from "playwright";
 import { preview } from "vite";
-import { readText, tool, visit } from "./pages.mjs";
+import { readText, tool, turnTo, visit } from "./pages.mjs";
 
 const axe = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 const server = await preview({ root: resolve(import.meta.dirname, ".."), logLevel: "error", preview: { host: "127.0.0.1", port: 0 } });
 const base = server.resolvedUrls.local[0];
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const WORDS = "# Circuits\n\n" + Array.from({ length: 30 }, (_, i) => `## Part ${i + 1}\n\nPassage ${i + 1} has a few words to read on a small screen.`).join("\n\n");
-const PAGES = ["home", "library", "recordings", "lecture", "study", "settings", ...["colours", "voice", "languages", "storage", "about"].map((part) => "settings/" + part)];
+const PAGES = ["home", "library", "recordings", "capture", "cards", "settings", ...["colours", "voice", "languages", "storage", "about"].map((part) => "settings/" + part)];
 const TOOLS = ["Contents", "Text", "Voice", "Translate", "Cards", "Download"];
 const LINKED = "<h1>Sources</h1>" + Array.from({ length: 30 }, (_, i) => `<h2>Source ${i + 1}</h2><p>Read <a href="https://example.org/${i + 1}">source ${i + 1}</a> before the lab.</p>`).join("");
 
@@ -104,7 +104,7 @@ async function look(browser, engine, colorScheme, width, zoom = false, forced = 
     assert.ok(await page.evaluate(() => parseFloat(getComputedStyle(document.activeElement).outlineWidth) >= 2), "visible keyboard focus in forced colours");
   }
   for (const name of PAGES) {
-    await page.evaluate((hash) => { location.hash = hash; }, name);
+    await turnTo(page, name === "home" ? "/" : "/" + name);
     await page.waitForFunction((page) => document.querySelector("[data-page]:not([hidden])").dataset.page === page, name.split("/")[0]);
     // a part of the settings reached from another part takes the focus to its own heading, in view
     if (name.startsWith("settings/")) await partHeading(page, `${engine} ${colorScheme} ${width} ${name}`);
@@ -146,7 +146,7 @@ async function look(browser, engine, colorScheme, width, zoom = false, forced = 
   await photo.locator("summary").click();
   await button(page, "Save to library").click();
   await button(page, "Update saved copy").waitFor();
-  for (const name of ["Home", "Library", "Study"]) {
+  for (const name of ["Home", "Library", "Cards"]) {
     await visit(page, name);
     await audit(page, `${engine} ${colorScheme} ${width} ${name} with a document`);
   }
@@ -154,13 +154,13 @@ async function look(browser, engine, colorScheme, width, zoom = false, forced = 
   await page.getByLabel("Search your library").fill("no such copy");
   await audit(page, "empty library search");
   await page.getByLabel("Search your library").fill("");
-  await button(page, "Remove everything").click();
+  await button(page, "Delete all documents").click();
   await audit(page, "confirm removal");
   await button(page, "Keep saved copies").click();
   // nothing that stays on screen may cover what the keyboard reaches
   await visit(page, "Library");
   // the button starts at the bottom edge of the window, where the menu is on a phone
-  await button(page, "Remove everything").evaluate((node) => {
+  await button(page, "Delete all documents").evaluate((node) => {
     document.activeElement?.blur();
     window.scrollBy({ top: node.getBoundingClientRect().bottom - innerHeight, behavior: "instant" });
     node.focus();
@@ -197,7 +197,7 @@ async function shortParts(browser, engine) {
   for (const [width, height] of [[320, 200], [568, 320], [640, 400], [844, 390]]) {
     const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width, height } });
     page.setDefaultTimeout(10_000);
-    await page.goto(base + "#settings/reading");
+    await page.goto(base + "settings/reading");
     await page.locator("[data-page=settings] h1").waitFor();
     const state = `${engine} ${width} by ${height}`;
     for (const name of ["App colours", "Languages and offline", "Storage on this device", "About Zacess"]) {
@@ -210,11 +210,38 @@ async function shortParts(browser, engine) {
     await partHeading(page, `${state} back`);
     await page.goForward();
     await partHeading(page, `${state} forward`);
-    await page.evaluate(() => { location.hash = "#settings/nonsense"; });
+    await turnTo(page, "/settings/nonsense");
     await partHeading(page, `${state} unknown part`);
     await page.close();
   }
   console.log(engine, "a part's heading is in view when it takes the focus on short windows");
+}
+
+/** An opened document starts with its first heading in view. The title and the buttons above it show too where they fit. */
+async function opening(browser, engine) {
+  for (const [width, height] of [[320, 256], [375, 667], [390, 844], [1280, 720], [1440, 900]]) {
+    const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width, height } });
+    page.setDefaultTimeout(10_000);
+    await page.goto(base);
+    // the second time the page of the first document was left scrolled a long way down
+    for (const time of ["first", "second"]) {
+      await page.getByTestId("file-input").setInputFiles({ name: "circuits.md", mimeType: "text/markdown", buffer: Buffer.from(WORDS) });
+      await page.waitForFunction(() => document.activeElement?.id === "document");
+      const place = await page.evaluate(() => {
+        const heading = document.querySelector(".zc-view h2, .zc-view h3");
+        const box = heading.getBoundingClientRect();
+        const top = document.elementFromPoint(box.left + 4, box.top + 4);
+        const title = document.querySelector("[data-page=reader] h1").getBoundingClientRect().top;
+        return { shown: !!top && (heading.contains(top) || top.contains(heading)) && box.bottom < innerHeight, title, tall: innerHeight >= 700 };
+      });
+      assert.ok(place.shown, `${engine} ${width} by ${height}: the first heading is out of view when a document opens the ${time} time`);
+      assert.ok(!place.tall || place.title > 0, `${engine} ${width} by ${height}: the title is out of view when a document opens the ${time} time`);
+      await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
+      await visit(page, "Home");
+    }
+    await page.close();
+  }
+  console.log(engine, "an opened document starts with its first heading in view");
 }
 
 /** Shift and Tab back to a link that has scrolled up under the read aloud bar: it must come out from under it. */
@@ -283,7 +310,7 @@ async function shortWindow(browser) {
   await page.goto(base);
   await visit(page, "Recordings");
   await button(page, "Record").click();
-  await button(page, "I have permission, start recording").click();
+  await button(page, "Start recording").click();
   await page.getByRole("timer").waitFor();
   await visit(page, "Home");
   await page.getByTestId("file-input").setInputFiles({ name: "sources.html", mimeType: "text/html", buffer: Buffer.from(LINKED) });
@@ -309,12 +336,12 @@ async function moves(browser, engine) {
   const page = await context.newPage();
   page.setDefaultTimeout(10_000);
   await page.goto(base);
-  const at = (hash) => page.waitForFunction((hash) => location.hash === hash, hash);
+  const at = (address) => page.waitForFunction((address) => location.pathname + location.hash === address, address);
   await readText(page, WORDS);
   await button(page, "Save to library").click();
   await button(page, "Update saved copy").waitFor();
-  const address = await page.evaluate(() => location.hash);
-  assert.match(address, /^#reader\/[0-9a-f-]{36}$/, "the address holds an id and nothing about the document");
+  const address = await page.evaluate(() => location.pathname);
+  assert.match(address, /^\/reader\/[0-9a-f-]{36}$/, "the address holds an id and nothing about the document");
   assert.equal(await page.title(), "Reader | Zacess");
 
   await tool(page, "Contents");
@@ -322,11 +349,11 @@ async function moves(browser, engine) {
   await page.waitForFunction(() => document.activeElement?.textContent === "Part 20");
   await visit(page, "Library");
   await page.getByText("You stopped at", { exact: false }).filter({ visible: true }).first().waitFor();
-  await visit(page, "Study");
+  await visit(page, "Cards");
   await page.goBack();
-  await at("#library");
+  await at("/library");
   await page.goForward();
-  await at("#study");
+  await at("/cards");
   await page.goBack();
   await page.goBack();
   await at(address);
@@ -336,17 +363,34 @@ async function moves(browser, engine) {
   await page.reload();
   await page.waitForFunction(() => /Part (19|20|21)|Passage (19|20)/.test(document.activeElement?.textContent ?? ""));
   const other = await context.newPage();
-  await other.goto(base + address);
+  await other.goto(new URL(address, base).href);
   await other.locator(".zc-view").getByText("Passage 20").waitFor();
   await other.close();
 
   await page.goto("about:blank");
-  await page.goto(base + "#reader/00000000-0000-4000-8000-000000000000");
+  await page.goto(base + "reader/00000000-0000-4000-8000-000000000000");
   await page.getByRole("alert").filter({ visible: true }).waitFor();
-  await at("#library");
+  await at("/library");
   await page.goto("about:blank");
-  await page.goto(base + "#reader");
-  await at("#home");
+  await page.goto(base + "reader");
+  await at("/");
+
+  // every page opens from its own address with its files and pictures. A link saved before that does too
+  for (const name of PAGES.slice(1)) {
+    const missing = [];
+    const lost = (response) => { if (response.request().resourceType() !== "document" && (response.headers()["content-type"] ?? "").includes("text/html")) missing.push(response.url()); };
+    page.on("response", lost);
+    await page.goto(new URL(name, base).href);
+    await page.locator(`[data-page='${name.split("/")[0]}']:not([hidden]) h1`).waitFor();
+    assert.ok(await page.evaluate(() => [...document.images].every((picture) => picture.complete && (picture.naturalWidth || !picture.offsetWidth))), name + " has a broken picture");
+    page.off("response", lost);
+    assert.deepEqual(missing, [], name + " asked for a file that is not there");
+  }
+  for (const [old, address] of [["#lecture", "/capture"], ["#study", "/cards"], ["#settings/voice", "/settings/voice"], ["#home", "/"]]) {
+    await page.goto("about:blank");
+    await page.goto(base + old);
+    await at(address);
+  }
   await context.close();
   console.log(engine, "addresses, history, reload and place passed");
 }
@@ -359,10 +403,10 @@ async function recording() {
     await page.goto(base);
     await visit(page, "Recordings");
     await button(page, "Record").click();
-    await button(page, "I have permission, start recording").click();
+    await button(page, "Start recording").click();
     const timer = page.getByRole("timer");
     await timer.waitFor();
-    for (const name of ["Home", "Library", "Study", "Settings", "Recordings"]) {
+    for (const name of ["Home", "Library", "Cards", "Settings", "Recordings"]) {
       const before = await timer.innerText();
       await visit(page, name);
       await page.waitForFunction((before) => document.querySelector('[role="timer"]')?.innerText !== before, before);
@@ -399,13 +443,13 @@ async function recording() {
   await page.addInitScript(() => {
     navigator.storage.estimate = async () => ({ quota: 16000 * 2 * 60 * 5, usage: 0 });
   });
-  await page.goto(base + "#recordings");
+  await page.goto(base + "recordings");
   await button(page, "Record").click();
-  await button(page, "I have permission, start recording").click();
+  await button(page, "Start recording").click();
   await page.getByText(/^Space is running low\./).waitFor();
   for (const name of ["recordings", "library", "settings"]) {
     // the address moves the page here, since at this size the bar can lie over the menu
-    await page.evaluate((hash) => { location.hash = hash; }, name);
+    await turnTo(page, "/" + name);
     await page.waitForFunction((name) => document.querySelector("[data-page]:not([hidden])")?.dataset.page === name, name);
     const end = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
     for (const y of [0, end / 2, end]) {
@@ -435,6 +479,7 @@ try {
     for (const scheme of ["light", "dark"]) for (const width of [320, 390, 768, 1440]) await look(browser, engine.name(), scheme, width);
     await moves(browser, engine.name());
     await shortParts(browser, engine.name());
+    await opening(browser, engine.name());
     await browser.close();
   }
   await recording();

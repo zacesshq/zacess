@@ -170,6 +170,17 @@ async function run(name,browser) {
   await press(button(/Accept and/));
   await panel.locator("figure").getByText(/Check this/).waitFor();
   assert.ok((await download()).includes("<mn>29</mn>"));
+  page.on("dialog", dialog => dialog.accept());
+  await press(page.getByRole("button", { name: /pictures? (and|or) equations?/ }));
+  await press(page.getByRole("button", { name: "Delete accepted equation 1" }));
+  await page.getByText("Accepted equation deleted.").waitFor();
+  assert.equal(await panel.locator("figure").count(), 0);
+  assert.ok(!(await download()).includes("<mn>29</mn>"));
+  await press(page.getByRole("button", { name: "Undo deletion" }));
+  assert.ok((await download()).includes("<mn>29</mn>"));
+  await press(button("Delete photo"));
+  await panel.getByText("Photo deleted from the equation tool.").waitFor();
+  assert.ok(!await panel.locator("canvas").isVisible());
   await open(join(repo,"tests/fixtures/room.pptx"));
   await page.getByText("Opened room.pptx.",{exact:true}).waitFor();
   await press(panel.locator("summary"));
@@ -180,8 +191,8 @@ async function run(name,browser) {
   const [cacheName] = await saved();
   // the build names the cache from what made its files, never a fixed name an old copy could share
   assert.match(cacheName ?? "", /^zacess-equations-[0-9a-f]{16}$/);
-  await press(button(/Remove the equation reader/));
-  await panel.getByText(/removed the saved/).waitFor();
+  await press(button(/Delete the equation reader/));
+  await panel.getByText(/deleted the saved/).waitFor();
   assert.deepEqual(await saved(), []);
   // a corrupt cached decoder must fail before a new worker can use it
   await page.evaluate(async (name)=>{
@@ -194,8 +205,8 @@ async function run(name,browser) {
   await press(read);
   await panel.getByText(/could not open/).waitFor();
   assert.equal(await edit.count(),0);
-  await press(button(/Remove the equation reader/));
-  await panel.getByText(/removed the saved/).waitFor();
+  await press(button(/Delete the equation reader/));
+  await panel.getByText(/deleted the saved/).waitFor();
   assert.deepEqual(await saved(), []);
   assert.deepEqual(errors,[]);
   console.log(name,"keyboard, edit, export, cancellation and removal passed");

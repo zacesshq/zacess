@@ -1,13 +1,14 @@
 import { lazy, Suspense, useEffectEvent, useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, Columns2, Languages, Save } from "lucide-react";
+import { ArrowLeft, Columns2, Languages, Save, Trash2, X } from "lucide-react";
 import { Direction } from "radix-ui";
 import type { Document } from "@/core";
 import { chooseLocale, locales, reason, t, withParts } from "@/i18n";
 import { languageName, languages, type Language } from "@/open/languages";
+import { GAP, heldBy } from "@/lib/scroll";
 import { save } from "@/lib/storage";
 import { useReaderSession, download } from "@/lib/useReaderSession";
 import { useLibrary } from "@/lib/useLibrary";
-import { usePages, type Route } from "@/lib/usePages";
+import { addressOf, usePages, type Route } from "@/lib/usePages";
 import { partOf } from "@/lib/progress";
 import type { Entry } from "@/lib/library";
 import { Button } from "@/components/ui/button";
@@ -134,7 +135,7 @@ export default function App() {
   }, [route, saved.rows, go, entry, document_, busy]);
 
   useEffect(() => {
-    if (route.page === "study" && route.part && saved.rows && !saved.rows.some((row) => partOf(row) === route.part)) {
+    if (route.page === "cards" && route.part && saved.rows && !saved.rows.some((row) => partOf(row) === route.part)) {
       setMissing(true);
       go({ page: "library" }, { replace: true });
     }
@@ -144,7 +145,7 @@ export default function App() {
     const row = snapshot();
     if (!row || !await saved.save(row)) return;
     // the address now names the copy, so a reload comes back to it
-    if (now.current.page === "reader") history.replaceState(null, "", `#reader/${partOf(row)}`);
+    if (now.current.page === "reader") history.replaceState(null, "", addressOf({ page: "reader", part: partOf(row) }));
   };
 
   const onLanguage = (next: Language) => {
@@ -169,9 +170,7 @@ export default function App() {
         event.preventDefault();
         const target = document.getElementById(skipTo);
         if (target && skipTo === "document") {
-          const bar = barRef.current;
-          const height = bar && getComputedStyle(bar).position === "sticky" ? bar.getBoundingClientRect().height : 0;
-          target.style.scrollMarginTop = (height + 8) + "px";
+          target.style.scrollMarginTop = `${heldBy(barRef.current) + GAP}px`;
         }
         target?.focus();
         target?.scrollIntoView?.({ block: "start" });
@@ -210,11 +209,11 @@ export default function App() {
           <section data-page="recordings" hidden={route.page !== "recordings"}>
             <Recorder onActive={setRecording} download={download} bar={bar} notices={notices} page={route.page} />
           </section>
-          <section data-page="lecture" hidden={route.page !== "lecture"}>
+          <section data-page="capture" hidden={route.page !== "capture"}>
             <LecturePage page={route.page} profile={profile} language={documentLanguage} go={go} touch={saved.touch} open={openSaved} />
           </section>
-          <section data-page="study" hidden={route.page !== "study"}>
-            {route.page === "study" && <StudyPage part={route.part} saved={saved} go={go} open={openSaved} download={download}
+          <section data-page="cards" hidden={route.page !== "cards"}>
+            {route.page === "cards" && <StudyPage part={route.part} saved={saved} go={go} open={openSaved} download={download}
               show={(row, block) => { landing.current = block; openSaved(row); }} />}
           </section>
           <section data-page="settings" hidden={route.page !== "settings"}>
@@ -254,9 +253,13 @@ export default function App() {
                     ? <bdi lang={documentLanguage} dir={languages[documentLanguage].dir}>{document_.title}</bdi>
                     : entry?.name ? <bdi>{entry.name}</bdi> : t("unsavedDocument")}
                 </h1>
-                <Button variant={entry ? "outline" : "highlight"} disabled={saved.busy || busy} onClick={() => void keep()}>
-                  <Save aria-hidden="true" />{t(entry ? "updateLibrary" : "saveLibrary")}
-                </Button>
+                <div className="zc-actions zc-head-actions">
+                  <Button variant={entry ? "outline" : "highlight"} disabled={saved.busy || busy} onClick={() => void keep()}>
+                    <Save aria-hidden="true" />{t(entry ? "updateLibrary" : "saveLibrary")}
+                  </Button>
+                  {summary?.closeCopy && <Button onClick={summary.closeCopy}><X aria-hidden="true" />{t("closeCopy")}</Button>}
+                  {summary?.deleteCopy && <Button onClick={summary.deleteCopy}><Trash2 aria-hidden="true" />{t("deleteDocument")}</Button>}
+                </div>
               </div>
               <p role="status" className="empty:hidden">{onReader && saved.notice && t(saved.notice, { count: saved.skipped })}</p>
               {onReader && saved.error && <ErrorMessage>{reason(saved.error)}</ErrorMessage>}
@@ -320,14 +323,14 @@ export default function App() {
                 {document_?.clip ? (
                   <p className="my-3 [overflow-wrap:anywhere]" data-testid="source">{clipSource(document_.clip)}</p>
                 ) : null}
-                {/* the clipper package has no model files and cannot fetch them from the web */}
+                <ReadingView language={shownLanguage} ref={view} html={html} css={css} profile={profile} title={document_?.title ?? null} summary={summary} say={say} />
+                {/* most documents need no equation read from a picture and this waits below the words. The clipper package has no model files and cannot fetch them from the web */}
                 {document_ && ["https:", "http:"].includes(location.protocol) ? (
                   <Suspense fallback={null}>
                     <Photo key={shownAt} doc={document_} file={opened?.file}
                       accept={document => setOpened(was => was && { ...was, document })} say={say} />
                   </Suspense>
                 ) : null}
-                <ReadingView language={shownLanguage} ref={view} html={html} css={css} profile={profile} title={document_?.title ?? null} summary={summary} say={say} />
                 {/* a report for whoever made the file comes after the words of whoever reads it */}
                 {pdf ? <PdfReport key={pdf.sequence} file={pdf.file} /> : null}
               </div>

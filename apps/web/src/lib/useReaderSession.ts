@@ -16,6 +16,9 @@ import {
   type ReadingProfile,
 } from "@/core";
 import { openPasted, pasteImage, receiveClip } from "@/open/clip";
+import { PhotoPages } from "./photoPages";
+import { visibleCopy, type MediaEditor } from "./documentMedia";
+import type { CopyActions } from "@/lib/useLibrary";
 import type { Entry } from "@/lib/library";
 import { sentenceFor, spotOf, translationHtml, translationOf, type Sides, type Spot } from "@/lib/bilingual";
 import { kindOf, MAX_BYTES, openFile, type Opened, type Progress } from "@/open";
@@ -26,7 +29,9 @@ import { useReadAloud } from "@/lib/useReadAloud";
 import type { Sentence } from "@/lib/speech";
 import { fileStem } from "@/lib/utils";
 import { STANDARD } from "@/components/ProfilePanel";
-import { revealSentence } from "@/lib/scroll";
+import { progressOf } from "@/lib/progress";
+import { heldBy, openingScroll, revealSentence } from "@/lib/scroll";
+import { addressOf, routeHere } from "@/lib/usePages";
 import { VIEW_SCOPE, type ReadingViewHandle } from "@/components/ReadingView";
 
 
@@ -144,6 +149,7 @@ export function useReaderSession(shown: (saved?: Entry) => void) {
     [],
   ) as React.RefObject<Element | Range | null>;
   const document_ = opened?.document ?? null;
+  const visible = useMemo(() => document_ && visibleCopy(document_), [document_]);
   const translation = useMemo(() => translationOf(document_), [document_]);
   const [layout, setLayout] = useState<{ one: "original" | "translation"; both: boolean }>({ one: "original", both: false });
   const sides: Sides = !translation ? "original" : layout.both && wide ? "both" : layout.one;
@@ -196,8 +202,16 @@ export function useReaderSession(shown: (saved?: Entry) => void) {
     const { before, saved } = pending;
     requestAnimationFrame(() => {
       const now = document.activeElement;
-      if (saved && (now === before || now === document.body) && view.current?.go(saved.place)) return;
-      if (now === before || now === document.body || now === null) document.getElementById("document")?.focus();
+      const words = document.getElementById("document");
+      if (!words || (now !== before && now !== document.body && now !== null)) return;
+      const returned = saved && view.current?.go(saved.place);
+      // a copy nobody has read into yet starts at the top of its page, as a new document does
+      if (returned && (saved.place.part > 0 || progressOf(saved).done > 0)) return;
+      // left to itself the browser brings the words to the very top, where the bar covers their first lines
+      if (!returned) words.focus({ preventScroll: true });
+      const foot = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--foot-height")) || 0;
+      const top = openingScroll(words.getBoundingClientRect().top + window.scrollY, heldBy(barRef.current), window.innerHeight - foot);
+      window.scrollTo({ top, behavior: "instant" });
     });
   }, [shownAt]);
 
@@ -211,9 +225,10 @@ export function useReaderSession(shown: (saved?: Entry) => void) {
       setError(null);
       setProgress({ message: () => t("opening", { name: file.name }) });
       try {
-        const result = await (pasted ? pasteImage : openFile)(file, (p) => {
-          if (current()) setProgress(p);
-        }, documentLanguage);
+        const progress = (p: Progress) => { if (current()) setProgress(p); };
+        const result = file instanceof PhotoPages
+          ? await file.read(progress, documentLanguage, current)
+          : await (pasted ? pasteImage : openFile)(file, progress, documentLanguage);
         if (!current()) return;
         if (!pasted && result.document.source.format === "pdf" && kindOf(file) !== "pdf") {
           setPdf({ file, sequence: token });
@@ -303,11 +318,11 @@ export function useReaderSession(shown: (saved?: Entry) => void) {
   // the body markup does not depend on the settings, only the style sheet does, so changing a
   // setting never rebuilds the text being read aloud
   const html = useMemo(() => {
-    if (!document_) return null;
-    if (!translation || sides === "original") return readingHtml(document_, standard);
-    return translationHtml(document_, translation.to, standard, sides === "both");
+    if (!visible) return null;
+    if (!translation || sides === "original") return readingHtml(visible, standard);
+    return translationHtml(visible, translation.to, standard, sides === "both");
   // oxlint-disable-next-line react/exhaustive-deps -- the translated words change through the catalogue when the language changes
-  }, [document_, standard, translation, sides, language]);
+  }, [visible, standard, translation, sides, language]);
 
   // what to come back to once the other language is drawn
   const kept = useRef<{ spot: Spot; resume: boolean; focus: boolean } | null>(null);
@@ -349,7 +364,42 @@ export function useReaderSession(shown: (saved?: Entry) => void) {
     keepPlace(event.detail === 0);
     setLayout(next);
   };
-  const summary = useMemo(() => (document_ ? summarise(document_) : null), [document_]);
+  const actions = useRef<CopyActions>(null);
+  const update = (next: Entry | null) => {
+    if (!next) {
+      stopReading();
+      setOpened(null);
+      setPdf(null);
+      setExported(null);
+      if (routeHere()?.page === "reader") {
+        history.replaceState(null, "", addressOf({ page: entry ? "library" : "home" }));
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      }
+    }
+    setEntry(next);
+  };
+  const counts = useMemo(() => (visible ? summarise(visible) : null), [visible]);
+  const media: MediaEditor | undefined = document_ ? {
+    session: shownAt,
+    doc: document_,
+    change: async (next) => {
+      stopReading();
+      if (entry && !await actions.current?.save({ ...entry, document: next })) return false;
+      setOpened((was) => was?.document === document_ ? { ...was, document: next } : was);
+      return true;
+    },
+  } : undefined;
+  const summary = counts && {
+    media,
+    ...counts,
+    closeCopy: () => {
+      if ((!entry || entry.document !== document_) && !window.confirm(t("loseOpenCopy"))) return;
+      update(null);
+    },
+    deleteCopy: entry ? () => {
+      if (window.confirm(t("loseOne", { name: entry.name }))) void actions.current?.remove([entry], false);
+    } : undefined,
+  };
   const css = useMemo(() => readingCss(profile, VIEW_SCOPE), [profile]);
 
   function snapshot(): Entry | null {
@@ -374,16 +424,16 @@ export function useReaderSession(shown: (saved?: Entry) => void) {
   }
 
   const exportAs = (format: "html" | "epub", choice: Sides) => {
-    if (!document_) return;
+    if (!visible) return;
     try {
-      const name = `${fileStem(document_.title)}.${format}`;
+      const name = `${fileStem(visible.title)}.${format}`;
       if (translation && choice !== "original") {
-        const bytes = translatedDownload(document_, profile, {
+        const bytes = translatedDownload(visible, profile, {
           to: translation.to, beside: choice === "both", warning: t("checkNumbers"), locale: language,
         }, format);
         download(name, bytes, format === "html" ? "text/html" : "application/epub+zip");
-      } else if (format === "html") download(name, exportHtml(document_, profile, documentLanguage), "text/html");
-      else download(name, exportEpub(document_, profile, documentLanguage) as Uint8Array<ArrayBuffer>, "application/epub+zip");
+      } else if (format === "html") download(name, exportHtml(visible, profile, documentLanguage), "text/html");
+      else download(name, exportEpub(visible, profile, documentLanguage) as Uint8Array<ArrayBuffer>, "application/epub+zip");
       setExported({ name });
     } catch {
       setExported({});
@@ -395,7 +445,7 @@ export function useReaderSession(shown: (saved?: Entry) => void) {
   return {
     documentLanguage, setDocumentLanguage, language, setLanguage, dir, theme,
     setTheme, standard, presets, profile, base, adjusted,
-    entry, setEntry, recording, setRecording, shownAt, pdf,
+    entry, setEntry: { actions, update }, recording, setRecording, shownAt, pdf,
     opened, setOpened, progress, error, exported, view,
     barRef, document_, translation, layout, sides, shownLanguage,
     reader, changeProfile, choosePreset, stopReading, open, paste,

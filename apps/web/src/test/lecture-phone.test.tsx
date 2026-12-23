@@ -72,7 +72,7 @@ describe("lecture mode on a phone", () => {
     const sentinel = Object.assign(new EventTarget(), { release });
     Object.defineProperty(navigator, "wakeLock", { configurable: true, value: { request: vi.fn(async () => sentinel) } });
     const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
-    render(<LecturePage page="lecture" profile={defaultProfile()} language="en-GB" go={vi.fn()} touch={vi.fn(async () => {})} open={vi.fn()} />);
+    render(<LecturePage page="capture" profile={defaultProfile()} language="en-GB" go={vi.fn()} touch={vi.fn(async () => {})} open={vi.fn()} />);
     await user.click(screen.getByRole("button", { name: t("startCamera") }));
     await screen.findByRole("button", { name: t("stopCamera") });
     expect(await screen.findByText(t("lectureScreenAwake"))).toBeVisible();
@@ -86,7 +86,7 @@ describe("lecture mode on a phone", () => {
     expect(video.className.split(" ")).toContain("max-h-[40svh]");
 
     await tick(3);
-    // the slide is shown twice, as the one on screen now and in the list of slides
+    // a picture never takes more than half of the screen, wherever it is shown
     const pictures = screen.getAllByRole("img", { name: t("slidePicture", { number: 1 }) });
     expect(pictures.length).toBeGreaterThan(0);
     for (const picture of pictures) expect(picture.className.split(" ")).toContain("max-h-[50svh]");

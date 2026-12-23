@@ -62,7 +62,9 @@ self.addEventListener("message", event => {
 self.addEventListener("fetch", event => {
   const request = event.request;
   // the part after # names a page inside the app, which is the same file
-  const path = urls.get(request.url.split("#")[0]);
+  // every page of the app is the same file. A visit to any page address opens it without a connection
+  const visit = request.mode === "navigate" && !new URL(request.url).pathname.split("/").at(-1).includes(".");
+  const path = urls.get(request.url.split("#")[0]) ?? (visit ? "index.html" : undefined);
   if (!path || request.method !== "GET" || request.headers.has("range") || path.startsWith("ocr/lang/")) return;
   event.respondWith((async () => {
     try {

@@ -71,7 +71,7 @@ export function PdfReport({ file }: { file: File }) {
 
   const count = result?.checks.filter((row) => row.status !== "pass").length ?? 0;
   return (
-    <section className="my-4 min-w-0 rounded-md border-2 border-fg p-3 [overflow-wrap:anywhere]" aria-labelledby="pdf-title">
+    <section className="my-4 min-w-0 rounded-md border border-fg p-3 [overflow-wrap:anywhere]" aria-labelledby="pdf-title">
       <h2 id="pdf-title" className="text-xl font-bold">{t("pdfReport")}</h2>
       <p><bdi>{file.name}</bdi></p>
       <p role="status">

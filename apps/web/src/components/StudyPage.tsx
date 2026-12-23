@@ -31,7 +31,7 @@ export function StudyPage({ part, saved, go, show, open, download }: Props) {
 
   if (chosen) return (
     <>
-      <PageLink to={{ page: "study" }} go={go} className="zc-back"><ArrowLeft aria-hidden="true" className="rtl:rotate-180" />{t("allCards")}</PageLink>
+      <PageLink to={{ page: "cards" }} go={go} className="zc-back"><ArrowLeft aria-hidden="true" className="rtl:rotate-180" />{t("allCards")}</PageLink>
       <div className="zc-head">
         <h1 tabIndex={-1}><bdi>{chosen.name}</bdi></h1>
         <Button onClick={() => open(chosen)}>{t("readThis")}</Button>
@@ -56,7 +56,7 @@ export function StudyPage({ part, saved, go, show, open, download }: Props) {
       {studied.length > 0 && (
         <div className="zc-today">
           <p className="text-xl font-bold">{due ? t("cardsDue", { count: due }) : t("nothingDue")}</p>
-          {due > 0 && <Button variant="highlight" className="min-h-14 px-6 text-lg" onClick={() => go({ page: "study", part: partOf(first) })}>{t("reviewToday")}</Button>}
+          {due > 0 && <Button variant="highlight" className="min-h-14 px-6 text-lg" onClick={() => go({ page: "cards", part: partOf(first) })}>{t("reviewToday")}</Button>}
         </div>
       )}
       {studied.length > 0 && (
@@ -67,7 +67,7 @@ export function StudyPage({ part, saved, go, show, open, download }: Props) {
               const { cards, due, goal } = studyTotal(row);
               return (
                 <DocumentRow key={row.id} row={row} extra={goal ? t("studyGoal", { cards, due, ...goal }) : t("studyTotals", { cards, due })}>
-                  <Button aria-label={t("openCards", { name: row.name })} onClick={() => go({ page: "study", part: partOf(row) })}>{t("openCardsShort")}</Button>
+                  <Button aria-label={t("openCards", { name: row.name })} onClick={() => go({ page: "cards", part: partOf(row) })}>{t("openCardsShort")}</Button>
                 </DocumentRow>
               );
             })}
@@ -81,7 +81,7 @@ export function StudyPage({ part, saved, go, show, open, download }: Props) {
           <ul className="zc-rows">
             {others.map((row) => (
               <DocumentRow key={row.id} row={row}>
-                <Button aria-label={t("makeCardFor", { name: row.name })} onClick={() => go({ page: "study", part: partOf(row) })}>{t("makeCard")}</Button>
+                <Button aria-label={t("makeCardFor", { name: row.name })} onClick={() => go({ page: "cards", part: partOf(row) })}>{t("makeCard")}</Button>
               </DocumentRow>
             ))}
           </ul>

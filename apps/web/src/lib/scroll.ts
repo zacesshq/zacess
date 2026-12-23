@@ -25,3 +25,22 @@ export function revealSentence(box: Span, bar: Span | null, viewportHeight: numb
   const delta = nearestScroll(box, { top, bottom: viewportHeight });
   if (delta !== 0) scrollBy(delta);
 }
+
+/** The gap left under a bar that stays at the top. */
+export const GAP = 8;
+// a heading and a line or two, enough to see that the document has opened
+const FIRST_LINES = 96;
+
+/** The height a bar takes from the top of the window. None once it scrolls away with the page. */
+export function heldBy(bar: Element | null): number {
+  return bar && getComputedStyle(bar).position === "sticky" ? bar.getBoundingClientRect().height : 0;
+}
+
+/**
+ * How far down the page a newly opened document starts. The top of the page shows its title, its buttons
+ * and its first lines together. A short or zoomed window has no room for them all. There the page starts
+ * at the words with the bar just above them.
+ */
+export function openingScroll(words: number, bar: number, visible: number): number {
+  return words + FIRST_LINES <= visible ? 0 : Math.max(0, words - bar - GAP);
+}

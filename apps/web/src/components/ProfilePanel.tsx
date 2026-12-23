@@ -139,7 +139,7 @@ export function ProfilePanel({ profile, presets, base, adjusted, onPreset, onCha
             <RadioGroupCard key={theme.id} value={theme.id}>
               <span
                 aria-hidden="true"
-                className="inline-flex h-8 w-11 shrink-0 items-center justify-center rounded border-2 border-border font-bold"
+                className="inline-flex h-8 w-11 shrink-0 items-center justify-center rounded-md border border-border font-bold"
                 style={{ color: theme.text, background: theme.background }}
               >
                 {t("aa")}

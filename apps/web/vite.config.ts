@@ -38,8 +38,8 @@ function contentSecurityPolicy(): Plugin {
 }
 
 export default defineConfig({
-  // relative paths, so the same build works at app.zacess.com or under any folder
-  base: "./",
+  // pages have addresses of their own such as /settings/voice. Files are asked for from the root
+  base: "/",
   plugins: [photoBuild(), pageMessages(), react(), tailwindcss(), contentSecurityPolicy(), offlineBuild()],
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },

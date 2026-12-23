@@ -196,12 +196,12 @@ describe("the focus after an action", () => {
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Change First" })).toHaveFocus());
 
-    await user.click(screen.getByRole("button", { name: "Remove First" }));
+    await user.click(screen.getByRole("button", { name: "Delete First" }));
     await user.click(screen.getByRole("button", { name: "Keep card" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Remove First" })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Delete First" })).toHaveFocus());
 
-    await user.click(screen.getByRole("button", { name: "Remove First" }));
-    await user.click(screen.getByRole("button", { name: "Remove card" }));
+    await user.click(screen.getByRole("button", { name: "Delete First" }));
+    await user.click(screen.getByRole("button", { name: "Delete card" }));
     // the next card's first button
     await waitFor(() => expect(screen.getByRole("button", { name: "Show in document: Second, page 1" })).toHaveFocus());
   });
@@ -212,11 +212,11 @@ describe("the focus after an action", () => {
     await addCard(user, "First", "One");
     await addCard(user, "Second", "Two");
     await addCard(user, "Third", "Three");
-    await user.click(screen.getByRole("button", { name: "Remove Second" }));
-    await user.click(screen.getByRole("button", { name: "Remove card" }));
+    await user.click(screen.getByRole("button", { name: "Delete Second" }));
+    await user.click(screen.getByRole("button", { name: "Delete card" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Show in document: Third, page 1" })).toHaveFocus());
-    await user.click(screen.getByRole("button", { name: "Remove Third" }));
-    await user.click(screen.getByRole("button", { name: "Remove card" }));
+    await user.click(screen.getByRole("button", { name: "Delete Third" }));
+    await user.click(screen.getByRole("button", { name: "Delete card" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Show in document: First, page 1" })).toHaveFocus());
   });
 
@@ -224,15 +224,15 @@ describe("the focus after an action", () => {
     const user = userEvent.setup();
     const { rerender } = render(<Cards start={entry("a", "Signals")} />);
     await addCard(user, "First", "One");
-    await user.click(screen.getByRole("button", { name: "Remove First" }));
+    await user.click(screen.getByRole("button", { name: "Delete First" }));
     rerender(<Cards start={entry("a", "Signals")} busy />);
     await user.click(screen.getByRole("button", { name: "Keep card" }));
-    expect(screen.getByRole("button", { name: "Remove First" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Delete First" })).toBeDisabled();
     rerender(<Cards start={entry("a", "Signals")} />);
-    await waitFor(() => expect(screen.getByRole("button", { name: "Remove First" })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Delete First" })).toHaveFocus());
 
     // the same wait, but the person moves to the question field before the save ends
-    await user.click(screen.getByRole("button", { name: "Remove First" }));
+    await user.click(screen.getByRole("button", { name: "Delete First" }));
     rerender(<Cards start={entry("a", "Signals")} busy />);
     await user.click(screen.getByRole("button", { name: "Keep card" }));
     const field = screen.getByLabelText("Question");
@@ -255,19 +255,19 @@ describe("the focus after an action", () => {
     await user.click(screen.getByRole("button", { name: "Save name" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Rename Aleph" })).toHaveFocus());
 
-    await user.click(screen.getByRole("button", { name: "Remove Aleph" }));
+    await user.click(screen.getByRole("button", { name: "Delete Aleph" }));
     await user.click(screen.getByRole("button", { name: "Keep saved copies" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Remove Aleph" })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Delete Aleph" })).toHaveFocus());
 
     const first = screen.getAllByRole("button", { name: /^Open / })[0];
     const name = first.getAttribute("aria-label")!.replace("Open ", "");
     const other = name === "Aleph" ? "Beta" : "Aleph";
-    await user.click(screen.getByRole("button", { name: `Remove ${name}` }));
-    await user.click(screen.getByRole("button", { name: "Confirm removal" }));
+    await user.click(screen.getByRole("button", { name: `Delete ${name}` }));
+    await user.click(screen.getByRole("button", { name: "Confirm deletion" }));
     await waitFor(() => expect(screen.getByRole("button", { name: `Open ${other}` })).toHaveFocus());
 
-    await user.click(screen.getByRole("button", { name: `Remove ${other}` }));
-    await user.click(screen.getByRole("button", { name: "Confirm removal" }));
+    await user.click(screen.getByRole("button", { name: `Delete ${other}` }));
+    await user.click(screen.getByRole("button", { name: "Confirm deletion" }));
     await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Library" })).toHaveFocus());
   });
 
@@ -276,11 +276,11 @@ describe("the focus after an action", () => {
     render(<Library start={[entry("a", "Alpha"), entry("b", "Beta"), entry("c", "Gamma")]} />);
     // ordered by name, so the rows stand in a known order
     await user.selectOptions(screen.getByLabelText("Order"), "name");
-    await user.click(screen.getByRole("button", { name: "Remove Beta" }));
-    await user.click(screen.getByRole("button", { name: "Confirm removal" }));
+    await user.click(screen.getByRole("button", { name: "Delete Beta" }));
+    await user.click(screen.getByRole("button", { name: "Confirm deletion" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Open Gamma" })).toHaveFocus());
-    await user.click(screen.getByRole("button", { name: "Remove Gamma" }));
-    await user.click(screen.getByRole("button", { name: "Confirm removal" }));
+    await user.click(screen.getByRole("button", { name: "Delete Gamma" }));
+    await user.click(screen.getByRole("button", { name: "Confirm deletion" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Open Alpha" })).toHaveFocus());
   });
 
@@ -288,15 +288,15 @@ describe("the focus after an action", () => {
     const user = userEvent.setup();
     const rows = [entry("a", "Alpha"), entry("b", "Beta")];
     const { rerender } = render(<Library start={rows} />);
-    await user.click(screen.getByRole("button", { name: "Remove Alpha" }));
+    await user.click(screen.getByRole("button", { name: "Delete Alpha" }));
     rerender(<Library start={rows} busy />);
     await user.click(screen.getByRole("button", { name: "Keep saved copies" }));
-    expect(screen.getByRole("button", { name: "Remove Alpha" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Delete Alpha" })).toBeDisabled();
     rerender(<Library start={rows} />);
-    await waitFor(() => expect(screen.getByRole("button", { name: "Remove Alpha" })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Delete Alpha" })).toHaveFocus());
 
     // the same wait, but the person types in the search field before the library is free
-    await user.click(screen.getByRole("button", { name: "Remove Alpha" }));
+    await user.click(screen.getByRole("button", { name: "Delete Alpha" }));
     rerender(<Library start={rows} busy />);
     await user.click(screen.getByRole("button", { name: "Keep saved copies" }));
     await user.type(screen.getByLabelText("Search your library"), "B");
@@ -308,14 +308,14 @@ describe("the focus after an action", () => {
   it("closes a question on a row the search hides, so it never takes the focus from the search field", async () => {
     const user = userEvent.setup();
     render(<Library start={[entry("a", "Alpha"), entry("b", "Beta")]} />);
-    await user.click(screen.getByRole("button", { name: "Remove Beta" }));
+    await user.click(screen.getByRole("button", { name: "Delete Beta" }));
     expect(screen.getByRole("button", { name: "Keep saved copies" })).toHaveFocus();
     const search = screen.getByLabelText("Search your library");
     await user.type(search, "Al");
     await user.clear(search);
     expect(search).toHaveFocus();
     expect(screen.queryByRole("button", { name: "Keep saved copies" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Remove Beta" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete Beta" })).toBeInTheDocument();
 
     // a question on a row the search still shows stays open
     await user.click(screen.getByRole("button", { name: "Rename Beta" }));
@@ -323,12 +323,12 @@ describe("the focus after an action", () => {
     expect(screen.getByLabelText("Document name")).toBeInTheDocument();
   });
 
-  it("returns to Remove everything when it is kept", async () => {
+  it("returns to Delete all documents when it is kept", async () => {
     const user = userEvent.setup();
     render(<Library start={[entry("a", "Alpha")]} />);
-    await user.click(screen.getByRole("button", { name: "Remove everything" }));
+    await user.click(screen.getByRole("button", { name: "Delete all documents" }));
     await user.click(screen.getByRole("button", { name: "Keep saved copies" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Remove everything" })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Delete all documents" })).toHaveFocus());
   });
 
   describe("recordings", () => {
@@ -350,9 +350,9 @@ describe("the focus after an action", () => {
       await user.click(screen.getByRole("button", { name: "Cancel" }));
       await waitFor(() => expect(screen.getByRole("button", { name: "Rename Lecture one" })).toHaveFocus());
 
-      await user.click(screen.getByRole("button", { name: "Remove Lecture one" }));
+      await user.click(screen.getByRole("button", { name: "Delete Lecture one" }));
       await user.click(screen.getByRole("button", { name: "Keep it" }));
-      await waitFor(() => expect(screen.getByRole("button", { name: "Remove Lecture one" })).toHaveFocus());
+      await waitFor(() => expect(screen.getByRole("button", { name: "Delete Lecture one" })).toHaveFocus());
 
       URL.createObjectURL ??= () => "blob:x";
       URL.revokeObjectURL ??= () => {};
@@ -360,13 +360,13 @@ describe("the focus after an action", () => {
       await user.click(await screen.findByRole("button", { name: "Close player" }));
       await waitFor(() => expect(screen.getByRole("button", { name: "Play Lecture one" })).toHaveFocus());
 
-      await user.click(screen.getByRole("button", { name: "Remove Lecture one" }));
-      await user.click(screen.getByRole("button", { name: "Confirm removal" }));
+      await user.click(screen.getByRole("button", { name: "Delete Lecture one" }));
+      await user.click(screen.getByRole("button", { name: "Confirm deletion" }));
       await waitFor(() => expect(screen.getByRole("button", { name: "Play Lecture two" })).toHaveFocus());
       await waitFor(() => expect(screen.queryByRole("button", { name: "Play Lecture one" })).toBeNull());
 
-      await user.click(screen.getByRole("button", { name: "Remove Lecture two" }));
-      await user.click(screen.getByRole("button", { name: "Confirm removal" }));
+      await user.click(screen.getByRole("button", { name: "Delete Lecture two" }));
+      await user.click(screen.getByRole("button", { name: "Confirm deletion" }));
       await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Recordings" })).toHaveFocus());
     });
 
@@ -379,12 +379,12 @@ describe("the focus after an action", () => {
       store.rows = [recording("r1", "One", 3), recording("r2", "Two", 2), recording("r3", "Three", 1)];
       const user = userEvent.setup();
       await open();
-      await user.click(screen.getByRole("button", { name: "Remove Two" }));
-      await user.click(screen.getByRole("button", { name: "Confirm removal" }));
+      await user.click(screen.getByRole("button", { name: "Delete Two" }));
+      await user.click(screen.getByRole("button", { name: "Confirm deletion" }));
       await waitFor(() => expect(screen.getByRole("button", { name: "Play Three" })).toHaveFocus());
       await waitFor(() => expect(screen.queryByRole("button", { name: "Play Two" })).toBeNull());
-      await user.click(screen.getByRole("button", { name: "Remove Three" }));
-      await user.click(screen.getByRole("button", { name: "Confirm removal" }));
+      await user.click(screen.getByRole("button", { name: "Delete Three" }));
+      await user.click(screen.getByRole("button", { name: "Confirm deletion" }));
       await waitFor(() => expect(screen.getByRole("button", { name: "Play One" })).toHaveFocus());
     });
 
@@ -393,8 +393,8 @@ describe("the focus after an action", () => {
       const user = userEvent.setup();
       await open();
       expect(screen.getByRole("button", { name: "Play Silent" })).toBeDisabled();
-      await user.click(screen.getByRole("button", { name: "Remove Loud" }));
-      await user.click(screen.getByRole("button", { name: "Confirm removal" }));
+      await user.click(screen.getByRole("button", { name: "Delete Loud" }));
+      await user.click(screen.getByRole("button", { name: "Confirm deletion" }));
       await waitFor(() => expect(screen.getByRole("button", { name: "Rename Silent" })).toHaveFocus());
     });
 
@@ -493,8 +493,8 @@ describe("the focus after an action", () => {
         const user = userEvent.setup();
         await open();
         expect(screen.getByText(t("recordingElsewhere"))).toBeInTheDocument();
-        await user.click(screen.getByRole("button", { name: "Remove First" }));
-        await user.click(screen.getByRole("button", { name: "Confirm removal" }));
+        await user.click(screen.getByRole("button", { name: "Delete First" }));
+        await user.click(screen.getByRole("button", { name: "Confirm deletion" }));
         await waitFor(() => expect(screen.getByRole("button", { name: "Play Cut" })).toHaveFocus());
       } finally {
         delete (navigator as { locks?: unknown }).locks;
@@ -512,7 +512,7 @@ describe("the focus after an action", () => {
   });
 
   it("takes the focus to a part's heading in the settings and names the part in the tab", async () => {
-    startAt("#settings/reading");
+    startAt("/settings/reading");
     const user = userEvent.setup();
     render(<App />);
     const parts = within(screen.getByRole("navigation", { name: "Settings" }));
@@ -532,12 +532,12 @@ describe("the focus after an action", () => {
   });
 
   it("keeps the page heading on the way into the settings and follows back, forward and a typed part", async () => {
-    startAt("#home");
+    startAt("/");
     const user = userEvent.setup();
     render(<App />);
     const settings = () => screen.getByRole("heading", { level: 1, name: "Settings" });
     // a part named in an address typed from another page is a new page, so the page heading takes the focus
-    act(() => { location.hash = "#settings/voice"; });
+    act(() => { history.pushState(null, "", "/settings/voice"); window.dispatchEvent(new PopStateEvent("popstate")); });
     await waitFor(() => expect(settings()).toHaveFocus());
     expect(document.title).toBe("Read aloud | Settings | Zacess");
 
@@ -557,7 +557,7 @@ describe("the focus after an action", () => {
     await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "App colours" })).toHaveFocus());
 
     // an unknown part shows the reading part and says so in the tab
-    act(() => { location.hash = "#settings/nonsense"; });
+    act(() => { history.pushState(null, "", "/settings/nonsense"); window.dispatchEvent(new PopStateEvent("popstate")); });
     await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Reading settings" })).toHaveFocus());
     expect(document.title).toBe("Reading settings | Settings | Zacess");
     expect(parts.getByRole("link", { name: "Reading settings" })).toHaveAttribute("aria-current", "page");

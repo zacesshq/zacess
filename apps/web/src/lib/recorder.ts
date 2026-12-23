@@ -68,7 +68,7 @@ export async function startRecording(name: string, events: RecorderEvents): Prom
     const room = await Promise.race([roomNow(), new Promise<null>((resolve) => setTimeout(resolve, ROOM_WAIT_MS, null))]);
     if (room !== null && room < ROOM_KEPT) throw new UserError("noRoomToRecord");
     stream = await microphone();
-    await context.audioWorklet.addModule("./recorder-worklet.js");
+    await context.audioWorklet.addModule("/recorder-worklet.js");
     await context.resume();
   } catch (cause) {
     stream?.getTracks().forEach((track) => track.stop());

@@ -183,6 +183,6 @@ models are the smallest usable encoder and decoder files, rounded.
 
 Firefox Translations is the one to try first. It is small enough to download for one pair, runs in a
 browser without a graphics card and covers nearly all of our languages. The scores are Mozilla's own. Before
-we ship one we would test it on lecture notes with people who read both languages, with the number guard
+we ship one we would test it on real notes with people who read both languages, with the number guard
 on. Its files are also larger than Cloudflare's 25 MiB limit for one static asset, so they would need to
 be split or hosted another way.

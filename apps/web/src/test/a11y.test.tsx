@@ -10,7 +10,7 @@ import { installSpeech, removeSpeech } from "./speech-mock";
 // machine, so these tests get longer. Nothing they check is changed
 const AXE_RUNS = 60_000;
 
-const PAGES = ["#home", "#library", "#recordings", "#study", ...["reading", "colours", "voice", "languages", "storage", "about"].map((part) => `#settings/${part}`)];
+const PAGES = ["/", "/library", "/recordings", "/cards", ...["reading", "colours", "voice", "languages", "storage", "about"].map((part) => `/settings/${part}`)];
 
 describe("axe-core", () => {
   it.each(PAGES)("finds no WCAG 2.2 A or AA violations on %s", async (address) => {
@@ -50,7 +50,7 @@ describe("axe-core", () => {
 
   it("finds none in the dark theme after an error", async () => {
     const user = userEvent.setup({ applyAccept: false });
-    startAt("#settings/colours");
+    startAt("/settings/colours");
     render(<App />);
     await user.click(screen.getByRole("button", { name: /Colour mode/ }));
     await user.click(await screen.findByRole("menuitemradio", { name: "Dark" }));
@@ -65,14 +65,14 @@ describe("axe-core", () => {
     expect(screen.getByRole("main")).toBeInTheDocument();
     const menu = screen.getByRole("navigation", { name: "Pages" });
     expect(within(menu).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual([
-      "https://zacess.com", "#home", "#library", "#recordings", "#lecture", "#study", "#settings",
+      "https://zacess.com", "/", "/library", "/recordings", "/capture", "/cards", "/settings",
     ]);
     expect(within(menu).getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "Zacess home" })).toHaveAttribute("href", "https://zacess.com");
   });
 
   it("has the copyright line, the licence and links to the website and GitHub, in order", () => {
-    startAt("#settings/about");
+    startAt("/settings/about");
     render(<App />);
     const footer = screen.getByRole("main");
     expect(footer).toHaveTextContent(/Copyright 2026( to \d{4})? Zacess\. Zacess is free software under the GNU Affero General Public License v3\.0\./);
@@ -100,7 +100,7 @@ describe("axe-core", () => {
 
   it("reaches every footer link in order with the keyboard", async () => {
     const user = userEvent.setup();
-    startAt("#settings/about");
+    startAt("/settings/about");
     render(<App />);
     const footer = screen.getByRole("main");
     within(footer).getByRole("link", { name: "GNU Affero General Public License v3.0" }).focus();
@@ -120,7 +120,7 @@ describe("axe-core", () => {
     const { unmount } = render(<App />);
     expect(screen.getAllByText(/We read files here\. We keep settings/).filter((el) => !el.closest("[hidden]"))).toHaveLength(1);
     unmount();
-    startAt("#settings/about");
+    startAt("/settings/about");
     render(<App />);
     expect(screen.getAllByText(/We read files here\. We keep settings/).filter((el) => !el.closest("[hidden]"))).toHaveLength(1);
     expect(document.body.textContent).not.toMatch(/never leave/i);
@@ -128,7 +128,7 @@ describe("axe-core", () => {
 
   it("finds none with the theme menu open and with each tool open", async () => {
     const user = userEvent.setup();
-    startAt("#settings/colours");
+    startAt("/settings/colours");
     render(<App />);
     await user.click(screen.getByRole("button", { name: /Colour mode/ }));
     await screen.findByRole("menu");

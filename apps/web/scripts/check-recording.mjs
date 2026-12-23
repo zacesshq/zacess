@@ -3,7 +3,7 @@
 // ZACESS_RECORD_SECONDS sets how long to record before the crash and is 17 by default.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -26,7 +26,9 @@ assert.match(headers["Permissions-Policy"], /microphone=\(self\)/);
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json" };
 const server = createServer((request, response) => {
   const path = normalize(decodeURIComponent(new URL(request.url, "http://x").pathname));
-  const file = join(root, path === "/" ? "index.html" : path);
+  // the host answers an address that is not a file with the one page. Some files, such as a licence, have no ending
+  const asked = join(root, path);
+  const file = extname(path) || statSync(asked, { throwIfNoEntry: false })?.isFile() ? asked : join(root, "index.html");
   try {
     const body = readFileSync(file);
     response.writeHead(200, { ...headers, "Content-Type": types[extname(file)] ?? "application/octet-stream" });
@@ -169,10 +171,10 @@ async function test(engine) {
   console.log(`${name}: the browser ${mayGo ? "may clear" : "keeps"} the recordings and the page says so`);
   const all = await rows(page);
   assert.deepEqual(all.map((row) => row.ended).sort(), ["recovered", "stopped"]);
-  await page.getByRole("button", { name: /^Remove Recording/ }).first().click();
-  await button(page, "Confirm removal").click();
-  await page.getByText("Recording removed.", { exact: true }).waitFor();
-  await page.waitForFunction(() => document.querySelectorAll("button[aria-label^='Remove Recording']").length === 1);
+  await page.getByRole("button", { name: /^Delete Recording/ }).first().click();
+  await button(page, "Confirm deletion").click();
+  await page.getByText("Recording deleted.", { exact: true }).waitFor();
+  await page.waitForFunction(() => document.querySelectorAll("button[aria-label^='Delete Recording']").length === 1);
   await page.context().close();
   console.log(`${name}: recovered, exported, played, stopped and removed`);
 }
@@ -237,7 +239,7 @@ async function silent() {
   await page.goto(base);
   await visit(page, "Recordings");
   await button(page, "Record").click();
-  await button(page, "I have permission, start recording").click();
+  await button(page, "Start recording").click();
   await page.getByText("No sound is coming from the microphone", { exact: false }).waitFor({ timeout: 10_000 });
   await context.close();
   console.log("a microphone that gives nothing is pointed out");
@@ -254,7 +256,7 @@ async function held() {
   await page.goto(base);
   await visit(page, "Recordings");
   await button(page, "Record").click();
-  await button(page, "I have permission, start recording").click();
+  await button(page, "Start recording").click();
   await button(page, "Stop and save").waitFor();
   // no test browser takes a call. The track is marked the way a browser marks it during one
   const hold = (muted) => page.evaluate((muted) => {
@@ -287,7 +289,7 @@ async function refused() {
   await page.goto(base);
   await visit(page, "Recordings");
   await button(page, "Record").click();
-  await button(page, "I have permission, start recording").click();
+  await button(page, "Start recording").click();
   await page.getByRole("alert").filter({ hasText: "The microphone is blocked." }).waitFor({ timeout: 5000 });
   await browser.close();
   console.log("a refused microphone gives the steps to allow it");

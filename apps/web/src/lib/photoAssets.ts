@@ -54,7 +54,7 @@ async function body(response: Response, count: (bytes: number) => void) {
 export async function loadAssets(signal: AbortSignal, progress?: (download: Download) => void) {
   if (typeof caches !== "undefined") await removeOld().catch(() => {});
   const cache = typeof caches === "undefined" ? null : await caches.open(cacheName).catch(() => null);
-  const urls = FILES.map(path => new URL("photo/" + path,document.baseURI));
+  const urls = FILES.map(path => new URL("/photo/" + path,document.baseURI));
   const saved = await Promise.all(urls.map(url => cache?.match(url).catch(() => undefined)));
   const missing = saved.filter(response => !response).length;
   const sizes: (number | undefined)[] = [];

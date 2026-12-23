@@ -82,7 +82,7 @@ describe("the colour mode", () => {
 
   it("starts a first visit on a dark system with light text", () => {
     systemScheme(true);
-    startAt("#settings");
+    startAt("/settings");
     render(<App />);
     expect(mode()).toBe("system");
     expect(screen.getByRole("radio", { name: /Light text on near black/ })).toBeChecked();
@@ -141,7 +141,7 @@ describe("a browser whose media queries fail", () => {
 
   it("still draws the app in the system mode", async () => {
     failing();
-    startAt("#settings");
+    startAt("/settings");
     render(<App />);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Settings");
     expect(mode()).toBe("system");

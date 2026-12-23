@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { extname, join, resolve } from "node:path";
 import { chromium, webkit } from "playwright";
-import { tool, visit } from "./pages.mjs";
+import { tool, turnTo, visit } from "./pages.mjs";
 
 const root = resolve("apps/web/dist");
 const asset = path => readFileSync(join(root, path));
@@ -56,10 +56,10 @@ const files = readdirSync(root, { recursive:true }).filter(f => statSync(join(ro
 const button = (page,name) => page.getByRole("button", { name, exact:true });
 // the settings say how the app is kept, then the check goes back to where it was
 const offline = async (page,text) => {
-  const before = await page.evaluate(() => location.hash || "#home");
-  await page.evaluate(() => { location.hash = "#settings/languages"; });
+  const before = await page.evaluate(() => location.pathname);
+  await turnTo(page, "/settings/languages");
   await page.getByText(text).waitFor({timeout:15000});
-  await page.evaluate(hash => { location.hash = hash; },before);
+  await turnTo(page,before);
 };
 const ready = page => offline(page,/^Ready to use offline\.$/);
 const open = async (page,file,text) => {
@@ -88,7 +88,9 @@ async function exercise(engine) {
   let oldFilesGone = false;
   const requests = [];
   const server = createServer((req,res) => {
-    const path = req.url.slice(1) || "index.html";
+    // the host answers an address that is not a file with the one page. Some files, such as a licence, have no ending
+    const asked = req.url.slice(1);
+    const path = extname(asked) || files.includes(asked) ? asked : "index.html";
     if (!files.includes(path) || (broken && path === "recorder-worklet.js")) return res.writeHead(404).end();
     if (stall && path.endsWith(".traineddata.gz")) {
       res.writeHead(200,headers);
@@ -146,7 +148,7 @@ async function exercise(engine) {
       assert.equal(JSON.parse(manifest.data).id,"./");
       assert.deepEqual((await session.send("Page.getInstallabilityErrors")).installabilityErrors,[]);
     }
-    await page.evaluate(() => { location.hash = "#settings/languages"; });
+    await turnTo(page, "/settings/languages");
     const keep = page.getByRole("button",{name:/Keep English .*offline/});
     stall = true;
     await keep.press("Enter");
@@ -157,7 +159,7 @@ async function exercise(engine) {
     assert.equal(await english(page),0);
     stall = false;
     await keep.press("Enter");
-    const remove = button(page,"Remove English (UK) offline data");
+    const remove = button(page,"Delete English (UK) offline data");
     await remove.waitFor();
     await page.evaluate(axe);
     assert.deepEqual(await page.evaluate(async ()=>(await window.axe.run(document,{runOnly:{type:"tag",values:["wcag2a","wcag2aa","wcag21aa","wcag22aa"]}})).violations.map(v=>v.id)),[]);
@@ -194,7 +196,7 @@ async function exercise(engine) {
     await ready(old);
     await visit(page,"Recordings");
     await button(page,"Record").press("Enter");
-    await button(page,"I have permission, start recording").press("Enter");
+    await button(page,"Start recording").press("Enter");
     const timer = page.getByRole("timer");
     await timer.waitFor();
     const start = await timer.innerText();
@@ -249,7 +251,12 @@ async function exercise(engine) {
     console.log(engine.name(),"storage refusal and incomplete installation passed");
     server.closeAllConnections();
     await new Promise(done=>server.close(done));
-    await page.reload();
+    // with the server gone each page still opens at its own address
+    for (const name of ["library","capture","settings/voice"]) {
+      await page.goto(base+name);
+      await page.locator(`[data-page='${name.split("/")[0]}']:not([hidden]) h1`).waitFor();
+    }
+    await page.goto(base);
     await ready(page);
     const previous = [];
     for(const [file,text] of [

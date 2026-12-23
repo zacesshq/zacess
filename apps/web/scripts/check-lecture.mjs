@@ -13,7 +13,7 @@
 // the lecture with its slides, carry on with it and save it. Set CHROMIUM_PATH to use an installed browser instead of Playwright's own.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -21,7 +21,7 @@ import { extname, join, normalize, resolve } from "node:path";
 import { chromium, webkit } from "playwright";
 import { format } from "zacess-low-vision";
 import { writeLectureVideo } from "./lecture-video.mjs";
-import { lowVision, visit } from "./pages.mjs";
+import { lowVision, turnTo, visit } from "./pages.mjs";
 
 const root = resolve(process.env.ZACESS_DIST ?? join(import.meta.dirname, "../dist"));
 const headers = {};
@@ -39,7 +39,9 @@ const types = {
 };
 const server = createServer((request, response) => {
   const path = normalize(decodeURIComponent(new URL(request.url, "http://x").pathname));
-  const file = join(root, path === "/" ? "index.html" : path);
+  // the host answers an address that is not a file with the one page. Some files, such as a licence, have no ending
+  const asked = join(root, path);
+  const file = extname(path) || statSync(asked, { throwIfNoEntry: false })?.isFile() ? asked : join(root, "index.html");
   try {
     const body = readFileSync(file);
     response.writeHead(200, { ...headers, "Content-Type": types[extname(file)] ?? "application/octet-stream" });
@@ -77,13 +79,13 @@ const watch = () => {
 };
 const live = (page) => page.evaluate(() => window.cameras.flatMap((stream) => stream.getTracks()).filter((track) => track.readyState === "live").length);
 // the phone menu bar has room for five items, so a phone reaches the lecture page by its address
-const entry = (page) => page.locator(".zc-menu a[href='#lecture']");
+const entry = (page) => page.locator(".zc-menu a[href='/capture']");
 
 /** Goes to a page by its address. The page puts the focus on its heading, as it does from the menu. */
 async function goTo(page, name) {
   // the app is drawn first. An address changed while it still loads is read as where it starts, with no move
   await page.locator("[data-page]:not([hidden]) h1").waitFor();
-  await page.evaluate((hash) => { location.hash = hash; }, name);
+  await turnTo(page, "/" + name);
   await page.locator(`[data-page='${name}']:not([hidden]) h1`).waitFor();
   await page.waitForFunction(() => document.activeElement?.tagName === "H1");
 }
@@ -99,7 +101,7 @@ async function audit(page, state) {
       return width && height && (width < 43.5 || height < 43.5);
     });
     // nothing on the page moves by itself
-    const moving = [...document.querySelectorAll("[data-page='lecture'] *")].filter((el) => {
+    const moving = [...document.querySelectorAll("[data-page='capture'] *")].filter((el) => {
       const style = getComputedStyle(el);
       return style.animationName !== "none" || style.transitionDuration.split(",").some((time) => parseFloat(time) > 0);
     });
@@ -180,8 +182,8 @@ async function fromTheBack(engine) {
     const show = (name, ...way) => page.evaluate(([src, ...way]) => window.show(src, ...way),
       ["data:image/jpeg;base64," + readFileSync(join(import.meta.dirname, "../../../tests/fixtures/slides", name)).toString("base64"), ...way]);
     const says = (words) => page.waitForFunction((words) => window.heard.includes(words), words);
-    await page.goto(base + "#lecture");
-    await page.locator("[data-page='lecture'] h1").waitFor();
+    await page.goto(base + "capture");
+    await page.locator("[data-page='capture'] h1").waitFor();
     const [flat, upright] = [[1920, 1080, 0.33], [1080, 1920, 0.6]];
     await show("a1-slide-one.jpg", ...flat);
     await press(page, "Start the camera");
@@ -216,8 +218,8 @@ async function killed(engine) {
     await context.addInitScript(watch);
     const page = await context.newPage();
     page.setDefaultTimeout(15_000);
-    await page.goto(base + "#lecture");
-    await page.locator("[data-page='lecture'] h1").waitFor();
+    await page.goto(base + "capture");
+    await page.locator("[data-page='capture'] h1").waitFor();
     return page;
   };
   const show = (page, name) => page.evaluate((src) => window.show(src, 1920, 1080, 0.6),
@@ -237,15 +239,15 @@ async function killed(engine) {
     await page.context().close().catch(() => {});
 
     page = await launch();
-    await page.getByRole("heading", { level: 2, name: "Lectures not saved yet" }).waitFor();
+    await page.getByRole("heading", { level: 2, name: "Captures not saved yet" }).waitFor();
     await page.getByText(/^2 slides, started /).waitFor();
     await audit(page, `${engine.name()}, a lecture that was cut off`);
-    await page.getByRole("button", { name: /^Carry on with Lecture / }).focus();
+    await page.getByRole("button", { name: /^Carry on with Capture / }).focus();
     await page.keyboard.press("Enter");
     await says(page, "Your slides are back. Start the camera again to add to them or save them to your library.");
     assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Start the camera again");
     await slide(page, 1).locator(".zc-slide-text").getByText("periodic signal", { exact: false }).waitFor();
-    const widths = await page.locator("[data-page='lecture'] ol img").evaluateAll(async (pictures) => {
+    const widths = await page.locator("[data-page='capture'] ol img").evaluateAll(async (pictures) => {
       await Promise.all(pictures.map((picture) => picture.decode()));
       return pictures.map((picture) => picture.naturalWidth);
     });
@@ -261,7 +263,7 @@ async function killed(engine) {
     await page.reload();
     await button(page, "Start the camera").waitFor();
     await page.waitForTimeout(500);
-    assert.equal(await page.getByRole("heading", { name: "Lectures not saved yet" }).count(), 0, "a saved lecture is not offered again");
+    assert.equal(await page.getByRole("heading", { name: "Captures not saved yet" }).count(), 0, "a saved lecture is not offered again");
     await page.context().close();
     console.log(`${engine.name()}: a lecture cut off by a killed browser is carried on and saved`);
   } finally {
@@ -289,8 +291,9 @@ try {
   await page.goto(base);
   // the offline copy controls the page first, so the text recogniser it loads is kept for the offline part
   await page.waitForFunction(() => navigator.serviceWorker?.controller, null, { timeout: 60_000 });
-  assert.ok(await entry(page).isHidden(), "the phone menu bar keeps five items");
-  await goTo(page, "lecture");
+  assert.equal(await page.locator(".zc-menu li a:visible").count(), 5, "the phone menu bar keeps five items");
+  assert.ok(await entry(page).isVisible(), "the camera is one of them");
+  await goTo(page, "capture");
   await audit(page, "before the camera");
   assert.equal(await page.evaluate(() => window.cameras.length), 0, "nothing asks for the camera before Start");
 
@@ -323,7 +326,7 @@ try {
   await slide(page, 2).locator(".zc-slide-text").getByText("frequency response", { exact: false }).waitFor({ timeout: 120_000 });
   // the dark slide is mostly a diagram, so only the end of its reading is waited for
   await slide(page, 3).getByText("Reading the text of this slide.").waitFor({ state: "detached", timeout: 120_000 });
-  assert.equal(await page.locator("[data-page='lecture'] ol img").count(), 3, "one picture a slide");
+  assert.equal(await page.locator("[data-page='capture'] ol img").count(), 3, "one picture a slide");
   const text = await slide(page, 1).locator(".zc-slide-text .zc-doc").evaluate((node) => getComputedStyle(node).fontSize);
   assert.equal(text, "16px", "the slide text is in the reading profile's 12 point size");
   await audit(page, "phone, camera on");
@@ -385,7 +388,7 @@ try {
   assert.equal(await live(page), 1);
   await visit(page, "Home");
   assert.equal(await live(page), 0, "leaving the page turns the camera off");
-  await goTo(page, "lecture");
+  await goTo(page, "capture");
   await page.getByText("The camera stopped because you left this page.", { exact: false }).waitFor();
   await press(page, "Start the camera again");
   await button(page, "Stop the camera").waitFor();
@@ -411,7 +414,7 @@ try {
   // saved as one document with a page a slide, then read in the reader
   await press(page, "Save to library");
   await button(page, "Read it in the reader").waitFor({ timeout: 120_000 });
-  await page.getByText(/^Saved to your library as Lecture /).waitFor();
+  await page.getByText(/^Saved to your library as Capture /).waitFor();
   await audit(page, "saved");
   await press(page, "Read it in the reader");
   const document_ = page.locator(".zc-view");
@@ -419,13 +422,13 @@ try {
   await document_.getByText("frequency response", { exact: false }).first().waitFor();
   assert.equal(await document_.locator(".zc-page-break").count(), 3, "a page for each slide");
   await visit(page, "Library");
-  await page.getByRole("heading", { name: /^Lecture / }).first().waitFor();
+  await page.getByRole("heading", { name: /^Capture / }).first().waitFor();
   assert.deepEqual(errors, []);
 
   // offline, the page, the camera, the text recogniser and the library all still work
   await context.setOffline(true);
   await page.reload();
-  await goTo(page, "lecture");
+  await goTo(page, "capture");
   await press(page, "Start the camera");
   await page.waitForFunction(() => window.heard.includes("Slide 1 is new."), null, { timeout: (seconds + 30) * 1000 });
   await slide(page, 1).locator(".zc-slide-text").getByText("periodic signal", { exact: false }).waitFor({ timeout: 120_000 });
@@ -448,8 +451,8 @@ try {
       Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
     }, name);
     const refused = await failing.newPage();
-    await refused.goto(base + "#lecture");
-    await refused.locator("[data-page='lecture'] h1").waitFor();
+    await refused.goto(base + "capture");
+    await refused.locator("[data-page='capture'] h1").waitFor();
     await press(refused, "Start the camera");
     await refused.getByRole("alert").getByText(words, { exact: false }).waitFor();
     assert.equal(await refused.evaluate(() => document.activeElement?.textContent), "Start the camera");
@@ -472,8 +475,8 @@ try {
     };
   });
   const starting = await slow.newPage();
-  await starting.goto(base + "#lecture");
-  await starting.locator("[data-page='lecture'] h1").waitFor();
+  await starting.goto(base + "capture");
+  await starting.locator("[data-page='capture'] h1").waitFor();
   await press(starting, "Start the camera");
   await starting.waitForTimeout(500);
   assert.equal(await starting.evaluate(() => window.cameras.length), 0, "the browser is still answering");
@@ -483,7 +486,7 @@ try {
   assert.equal(await live(starting), 0, "leaving while the picture starts turns the camera off");
   // past the moment the picture would have started
   await starting.waitForTimeout(2500);
-  await goTo(starting, "lecture");
+  await goTo(starting, "capture");
   assert.equal(await button(starting, "Stop the camera").count(), 0, "the camera stays off");
   await button(starting, "Start the camera again").waitFor();
   assert.equal(await live(starting), 0);

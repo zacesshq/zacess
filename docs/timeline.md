@@ -1,8 +1,8 @@
-# Lecture timeline
+# Session timeline
 
-The core of the lecture timeline: one lecture's recording, transcript, boards and pages,
-bookmarks and chapters on one clock. The screens that show it are the app's. The code is in
-`crates/zacess-core/src/timeline`.
+The core of the timeline of a session, which is one meeting, talk, lesson or lecture. It puts the
+recording, transcript, boards and pages, bookmarks and chapters on one clock. The screens that show
+it are the app's. The code is in `crates/zacess-core/src/timeline`.
 
 ## Done when
 
@@ -12,12 +12,12 @@ The core of the issue is done when all of these hold.
    [capture module](capture.md) sit on one clock, seconds from the start of the recording. A
    photo's time is its Unix time less the recording's start. A photo taken outside the
    recording is moved to the nearest end and marked.
-2. Bookmarks can be added, edited and removed. They refuse a time outside the lecture.
+2. Bookmarks can be added, edited and removed. They refuse a time outside the session.
 3. A search finds spoken sentences, board and page lines, bookmark notes and chapter titles in one
    list in time order. Each hit says what it is and the moment to jump to, which for speech is the
    first matching word.
 4. Asking for a time gives what is being said, what is on the board, the chapter and the bookmarks
-   either side. A time outside the lecture is moved to the nearest end. The next and previous
+   either side. A time outside the session is moved to the nearest end. The next and previous
    event, of one kind or any, can be found from any time.
 5. Chapters are found from long pauses in the speech and from new boards or pages. Signals close
    together are one change of topic, chapters that would be too short are not made and a chapter a
@@ -31,7 +31,7 @@ The core of the issue is done when all of these hold.
 
 Everything is measured in seconds from the start of the recording. A timeline holds the recording's
 file name, when it started (Unix seconds), its length and, once it has been read, its size and a
-fingerprint. The lecture is as long as the longest of the recording, the transcript and the last
+fingerprint. The session is as long as the longest of the recording, the transcript and the last
 board seen, so a recording whose length is not known yet still has one.
 
 | Record | Where it comes from | Time |
@@ -60,20 +60,21 @@ previous event can be limited to one kind: chapters, sentences, boards or bookma
 
 ## Chapters
 
-Two things in a lecture mark a new chapter.
+Two things in a session mark a new chapter.
 
 | Signal | Rule |
 | --- | --- |
-| Long pause | The lecturer is silent for at least 20 seconds. The chapter starts where speech resumes and is named from the first words that follow |
+| Long pause | Nobody speaks for at least 20 seconds. The chapter starts where speech resumes and is named from the first words that follow |
 | New board | The first photo of a board or page. A new version of the same board is a change, not a new chapter. The chapter takes the board's title |
 
-Signals within 45 seconds of each other are one change of topic. The earliest time is kept, a board
-outranks a pause. A title that names the topic outranks one that only numbers the board. A
-chapter shorter than two minutes is not made. Nor is one in the last minute of the lecture (half
-the minimum length). Signals exactly 45 seconds apart still merge. Pauses are found between
-segments of the transcript, not inside one. The
-first chapter always starts at zero. A board that went up too early to make a chapter can still
-name it. All three settings can be changed.
+Signals within 45 seconds of each other are one change of topic. The earliest time is kept, a board outranks a pause.
+A title that names the topic outranks one that only numbers the board.
+
+A chapter shorter than two minutes is not made. Nor is one in the last minute of the session (half the minimum
+length). Signals exactly 45 seconds apart still merge.
+
+Pauses are found between segments of the transcript, not inside one. The first chapter always starts at zero. A board
+that went up too early to make a chapter can still name it. All three settings can be changed.
 
 Detection replaces the chapters it found earlier and never touches one a person added. A
 person's chapter is not counted when checking the minimum length of a detected one. A person's
@@ -109,5 +110,5 @@ chapter and the board that started it, are stepped over together by next and pre
 
 The timeline screen, playing the recording from a tap, adding bookmarks while recording and showing
 the board photos. Slides captured from a projector are placed with `set_slides`, described in
-[capture](capture.md#slide-capture) and sit beside the boards. Real lectures have not been run through chapter detection, so its thresholds are
+[capture](capture.md#slide-capture) and sit beside the boards. Real sessions have not been run through chapter detection. Its thresholds are
 starting points to tune.

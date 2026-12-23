@@ -48,7 +48,7 @@ describe("voices", () => {
 
   it("points to the switch when off and remembers the choice", async () => {
     installSpeech([ONLINE]);
-    startAt("#settings/voice");
+    startAt("/settings/voice");
     const user = userEvent.setup();
     const view = render(<App />);
     expect(screen.getByText(/turn on Show online voices/i)).toBeVisible();
@@ -139,7 +139,7 @@ describe("read aloud", () => {
   });
 
   it("says so when the browser has no speech", () => {
-    startAt("#settings/voice");
+    startAt("/settings/voice");
     render(<App />);
     expect(screen.getByText(/no speech voices/)).toBeInTheDocument();
   });

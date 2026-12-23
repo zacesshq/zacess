@@ -155,9 +155,16 @@ export async function renameRecording(id: string, name: string): Promise<void> {
 }
 
 export function removeRecording(id: string): Promise<void> {
+  return deleteRecordings([id]);
+}
+
+export function deleteRecordings(ids: string[]): Promise<void> {
+  // a recording in another tab can start after the question was asked
   return run("readwrite", (tx) => {
-    tx.objectStore("recordings").delete(id);
-    tx.objectStore("chunks").delete(chunksOf(id));
+    for (const id of ids) {
+      tx.objectStore("recordings").delete(id);
+      tx.objectStore("chunks").delete(chunksOf(id));
+    }
   });
 }
 

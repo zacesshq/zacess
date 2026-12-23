@@ -1,10 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type RefObject, useImperativeHandle, useCallback, useEffect, useRef, useState } from "react";
 import type { MessageKey } from "@/i18n";
 import { library, storageError, study, type Entry } from "./library";
 import type { Place } from "./place";
 
+export interface CopyActions {
+  save: (row: Entry) => Promise<boolean>;
+  remove: (gone: Entry[], all: boolean) => Promise<boolean>;
+}
+
+interface ReaderBinding {
+  actions: RefObject<CopyActions | null>;
+  update: (entry: Entry | null) => void;
+}
+
 /** The saved copies, shared by every page that lists, opens or studies them. */
-export function useLibrary(open: Entry | null, update: (entry: Entry | null) => void) {
+export function useLibrary(open: Entry | null, binding: ReaderBinding | ReaderBinding["update"]) {
+  const update = typeof binding === "function" ? binding : binding.update;
   // two changes can overlap, so each looks at the copy that is open when it ends, not when it began
   const current = useRef(open);
   current.current = open;
@@ -54,7 +65,7 @@ export function useLibrary(open: Entry | null, update: (entry: Entry | null) => 
   // the place moves on by itself while reading, so a change to something else must not put an old one back
   const placed = (row: Entry) => ({ ...row, place: rows?.find((other) => other.id === row.id)?.place ?? row.place });
 
-  return {
+  const state = {
     rows, busy, notice, skipped, error,
     save: (row: Entry) => run(() => write([row], "librarySaved")),
     rename: (row: Entry, name: string) => run(() => write([{ ...placed(row), name: name.trim() }], "libraryRenamed")),
@@ -78,6 +89,9 @@ export function useLibrary(open: Entry | null, update: (entry: Entry | null) => 
       try { setRows(await library(change)); } catch { /* the copy itself is untouched */ }
     }, []),
   };
+  // both pages use the same revision checks and refresh the same list
+  useImperativeHandle(typeof binding === "function" ? null : binding.actions, () => state);
+  return state;
 }
 
 export type LibraryState = ReturnType<typeof useLibrary>;

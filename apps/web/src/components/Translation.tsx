@@ -19,7 +19,7 @@ interface Draft {
 }
 
 const PAGE = 10;
-const field = "min-h-11 min-w-0 w-full rounded border-2 border-border bg-bg p-2";
+const field = "min-h-11 min-w-0 w-full rounded-md border border-border bg-bg p-2";
 
 interface Props {
   document: Document;
@@ -200,7 +200,7 @@ export function Translation({ document, language, translation, onChange }: Props
             <p>{t("translationPresent", { language: languageName(translation.to) })}</p>
             <Button onClick={edit}>{t("fixPairs")}</Button>
             {removing ? (
-              <div className="grid gap-2 rounded-md border-2 p-3">
+              <div className="grid gap-2 rounded-md border p-3">
                 <p id={`${ids}-loss`}>{t("loseTranslation")}</p>
                 {/* oxlint-disable-next-line jsx-a11y/no-autofocus -- the person opened this prompt and needs focus on the safe action or the name field */}
                 <Button autoFocus onClick={() => { setRemoving(false); summary.current?.focus(); }}>{t("keepTranslation")}</Button>

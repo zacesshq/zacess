@@ -55,12 +55,13 @@ heading stay on a page with the line after them. With page numbers on, every pag
 starts with its braille number (the numeric indicator and the digits as the letters A to J) at the
 right margin. The number takes one of the page's lines.
 
-Whatever the text holds is made safe before it reaches the file. All whitespace inside a run, such
-as a newline from OCR, becomes one space before translation, so runs of spaces are not kept. The
-cells that come back must be printable ASCII, because a tab or a stray character would shift every
-cell after it. A translator that returns dot patterns (U+2800 to U+283F) is read back to ASCII
-braille. Anything else is replaced with a question mark and counted: `to_brf_with_report` returns
-the count with the file. A caller should tell the person when it is not zero.
+Whatever the text holds is made safe before it reaches the file. All whitespace inside a run, such as a newline from
+OCR, becomes one space before translation. Runs of spaces are not kept.
+
+The cells that come back must be printable ASCII. A tab or a stray character would shift every cell after it. A
+translator that returns dot patterns (U+2800 to U+283F) is read back to ASCII braille. Anything else is replaced with
+a question mark and counted: `to_brf_with_report` returns the count with the file. A caller should tell the person
+when it is not zero.
 
 **Unicode braille** is the same lines as dot patterns (`U+2800` to `U+28FF`), for software that
 shows braille on screen or feeds a display directly.

@@ -11,7 +11,7 @@ const shown = () => document.querySelectorAll("[data-page]:not([hidden])");
 function typeAddress(address: string) {
   act(() => {
     history.pushState(null, "", address);
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    window.dispatchEvent(new PopStateEvent("popstate"));
   });
 }
 
@@ -20,12 +20,14 @@ describe("addresses and history", () => {
     const user = userEvent.setup();
     render(<App />);
     // starts on a page that is neither Home nor Library, where a careless fallback would land
-    await user.click(menu().getByRole("link", { name: "Study" }));
-    for (const address of ["#b12", "#nowhere", "#__proto__", "#LIBRARY", "#Settings"]) {
+    await user.click(menu().getByRole("link", { name: "Cards" }));
+    for (const address of ["/b12", "/nowhere", "/__proto__", "/LIBRARY", "/Settings", "/#b12", "/#LIBRARY"]) {
       typeAddress(address);
-      expect(title()).toHaveTextContent("Study");
-      expect(document.title).toBe("Study | Zacess");
+      expect(title()).toHaveTextContent("Cards");
+      expect(document.title).toBe("Cards | Zacess");
       expect(shown()).toHaveLength(1);
+      // the bar goes back to the page on show. A reload or a bookmark then opens what the person sees
+      expect(location.pathname + location.hash).toBe("/cards");
     }
   });
 
@@ -33,13 +35,13 @@ describe("addresses and history", () => {
     const user = userEvent.setup();
     render(<App />);
     // starts on a page that is neither Home nor Library, where a careless fallback would land
-    await user.click(menu().getByRole("link", { name: "Study" }));
+    await user.click(menu().getByRole("link", { name: "Cards" }));
     // percent-encoded names are not decoded into a page, so an address cannot be disguised
-    for (const address of ["#%6C%69brary", "#library%2Fx", "#<img src=x onerror=alert(1)>", `#${"a".repeat(100_000)}`]) {
+    for (const address of ["/%6C%69brary", "/library%2Fx", "/<img src=x onerror=alert(1)>", "/#<img src=x onerror=alert(1)>", `/${"a".repeat(100_000)}`]) {
       typeAddress(address);
-      expect(title()).toHaveTextContent("Study");
+      expect(title()).toHaveTextContent("Cards");
       expect(shown()).toHaveLength(1);
-      expect(document.title).toBe("Study | Zacess");
+      expect(document.title).toBe("Cards | Zacess");
     }
     expect(document.querySelector("img[src='x']")).toBeNull();
   });
@@ -48,7 +50,7 @@ describe("addresses and history", () => {
     const user = userEvent.setup();
     render(<App />);
     await user.click(menu().getByRole("link", { name: "Library" }));
-    typeAddress(`#settings/${"x".repeat(100_000)}`);
+    typeAddress(`/settings/${"x".repeat(100_000)}`);
     await waitFor(() => expect(title()).toHaveTextContent("Settings"));
     expect(shown()).toHaveLength(1);
     expect(document.title).toBe("Reading settings | Settings | Zacess");
@@ -60,9 +62,9 @@ describe("addresses and history", () => {
     render(<App />);
     await user.click(menu().getByRole("link", { name: "Home" }));
     const length = history.length;
-    typeAddress("#reader/00000000-0000-4000-8000-000000000000");
+    typeAddress("/reader/00000000-0000-4000-8000-000000000000");
     expect(await screen.findByRole("alert")).toBeVisible();
-    await waitFor(() => expect(location.hash).toBe("#library"));
+    await waitFor(() => expect(location.pathname).toBe("/library"));
     // only the typed address adds an entry: the library replaces it, so Back does not bounce on a dead address
     expect(history.length).toBe(length + 1);
     expect(title()).toHaveTextContent("Library");
@@ -73,8 +75,8 @@ describe("addresses and history", () => {
     const user = userEvent.setup();
     render(<App />);
     await user.click(menu().getByRole("link", { name: "Home" }));
-    typeAddress(`#study/${"s".repeat(5_000)}`);
-    await waitFor(() => expect(location.hash).toBe("#library"));
+    typeAddress(`/cards/${"s".repeat(5_000)}`);
+    await waitFor(() => expect(location.pathname).toBe("/library"));
     expect(title()).toHaveTextContent("Library");
     expect(screen.getByRole("alert")).toBeVisible();
     expect(shown()).toHaveLength(1);
@@ -84,17 +86,17 @@ describe("addresses and history", () => {
     const user = userEvent.setup();
     render(<App />);
     await user.click(menu().getByRole("link", { name: "Library" }));
-    await user.click(menu().getByRole("link", { name: "Study" }));
+    await user.click(menu().getByRole("link", { name: "Cards" }));
     act(() => history.back());
     await waitFor(() => expect(title()).toHaveTextContent("Library"));
     expect(title()).toHaveFocus();
     expect(document.title).toBe("Library | Zacess");
     act(() => history.forward());
-    await waitFor(() => expect(title()).toHaveTextContent("Study"));
+    await waitFor(() => expect(title()).toHaveTextContent("Cards"));
     expect(title()).toHaveFocus();
-    expect(document.title).toBe("Study | Zacess");
-    expect(location.hash).toBe("#study");
-    expect(menu().getByRole("link", { name: "Study" })).toHaveAttribute("aria-current", "page");
+    expect(document.title).toBe("Cards | Zacess");
+    expect(location.pathname).toBe("/cards");
+    expect(menu().getByRole("link", { name: "Cards" })).toHaveAttribute("aria-current", "page");
   });
 
   it("adds no history entry for a link to the page already shown", async () => {
@@ -105,9 +107,26 @@ describe("addresses and history", () => {
     await user.click(menu().getByRole("link", { name: "Library" }));
     await user.click(menu().getByRole("link", { name: "Library" }));
     expect(history.length).toBe(length);
-    expect(location.hash).toBe("#library");
+    expect(location.pathname).toBe("/library");
     // so one step back leaves the page instead of staying on it
     act(() => history.back());
     await waitFor(() => expect(title()).not.toHaveTextContent("Library"));
+  });
+
+  it("opens a saved link from before each page had an address of its own", async () => {
+    for (const [old, address, name] of [["#lecture", "/capture", "Capture"], ["#study", "/cards", "Cards"], ["#settings/voice", "/settings/voice", "Settings"], ["#home", "/", "What would you like to open?"]]) {
+      history.replaceState(null, "", `/${old}`);
+      const { unmount } = render(<App />);
+      expect(title()).toHaveTextContent(name);
+      expect(location.pathname + location.hash).toBe(address);
+      unmount();
+    }
+  });
+
+  it("starts at Home for an address that names no page", () => {
+    history.replaceState(null, "", "/nowhere/at/all");
+    render(<App />);
+    expect(title()).toHaveTextContent("What would you like to open?");
+    expect(location.pathname).toBe("/");
   });
 });

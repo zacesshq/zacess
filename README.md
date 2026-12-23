@@ -6,9 +6,9 @@
 [![Release](https://img.shields.io/github/v/release/zacesshq/zacess?label=release)](https://github.com/zacesshq/zacess/releases/latest)
 [![Licence: AGPL-3.0](https://img.shields.io/badge/licence-AGPL--3.0-green.svg)](LICENSE)
 
-Zacess (said like "success", za-SESS) turns lecture slides, PDFs, textbook pages, handouts, whiteboards and web
-pages into structured, high-contrast notes in each reader's own reading profile. It reads them aloud
-and keeps them as study material on every device, offline first.
+Zacess (said like "success", za-SESS) turns PDFs, letters, slides, books, photos, whiteboards and web
+pages into clear, high-contrast text in each person's own reading profile. It reads them aloud
+and keeps them on the device, offline first. It is for anyone who reads, records or takes notes.
 
 > [!NOTE]
 > Zacess is in early development. The browser version is live at [app.zacess.com](https://app.zacess.com)
@@ -44,25 +44,43 @@ flowchart LR
 
 ## Browser version
 
-In the [browser version](https://app.zacess.com), open a PDF, image, Word or OpenDocument
-file, slide deck, spreadsheet, RTF file, plain EPUB, saved web page, Markdown or text file. Course
-files from Moodle (MBZ) and IMS Common Cartridge (IMSCC) open too.
-When you open a PDF, expand **Check results and how to fix them** under **PDF accessibility**
-for the same local report as `zacess check`.
-You can paste text, formatted content or an image. The [browser extension](apps/extension/README.md)
-opens a selection or a page in a new reader tab. Choose a reading profile, listen in the
-document language and export accessible HTML or EPUB. Files are read on your device.
-Under **Settings** then **Languages and offline**, wait for **Ready to use offline** before
-disconnecting. For scans, choose the document language there and keep it first. See [reading offline](docs/browser-version.md#reading-offline).
-Choose **Save to library** to keep a readable copy in this browser. **Home** brings you back to
-the place you stopped. Export a backup before clearing site
-data or changing devices. Private windows may lose their library when closed.
-Make study cards from a passage and review them when they are due. Add a translation you already
-have and read it in place of the original or beside it. Step through an equation one part at a
-time or read a printed equation from a picture. Record a lesson, a meeting or your own notes, with
-every few seconds saved as it goes. Lecture mode reads the slides from a projector through your camera.
+Open [app.zacess.com](https://app.zacess.com) in your browser. There is nothing to install and no account.
+Files are read on your device.
+
+### What it opens
+
+- PDFs, images, Word and OpenDocument files, slide decks, spreadsheets, RTF files, plain EPUBs, saved
+  web pages, Markdown and text files
+- course files from Moodle (MBZ) and IMS Common Cartridge (IMSCC)
+- text, formatted content or an image you paste
+- a selection or a whole page sent by the [browser extension](apps/extension/README.md)
+
+When you open a PDF, expand **Check results and how to fix them** under **PDF accessibility** for the
+same local report as `zacess check`.
+
+### What you can do
+
+- Choose a reading profile, listen in the document language and export accessible HTML or EPUB.
+- Make cards from a passage and review them when they are due.
+- Add a translation you already have and read it in place of the original or beside it.
+- Step through an equation one part at a time or read a printed equation from a picture.
+- Record a lesson, a meeting or your own notes, with every few seconds saved as it goes.
+- Read slides, boards and pages through your camera with Capture.
+
 If you enable an online voice, its provider receives the text it reads.
-See [the browser guide](docs/browser-version.md) for supported formats and languages.
+
+### Keep a copy
+
+Choose **Save to library** to keep a readable copy in this browser. **Home** brings you back to the place
+you stopped. Export a backup before clearing site data or changing devices. Private windows may lose
+their library when closed.
+
+### Read offline
+
+Under **Settings** then **Languages and offline**, wait for **Ready to use offline** before disconnecting.
+For scans, choose the document language there and keep it first. See [reading offline](docs/browser-version.md#reading-offline).
+
+[The browser guide](docs/browser-version.md) has the supported formats and languages.
 
 ## Check a PDF before sharing it
 

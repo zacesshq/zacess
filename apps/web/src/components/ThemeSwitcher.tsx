@@ -21,7 +21,7 @@ export function ThemeSwitcher({ value, onChange }: { value: ThemeChoice; onChang
     <Menu.Root modal={false}>
       <Menu.Trigger
         data-mode={current.value}
-        className="inline-flex min-h-11 min-w-11 touch-manipulation items-center justify-center gap-2 rounded-md border-2 border-border bg-bg px-3 text-base font-bold text-fg hover:border-fg data-[state=open]:border-fg data-[state=open]:shadow-[inset_0_0_0_1px_var(--fg)] [&_svg]:size-5 [&_svg]:shrink-0"
+        className="inline-flex min-h-11 min-w-11 touch-manipulation items-center justify-center gap-2 rounded-md border border-border bg-bg px-3 text-base font-bold text-fg hover:border-fg data-[state=open]:border-fg data-[state=open]:shadow-[inset_0_0_0_1px_var(--fg)] [&_svg]:size-5 [&_svg]:shrink-0"
       >
         <span className="sr-only">{t("colourMode")} </span>
         <Icon aria-hidden="true" />
@@ -35,7 +35,7 @@ export function ThemeSwitcher({ value, onChange }: { value: ThemeChoice; onChang
           sideOffset={6}
           // never closer than 8 pixels to the screen edge, which also clears the notch of a phone held sideways
           collisionPadding={8}
-          className="z-50 min-w-40 rounded-md border-2 border-fg bg-bg p-1 text-fg shadow-[0_0.5rem_1.5rem_rgba(0,0,0,0.18)]"
+          className="z-50 min-w-40 rounded-md border border-fg bg-bg p-1 text-fg shadow-[0_0.5rem_1.5rem_rgba(0,0,0,0.18)]"
         >
           <Menu.RadioGroup value={value} onValueChange={(v) => onChange(v as ThemeChoice)}>
             {CHOICES.map((c) => (

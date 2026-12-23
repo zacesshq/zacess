@@ -1,3 +1,4 @@
+import { PhotoPages } from "./photoPages";
 import { limitScale } from "@/open/canvas";
 import { ARCHIVE, openArchive, unpack } from "@/open/docx";
 
@@ -24,6 +25,7 @@ export function image(blob: Blob): Picture {
 }
 
 export async function pictures(file: File, pages: number, format?: string): Promise<Picture[]> {
+  if (file instanceof PhotoPages) return file.photos.map((photo, i) => ({ ...image(photo), page: i + 1 }));
   if (format === "pdf" || /\.pdf$/i.test(file.name)) {
     return Array.from({length:pages}, (_,index)=>({
       page:index+1,

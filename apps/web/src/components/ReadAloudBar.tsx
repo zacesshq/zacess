@@ -6,10 +6,13 @@ import { Button } from "@/components/ui/button";
 import { SliderField } from "./SliderField";
 import { ErrorMessage } from "./ErrorMessage";
 
+const CLOSER = "min-w-11 max-[24.375rem]:gap-1.5 max-[24.375rem]:px-2.5";
+const WORD = "max-[22.5rem]:sr-only";
+
 /**
  * Play, Pause, Stop, the sentence buttons and Speed, kept at the top of the viewport while the
- * document is on screen. Below 640 pixels the button names are for screen readers only, so all
- * five buttons fit one row at 320 pixels wide.
+ * document is on screen. The four buttons keep to one row on a phone: they sit closer below 390
+ * pixels wide and below 360 the names of Play and Stop are for screen readers only.
  */
 export const ReadAloudBar = forwardRef<HTMLDivElement, { reader: ReadAloud; hidden?: boolean; id?: string; children?: ReactNode }>(
   function ReadAloudBar({ reader, hidden, id, children }, ref) {
@@ -74,24 +77,24 @@ export const ReadAloudBar = forwardRef<HTMLDivElement, { reader: ReadAloud; hidd
         id={id}
         role="group"
         aria-label={t(speech ? "readAloudControls" : "languageControls")}
-        className="zc-stays-top sticky data-[scroll]:static top-0 z-20 mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-2 border-fg bg-bg p-2"
+        className="zc-stays-top sticky data-[scroll]:static top-0 z-20 mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-border bg-bg p-3"
       >
         {speech ? <>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2 max-[24.375rem]:gap-1.5">
           {reader.state === "playing" ? (
-            <Button variant="primary" onClick={reader.pause} aria-label={t("pause")}>
+            <Button variant="primary" className={CLOSER} onClick={reader.pause} aria-label={t("pause")}>
               <Pause aria-hidden="true" />
-              <span className="max-sm:sr-only">{t("pause")}</span>
+              <span className={WORD}>{t("pause")}</span>
             </Button>
           ) : (
-            <Button variant="primary" disabled={!reader.voice} onClick={reader.play} aria-label={reader.state === "paused" ? t("resume") : t("play")}>
+            <Button variant="primary" className={CLOSER} disabled={!reader.voice} onClick={reader.play} aria-label={reader.state === "paused" ? t("resume") : t("play")}>
               <Play aria-hidden="true" />
-              <span className="max-sm:sr-only">{reader.state === "paused" ? t("resume") : t("play")}</span>
+              <span className={WORD}>{reader.state === "paused" ? t("resume") : t("play")}</span>
             </Button>
           )}
-          <Button onClick={() => { asked.current = true; reader.stop(); }} disabled={reader.state === "idle"} aria-label={t("stop")}>
+          <Button className={CLOSER} onClick={() => { asked.current = true; reader.stop(); }} disabled={reader.state === "idle"} aria-label={t("stop")}>
             <Square aria-hidden="true" />
-            <span className="max-sm:sr-only">{t("stop")}</span>
+            <span className={WORD}>{t("stop")}</span>
           </Button>
           <Button size="icon" onClick={() => reader.skip(-1)} disabled={reader.state === "idle"} aria-label={t("previousSentence")}>
             <SkipBack aria-hidden="true" />

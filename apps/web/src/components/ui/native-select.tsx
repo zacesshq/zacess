@@ -13,7 +13,7 @@ export function NativeSelect({ className, ...props }: React.ComponentProps<"sele
       <select
         data-slot="native-select"
         className={cn(
-          "min-h-11 w-full appearance-none truncate rounded-md border-2 border-border bg-bg py-2 pe-10 ps-3 text-base text-fg",
+          "min-h-11 w-full appearance-none truncate rounded-md border border-border bg-bg py-2 pe-10 ps-3 text-base text-fg",
           className,
         )}
         {...props}

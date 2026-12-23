@@ -18,7 +18,7 @@ interface StudyData {
   passages: { id: number; text: string }[];
 }
 
-const field = "min-h-11 min-w-0 w-full rounded border-2 border-border bg-bg p-2";
+const field = "min-h-11 min-w-0 w-full rounded-md border border-border bg-bg p-2";
 
 interface Props {
   row: Entry;

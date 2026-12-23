@@ -407,6 +407,24 @@ describe("a recording that stops because a save failed", () => {
 });
 
 describe("the recordings list", () => {
+  it("asks once and deletes only the recordings shown when confirmed", async () => {
+    const user = userEvent.setup();
+    await saveRecording({ ...finished, id: "a", name: "Signals" });
+    await saveRecording({ ...finished, id: "b", name: "Noise" });
+    const ask = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    show();
+    const button = await screen.findByRole("button", { name: t("deleteRecordings") });
+    await user.click(button);
+    expect(await listRecordings()).toHaveLength(2);
+    await saveRecording({ ...finished, id: "c", name: "Later" });
+    await user.click(button);
+    await screen.findByText(t("deletedRecordings"));
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect((await listRecordings()).map((row) => row.id)).toEqual(["c"]);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+    ask.mockRestore();
+  });
+
   const finished = { startedAt: 1, frames: 16000 * 60, chunks: 12, missedSeconds: 0, ended: "stopped" as const };
 
   it("keeps a new name to the limit and says what the limit is", async () => {

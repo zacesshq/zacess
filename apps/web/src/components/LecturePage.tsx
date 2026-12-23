@@ -1,12 +1,12 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { BookOpenText, Camera, Eye, EyeOff, Plus, Save, Square } from "lucide-react";
+import { BookOpenText, Camera, Eye, EyeOff, Plus, Save, Square, SwitchCamera, Trash2, Undo2 } from "lucide-react";
 import { defaultProfile, readingCss, type ReadingProfile, type SlideEvent } from "@/core";
 import { locale, reason, t, UserError, type MessageKey } from "@/i18n";
 import { library, storageError, type Entry } from "@/lib/library";
 import { cutOffLectures, holdLecture, LectureKeeper, readLecture, removeLecture, type StoredLecture } from "@/lib/lectures";
 import { failureOf } from "@/lib/recordings";
 import {
-  closeCamera, FRAME_MS, grabFrame, Lecture, lectureDocument, lectureLanguage, lecturePages, openCamera, SlideReader, slideHtml,
+  closeCamera, FRAME_MS, grabFrame, Lecture, lectureDocument, lectureLanguage, lecturePages, nextCamera, openCamera, SlideReader, slideHtml,
   type Canvases, type KeptSlide, type Reading,
 } from "@/lib/lecture";
 import type { Route } from "@/lib/usePages";
@@ -30,7 +30,7 @@ const SCOPE = "zc-slide-text";
 const INERT = "aria-disabled:cursor-not-allowed aria-disabled:opacity-60";
 
 // the style reset takes the size from headings and the marks from lists. The profile does not put them back
-const TEXT = `${SCOPE} min-w-0 rounded-md border-2 border-fg [&_h3]:text-[1.35em] [&_h4]:text-[1.2em] [&_h5]:text-[1.05em]
+const TEXT = `${SCOPE} min-w-0 rounded-md border-[1px] border-border [&_h3]:text-[1.35em] [&_h4]:text-[1.2em] [&_h5]:text-[1.05em]
   [&_h6]:text-[1.05em] [&_:is(h3,h4,h5,h6)]:mb-[0.5em] [&_:is(h3,h4,h5,h6)]:font-bold [&_:is(h3,h4,h5,h6)]:leading-tight
   [&_ul]:list-disc [&_ul]:ps-[1.5em] [&_ol]:list-decimal [&_ol]:ps-[1.75em]`;
 
@@ -102,12 +102,15 @@ export function LecturePage({ page, profile, language, go, touch, open }: Props)
   const [status, setStatus] = useState<Status>("idle");
   const [frame, setFrame] = useState<{ number: number; event: SlideEvent } | null>(null);
   const [slides, setSlides] = useState<KeptSlide[]>([]);
+  const [undoSlide, setUndoSlide] = useState<(() => void) | null>(null);
   const [current, setCurrent] = useState<number | null>(null);
   const [said, setSaid] = useState<Said | null>(null);
   const [empty, setEmpty] = useState(0);
   const [away, setAway] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [awake, setAwake] = useState<boolean | null>(null);
+  const [nextDevice, setNextDevice] = useState<string>();
+  const [manual, setManual] = useState(false);
   const [shown, setShown] = useState(true);
   const [readings, setReadings] = useState<ReadonlyMap<number, Reading>>(new Map());
   const [saved, setSaved] = useState<{ row: Entry; lasting: boolean } | null>(null);
@@ -141,7 +144,7 @@ export function LecturePage({ page, profile, language, go, touch, open }: Props)
     if (events.some((event) => announcement(event) || (event.outcome === "duplicate" && event.clearer))) keeper.current?.changed();
   };
 
-  const tick = () => {
+  const tick = (photo = false) => {
     const session = lecture.current;
     const source = video.current;
     if (!session || !source || session.finished) return;
@@ -158,8 +161,16 @@ export function LecturePage({ page, profile, language, go, touch, open }: Props)
     if (muted) return;
     try {
       const grabbed = grabFrame(source, canvases.current ??= { full: document.createElement("canvas"), small: document.createElement("canvas") });
-      if (!grabbed) return;
-      const event = session.take(grabbed);
+      if (!grabbed) {
+        if (photo) setSaid({ key: "photoNotReady" });
+        return;
+      }
+      const event = session.take(grabbed, new Date(), photo);
+      if ("slide" in event && session.deleted.has(event.slide)) {
+        setFrame(null);
+        setCurrent(null);
+        return;
+      }
       setFrame({ number: session.frames, event });
       setEmpty((count) => (event.outcome === "unusable" ? count + 1 : 0));
       if ("slide" in event) setCurrent(event.slide);
@@ -209,22 +220,30 @@ export function LecturePage({ page, profile, language, go, touch, open }: Props)
     }
   }
 
-  async function start() {
+  async function start(once = false, device?: string) {
+    setNextDevice(undefined);
+    setManual(once);
+    if (once) setShown(true);
     const token = ++starting.current;
     pressed.current = true;
     setStatus("starting");
     setError(null);
     setSaid(null);
     try {
-      const camera = await openCamera();
+      const camera = await openCamera(device);
       // the browser may have asked for a while. The person may have left the page or hidden it meanwhile
-      if (token !== starting.current || here.current !== "lecture" || document.hidden) {
+      if (token !== starting.current || here.current !== "capture" || document.hidden) {
         closeCamera(camera);
         return;
       }
       stream.current = camera;
+      void nextCamera(camera, device).then((cameraId) => {
+        if (token === starting.current) setNextDevice(cameraId);
+      });
       // a camera taken away stops the lecture, even while its picture is still starting
-      for (const track of camera.getVideoTracks()) track.addEventListener("ended", () => stopRef.current("cameraGone"));
+      for (const track of camera.getVideoTracks()) track.addEventListener("ended", () => {
+        if (stream.current === camera) stopRef.current("cameraGone");
+      });
       if (!lecture.current) {
         const id = crypto.randomUUID();
         const startedAt = Date.now();
@@ -240,9 +259,9 @@ export function LecturePage({ page, profile, language, go, touch, open }: Props)
       await Promise.resolve(element.play()).catch(() => {});
       // leaving, hiding or a camera taken away while the picture started has turned the camera off already
       if (token !== starting.current) return;
-      timer.current = window.setInterval(tick, FRAME_MS);
+      if (!once) timer.current = window.setInterval(() => tick(), FRAME_MS);
       setStatus("on");
-      setSaid({ key: "lectureStarted" });
+      setSaid({ key: once ? "photoReady" : "lectureStarted" });
       void stayAwake(token);
     } catch (cause) {
       if (token !== starting.current) return;
@@ -260,6 +279,7 @@ export function LecturePage({ page, profile, language, go, touch, open }: Props)
     pressed.current = true;
     setStatus("saving");
     setError(null);
+    setUndoSlide(null);
     setSaid({ key: "lectureSaving" });
     settle(session, session.finish());
     // a slide whose text could not be read is tried once more, for a connection that has come back
@@ -335,7 +355,47 @@ export function LecturePage({ page, profile, language, go, touch, open }: Props)
   const lookRef = useRef(look);
   lookRef.current = look;
 
+  function deleteSlide(slide: KeptSlide) {
+    const session = lecture.current;
+    const slideReader = reader.current;
+    if (!session || !slideReader || !window.confirm(t("loseSlide", { number: slide.id }))) return;
+    const restore = session.deleteSlide(slide);
+    slideReader.forget(slide.id);
+    setReadings(new Map(slideReader.readings));
+    setSlides(session.slides());
+    setCurrent(null);
+    setFrame(null);
+    keeper.current?.changed();
+    setUndoSlide(() => () => {
+      restore();
+      slideReader.want(slide);
+      keeper.current?.changed();
+      setSlides(session.slides());
+      setUndoSlide(null);
+      setSaid({ key: "slideRestored" });
+      first.current?.focus();
+    });
+    setSaid({ key: "slideDeleted", values: { number: slide.id } });
+    first.current?.focus();
+  }
+
+  async function deleteLecture() {
+    if (!keeper.current || !window.confirm(t("loseCurrentLecture"))) return;
+    stop(null);
+    setStatus("saving");
+    try {
+      await keeper.current.remove(true);
+      fresh();
+      setUnkept(null);
+      setSaid({ key: "lectureRemoved" });
+    } catch (cause) {
+      setStatus("stopped");
+      setError(storageError(cause));
+    }
+  }
+
   function fresh() {
+    setUndoSlide(null);
     pressed.current = true;
     reader.current = null;
     keeper.current?.close();
@@ -355,12 +415,12 @@ export function LecturePage({ page, profile, language, go, touch, open }: Props)
   }
 
   useEffect(() => {
-    if (page === "lecture" && status === "idle" && !lecture.current) void lookRef.current();
+    if (page === "capture" && status === "idle" && !lecture.current) void lookRef.current();
   }, [page, status]);
 
   // the camera stops when the person goes to another page of the app
   useEffect(() => {
-    if (page !== "lecture") stopRef.current("lectureLeft");
+    if (page !== "capture") stopRef.current("lectureLeft");
   }, [page]);
 
   // and when the tab is hidden, the screen locks or the page is put away, so the camera light goes off
@@ -428,20 +488,21 @@ export function LecturePage({ page, profile, language, go, touch, open }: Props)
   const waiting = status === "starting" || status === "saving";
   const css = useMemo(() => readingCss(profile, `.${SCOPE}`), [profile]);
   const standard = useMemo(() => defaultProfile(), []);
-  const onScreen = live ? slides.find((slide) => slide.id === current) : undefined;
+  // brought up beside the camera once there are other slides to look past. A single slide is just below already
+  const onScreen = live && slides.length > 1 ? slides.find((slide) => slide.id === current) : undefined;
   // named in the language the recogniser could not load for, which may not be the one chosen now
   const missing = [...readings.values()].find((reading) => reading.state === "failed" && reading.error instanceof UserError && reading.error.key === "ocrFailed");
   // the camera stops when the page is hidden. Nobody hears a hidden page and the reason waits for the person
   const told = useSeen({ said, error, missing, saved, unkept });
-  const view = (slide: KeptSlide, top: number) => (
-    <SlideView slide={slide} reading={readings.get(slide.id)} picture={pictures.current.get(slide.file)} standard={standard} top={top} />
+  const view = (slide: KeptSlide, top: number, picture = pictures.current.get(slide.file)) => (
+    <SlideView slide={slide} reading={readings.get(slide.id)} picture={picture} standard={standard} top={top} />
   );
 
   return (
     // marked as busy, so an update of the app waits rather than reloading over a lecture not yet saved
     <div data-recording-busy={unsaved || live || undefined} className="grid min-w-0 gap-4 [overflow-wrap:anywhere]">
       <h1 ref={heading} tabIndex={-1}>{t("lecturePage")}</h1>
-      <p>{t("lectureIntro")}</p>
+      {begun ? null : <p>{t("lectureIntro")}</p>}
       <p>{t("lecturePrivacy")}</p>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <p className="m-0">{t("lectureLanguage", { language: languageName(language) })}</p>
@@ -484,12 +545,29 @@ export function LecturePage({ page, profile, language, go, touch, open }: Props)
             </Button>
           )}
         </>}
+        {live && nextDevice && <Button className="min-h-14" onClick={() => {
+          stop(null);
+          void start(manual, nextDevice);
+        }}><SwitchCamera aria-hidden="true" />{t("switchCamera")}</Button>}
+        {status === "starting" && <Button className="min-h-14" onClick={() => stop("photoStopped")}>{t("cancelCamera")}</Button>}
+        {!saved && !finished && !waiting && (
+          <Button className="min-h-14" disabled={away} onClick={() => {
+            if (!live) void start(true);
+            else {
+              const before = lecture.current?.frames;
+              tick(true);
+              if (manual && before !== lecture.current?.frames) stop(null);
+            }
+          }}><Camera aria-hidden="true" />{t(live && manual ? "takeNow" : "takeAPhoto")}</Button>
+        )}
+        {begun && !saved && !waiting && <Button className="min-h-14" onClick={() => void deleteLecture()}><Trash2 aria-hidden="true" />{t("deleteLecture")}</Button>}
+        {undoSlide && !waiting && <Button className="min-h-14" onClick={undoSlide}><Undo2 aria-hidden="true" />{t("undoSlide")}</Button>}
       </div>
 
       {/* said once for each new slide, step or return and for what the person did. A repeat is never said */}
       <p role="status" className="m-0 font-bold empty:hidden">{told.said ? t(told.said.key, told.said.values) : ""}</p>
       {/* a line for every picture, kept out of the live regions so it is read only when the person goes to it */}
-      {live && !away ? <p className="m-0">{frame ? verdict(frame.number, frame.event) : t("lectureWaiting")}</p> : null}
+      {live && !manual && !away ? <p className="m-0">{frame ? verdict(frame.number, frame.event) : t("lectureWaiting")}</p> : null}
       <p role="status" className="m-0 font-bold empty:hidden">{live && empty >= EMPTY_FRAMES ? t("lectureNoSlide") : ""}</p>
       {live && awake ? <p className="m-0 text-sm">{t("lectureScreenAwake")}</p> : null}
       {/* a screen that will lock turns the camera off. It is said and not only shown */}
@@ -503,7 +581,7 @@ export function LecturePage({ page, profile, language, go, touch, open }: Props)
 
       {/* hidden from sight but still playing, since frames are only drawn from a video that plays */}
       <video ref={video} muted playsInline aria-label={t("cameraView")} hidden={!live} aria-hidden={(live && !shown) || undefined}
-        className={shown ? "block h-auto max-h-[40svh] w-auto max-w-full rounded-md border-2 border-fg" : "sr-only"} />
+        className={shown ? "block h-auto max-h-[40svh] w-auto max-w-full rounded-md border border-fg" : "sr-only"} />
 
       {!begun && status === "idle" && cut.length > 0 ? (
         <CutOffLectures rows={cut} carryOn={(row) => void carryOn(row)} leave={() => heading.current?.focus()} remove={(row) => {
@@ -517,7 +595,8 @@ export function LecturePage({ page, profile, language, go, touch, open }: Props)
       {onScreen ? (
         <section aria-labelledby={`${ids}-now`} className="grid gap-3">
           <h2 id={`${ids}-now`} className="text-xl font-bold">{t("onScreenNow", { number: onScreen.id })}</h2>
-          {view(onScreen, 3)}
+          {/* the camera shows this slide just above. Its picture is left to the list unless the camera is hidden */}
+          {view(onScreen, 3, shown ? "" : undefined)}
         </section>
       ) : null}
       {begun || slides.length > 0 ? (
@@ -527,8 +606,11 @@ export function LecturePage({ page, profile, language, go, touch, open }: Props)
           {slides.length ? (
             <ol className="m-0 grid list-none gap-6 p-0">
               {slides.map((slide) => (
-                <li key={slide.id} className="grid min-w-0 gap-2 border-t-2 border-fg pt-4">
-                  <h3 className="text-lg font-bold">{t("slideNumber", { number: slide.id })}</h3>
+                <li key={slide.id} className="grid min-w-0 gap-2 border-t border-line pt-4">
+                  <div className="zc-head"><h3 className="text-lg font-bold">{t("slideNumber", { number: slide.id })}</h3>
+                  {!waiting && !saved && !lecture.current?.closed && (
+                    <Button onClick={() => deleteSlide(slide)}><Trash2 aria-hidden="true" />{t("deleteSlide", { number: slide.id })}</Button>
+                  )}</div>
                   {view(slide, 4)}
                 </li>
               ))}
@@ -567,7 +649,7 @@ function SlideView({ slide, reading, picture, standard, top }: SlideProps) {
           : !text || text.empty ? <p className="m-0">{t("slideNoText")}</p>
             : <div className={TEXT} lang={reading.language} dir={rtl ? "rtl" : "ltr"} dangerouslySetInnerHTML={{ __html: text.html }} />}
       {picture ? <img src={picture} alt={t("slidePicture", { number: slide.id })}
-        className="block h-auto max-h-[50svh] w-auto max-w-full rounded-md border-2 border-fg" /> : null}
+        className="block h-auto max-h-[50svh] w-auto max-w-full rounded-md border border-fg" /> : null}
     </div>
   );
 }

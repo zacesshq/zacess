@@ -6,8 +6,8 @@ export const pages = {
   home: "home",
   library: "libraryPage",
   recordings: "recordingsHeading",
-  lecture: "lecturePage",
-  study: "studyHeading",
+  capture: "lecturePage",
+  cards: "studyHeading",
   settings: "settingsPage",
   reader: "readerPage",
 } as const satisfies Record<string, MessageKey>;
@@ -32,22 +32,40 @@ export interface Route {
   part?: string;
 }
 
+// two pages had other names once. A link somebody saved then still opens the right one
+const renamed = new Map<string, Page>([["lecture", "capture"], ["study", "cards"]]);
+
+// a page inside the browser extension is a real file and no server answers for made-up paths. Only the
+// part after # can name a page there
+const paths = () => ["https:", "http:"].includes(location.protocol);
+
 /** Reads an address. Null when it names no page, such as a link to a place inside a document. */
-export function readRoute(hash: string): Route | null {
-  const [page, part] = hash.replace(/^#/, "").split("/");
-  if (!page) return { page: "home" };
+export function readRoute(address: string): Route | null {
+  const [name, part] = address.replace(/^[#/]/, "").split("/");
+  if (!name) return { page: "home" };
+  const page = renamed.get(name) ?? name;
   if (!Object.hasOwn(pages, page)) return null;
   return { page: page as Page, part: part || undefined };
 }
 
-export const addressOf = ({ page, part }: Route) => `#${page}${part ? `/${part}` : ""}`;
+export function addressOf({ page, part }: Route) {
+  if (page === "home" && paths()) return "/";
+  return `${paths() ? "/" : "#"}${page}${part ? `/${part}` : ""}`;
+}
+
+/** The page the address bar names. Every address began with # once and a saved link of that kind still opens. */
+export function routeHere(): Route | null {
+  if (!paths()) return readRoute(location.hash);
+  if (location.pathname === "/" && location.hash) return readRoute(location.hash);
+  return readRoute(location.pathname);
+}
 
 /**
  * Moves between pages without loading anything. Only a page and an opaque id ever reach the address
  * or the history, so neither says what somebody reads.
  */
 export function usePages(leaving: (from: Route) => void) {
-  const [route, setRoute] = useState<Route>(() => readRoute(location.hash) ?? { page: "home" });
+  const [route, setRoute] = useState<Route>(() => routeHere() ?? { page: "home" });
   const now = useRef(route);
   const before = useRef(leaving);
   before.current = leaving;
@@ -78,10 +96,18 @@ export function usePages(leaving: (from: Route) => void) {
 
   useEffect(() => {
     if ("scrollRestoration" in history) history.scrollRestoration = "manual";
-    const moved = () => {
-      const next = readRoute(location.hash);
-      if (next && addressOf(next) !== addressOf(now.current)) turn(next, true, true);
+    // an older address or one that names no page gives way to the address of the page on show
+    const tidy = () => {
+      const { pathname, hash } = location;
+      const address = addressOf(now.current);
+      if (paths() && (pathname !== address || (hash && readRoute(hash)))) history.replaceState(null, "", address);
     };
+    const moved = () => {
+      const next = routeHere();
+      if (next && addressOf(next) !== addressOf(now.current)) turn(next, true, true);
+      tidy();
+    };
+    tidy();
     window.addEventListener("popstate", moved);
     window.addEventListener("hashchange", moved);
     return () => {

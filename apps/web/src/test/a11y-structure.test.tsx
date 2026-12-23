@@ -23,7 +23,7 @@ async function headingOrder() {
   return results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
 }
 
-const PAGES = ["#home", "#library", "#recordings", "#lecture", "#study", ...["reading", "colours", "voice", "languages", "storage", "about"].map((part) => `#settings/${part}`)];
+const PAGES = ["/", "/library", "/recordings", "/capture", "/cards", ...["reading", "colours", "voice", "languages", "storage", "about"].map((part) => `/settings/${part}`)];
 
 describe("heading order", () => {
   it.each(PAGES)("never skips a level on %s", async (address) => {

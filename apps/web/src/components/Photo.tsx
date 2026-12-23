@@ -1,7 +1,7 @@
-import {loadAssets,removeAssets} from "@/lib/photoAssets";
+import {loadAssets,removeAssets,type Download} from "@/lib/photoAssets";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import type { Document } from "@/core";
-import { t, type MessageKey } from "@/i18n";
+import { decimal, percent, t, type MessageKey } from "@/i18n";
 import { pictureSource } from "@/lib/photoEquation";
 import { image, pictures, type Picture } from "@/lib/pictures";
 import { Equations } from "./Equations";
@@ -19,6 +19,16 @@ interface Props {
 const fields = { x:"photoMathX", y:"photoMathY", width:"photoMathWidth", height:"photoMathHeight" } as const;
 const control = { minHeight:44, minWidth:44, maxWidth:"100%", border:"2px solid currentColor" };
 
+/** What the download has reached, said in steps of a tenth or ten megabytes so a screen reader is not flooded. */
+function downloading({received,total}: Download, spoken: boolean) {
+  if (total) {
+    const share = Math.min(1, received / total);
+    return t("photoMathDownloading", { percent: percent(spoken ? Math.floor(share * 10) / 10 : Math.floor(share * 100) / 100) });
+  }
+  const megabytes = received / 1e6;
+  return t("photoMathDownloadingSize", { size: spoken ? decimal(10 * Math.floor(megabytes / 10), 0) : decimal(Math.floor(megabytes), 0) });
+}
+
 export default function Photo({doc,file,accept,say}: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const worker = useRef<Worker | null>(null);
@@ -32,6 +42,8 @@ export default function Photo({doc,file,accept,say}: Props) {
   const [box,setBox] = useState<Box>();
   const [busy,setBusy] = useState(false);
   const [status,setStatus] = useState<MessageKey>();
+  // the first reading fetches about 134 MB. The reader is shown how far it has gone instead of a still message
+  const [download,setDownload] = useState<Download>();
   const [answer,setAnswer] = useState<Result>();
   // a reading that cannot be used is said by the status when it arrives, so the warning below waits for an edit
   const [edited,setEdited] = useState(false);
@@ -79,6 +91,7 @@ export default function Photo({doc,file,accept,say}: Props) {
     worker.current?.terminate();
     worker.current = null;
     setBusy(false);
+    setDownload(undefined);
     setStatus(message);
   }
 
@@ -110,8 +123,16 @@ export default function Photo({doc,file,accept,say}: Props) {
         arrived.current = true;
         setStatus(!data.truncated && pictureSource(data.source) ? "photoMathDone" : "photoMathRefused");
       };
-      const assets = cold ? await loadAssets(request.signal) : [];
+      // a render for every network chunk would be wasted. Only a new whole percent or megabyte is kept
+      let shown = "";
+      const assets = cold ? await loadAssets(request.signal, next => {
+        const step = next.total ? Math.floor(100 * next.received / next.total) + "%" : Math.floor(next.received / 1e6) + "MB";
+        if (step === shown || request.signal.aborted) return;
+        shown = step;
+        setDownload(next);
+      }) : [];
       if (worker.current !== job || request.signal.aborted) return;
+      setDownload(undefined);
       const wait = performance.now() - started;
       job.postMessage({pixels,assets,wait},[pixels.data.buffer,...assets]);
     } catch (error) {
@@ -159,7 +180,14 @@ export default function Photo({doc,file,accept,say}: Props) {
       <input style={{...control,padding:"10px 0"}} type="file" accept="image/png,image/jpeg,image/webp" disabled={locked}
         onChange={e=>{ const f=e.target.files?.[0]; if(f) select({...image(f),name:f.name}); e.target.value=""; }}/>
     </label>
-    <p role="status">{status && t(status)}</p>
+    {/* the amount moves with every chunk, so only each tenth is said; the bar and the exact figure are there to look at */}
+    <p role="status" className={download ? "sr-only" : undefined}>{download ? downloading(download, true) : status && t(status)}</p>
+    {download && <div>
+      <p aria-hidden="true">{downloading(download, false)}</p>
+      {/* a bar with no known end would animate, so it is only drawn when the total is known */}
+      {download.total ? <progress aria-label={t("photoMathProgress")} max={download.total} value={download.received}
+        style={{display:"block",width:"100%",maxWidth:"30em",height:16}}/> : null}
+    </div>}
     <div style={{position:"relative",width:"fit-content",maxWidth:"100%"}} hidden={!box}>
       {/* drawing needs every direction of a drag, so the canvas keeps touch-action none while a box can be
           drawn. It is never taller than 60% of the window, so a finger always has room above or below it to

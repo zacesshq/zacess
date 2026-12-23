@@ -88,6 +88,25 @@ describe("the Paste button in the reader", () => {
     expect(box()).toHaveAccessibleDescription(`${t("clipboardEmpty")} ${t("pasteHint")}`);
   });
 
+  it("says there is nothing to read when the clipboard holds formatting with no words", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    // what a copied empty table cell can leave: a line end and markup around nothing readable
+    await navigator.clipboard.write([item({ "text/html": "<table><tr><td> </td></tr></table>", "text/plain": "\n" })]);
+    await user.click(paste());
+    await waitFor(() => expect(box()).toHaveFocus());
+    expect(box()).toHaveAccessibleDescription(`${t("clipboardEmpty")} ${t("pasteHint")}`);
+    expect(screen.queryByRole("alert")).toBeNull();
+    // the same markup pasted into the box says the same in the box, never an alert
+    fireEvent.paste(box(), { clipboardData: { files: [], getData: (type: string) => type === "text/html" ? "<p> </p>" : "" } });
+    await waitFor(() => expect(box()).toHaveAccessibleDescription(`${t("clipboardEmpty")} ${t("pasteHint")}`));
+    expect(screen.queryByRole("alert")).toBeNull();
+    // the focus is already in the box. A description alone would go unheard
+    expect(screen.getAllByRole("status").some((node) => node.textContent === t("clipboardEmpty"))).toBe(true);
+    await user.type(box(), "Typed");
+    expect(screen.getAllByRole("status").some((node) => node.textContent === t("clipboardEmpty"))).toBe(false);
+  });
+
   it("says when the clipboard could not be read for another reason", async () => {
     const user = userEvent.setup();
     render(<App />);

@@ -27,7 +27,8 @@ interface Props {
   busy: boolean;
   onFile: (file: File) => void;
   onImage: (file: File) => void;
-  onPaste: (text: string, html: string | null) => void;
+  /** False when what was pasted held nothing readable. */
+  onPaste: (text: string, html: string | null) => boolean | void;
 }
 
 export function OpenPanel({ language, record, busy, onFile, onPaste, onImage }: Props) {
@@ -41,6 +42,8 @@ export function OpenPanel({ language, record, busy, onFile, onPaste, onImage }: 
   const [pasting, setPasting] = useState(false);
   const [reason, setReason] = useState<MessageKey | null>(null);
   const [waiting, setWaiting] = useState(false);
+  // said when a paste into the box, where the focus already is, held nothing readable
+  const [notice, setNotice] = useState<MessageKey | null>(null);
   // the press still waiting for the clipboard, which is 0 when there is none. A paste, a file, a close or a
   // later press clears it, so an answer that comes late never replaces what the person did since
   const awaited = useRef(0);
@@ -53,6 +56,7 @@ export function OpenPanel({ language, record, busy, onFile, onPaste, onImage }: 
   const forget = () => {
     awaited.current = 0;
     setWaiting(false);
+    setNotice(null);
   };
 
   useEffect(() => () => { awaited.current = 0; }, []);
@@ -87,8 +91,10 @@ export function OpenPanel({ language, record, busy, onFile, onPaste, onImage }: 
       window.clearTimeout(slow);
       if (awaited.current !== press) return;
       forget();
-      if (found.kind === "text") onPaste(found.text, found.html);
-      else if (found.kind === "image") onImage(found.file);
+      // markup around no words, such as an empty table cell, is as good as nothing on the clipboard
+      if (found.kind === "text") {
+        if (onPaste(found.text, found.html) === false) showBox(REASONS.empty);
+      } else if (found.kind === "image") onImage(found.file);
       else showBox(REASONS[found.kind]);
     });
   };
@@ -127,7 +133,10 @@ export function OpenPanel({ language, record, busy, onFile, onPaste, onImage }: 
     const empty = box.value.trim() === "" || (box.selectionStart === 0 && box.selectionEnd === box.value.length);
     if (copied && empty && !plain) {
       event.preventDefault();
-      if (!busy) onPaste("", copied);
+      if (!busy && onPaste("", copied) === false) {
+        setReason(REASONS.empty);
+        setNotice(REASONS.empty);
+      }
       return;
     }
     setHtml(copied && empty ? { html: copied, text: plain } : null);
@@ -180,7 +189,7 @@ export function OpenPanel({ language, record, busy, onFile, onPaste, onImage }: 
         </div>
         <p id={dropHint} className="text-sm text-muted">{dragging ? <strong className="text-fg">{t("dropNow")}</strong> : t("dropHint")}</p>
         {/* said once, only when the browser keeps the person waiting, never for a read that is quick */}
-        <p role="status" className="font-bold empty:hidden">{waiting ? t("clipboardWaiting") : ""}</p>
+        <p role="status" className="font-bold empty:hidden">{waiting ? t("clipboardWaiting") : notice ? t(notice) : ""}</p>
         <input
           ref={input}
           type="file"
@@ -221,7 +230,7 @@ export function OpenPanel({ language, record, busy, onFile, onPaste, onImage }: 
           id={pasteId}
           aria-describedby={reason ? `${reasonId} ${pasteHint}` : pasteHint}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => { setText(e.target.value); setNotice(null); }}
           disabled={busy}
           onPaste={pasted}
           rows={4}

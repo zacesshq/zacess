@@ -216,9 +216,11 @@ describe("reading an equation in a picture", () => {
     vi.restoreAllMocks();
   });
 
-  /** Reads a picture with a worker that answers with this source, leaving the focus on the result. */
-  async function readPicture(source: string, truncated = false) {
-    vi.doMock("@/lib/photoAssets", () => ({ loadAssets: async () => [], removeAssets: async () => {} }));
+  type Load = (signal: AbortSignal, progress?: (download: { received: number; total?: number }) => void) => Promise<ArrayBuffer[]>;
+
+  /** Starts reading a picture with a worker that answers with this source. */
+  async function startReading(source: string, truncated = false, load: Load = async () => []) {
+    vi.doMock("@/lib/photoAssets", () => ({ loadAssets: load, removeAssets: async () => {} }));
     // the build leaves the picture reader's words out unless it is turned on, so the whole catalogue is read here
     const words = JSON.parse(readFileSync(resolve(import.meta.dirname, "../i18n/en-GB.json"), "utf8"));
     vi.doMock("@/i18n/en-GB.json", () => ({ default: words }));
@@ -243,10 +245,63 @@ describe("reading an equation in a picture", () => {
     (screen.getByTestId("photo") as HTMLDetailsElement).open = true;
     await user.upload(screen.getByLabelText("Choose a picture file"), new File(["x"], "sum.png", { type: "image/png" }));
     await user.click(await screen.findByRole("button", { name: "Read this as an equation" }));
+    return user;
+  }
+
+  /** Reads a picture with a worker that answers with this source, leaving the focus on the result. */
+  async function readPicture(source: string, truncated = false) {
+    const user = await startReading(source, truncated);
     const check = await screen.findByText(/^Check this equation against the picture/);
     await waitFor(() => expect(document.activeElement).toBe(check));
     return user;
   }
+
+  it("shows how far the first download has gone and says each tenth, not every chunk", async () => {
+    let report: Parameters<Load>[1];
+    let finish = () => {};
+    await startReading("x^{2}", false, (_, progress) => {
+      report = progress;
+      return new Promise((done) => { finish = () => done([]); });
+    });
+    await waitFor(() => expect(report).toBeDefined());
+    // the sizes are not all known yet. The amount so far is given instead of a share
+    act(() => report!({ received: 25_400_000 }));
+    expect(speaking(/MB so far/).map((node) => node.textContent)).toEqual(["Downloading the equation reader. 20 MB so far. We only do this once."]);
+    expect(screen.getByText("Downloading the equation reader. 25 MB so far. We only do this once.")).toBeInTheDocument();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    act(() => report!({ received: 37_000_000, total: 134_000_000 }));
+    const said = speaking(/done/).map((node) => node.textContent);
+    expect(said).toEqual(["Downloading the equation reader. 20% done. We only do this once."]);
+    expect(screen.getByText("Downloading the equation reader. 27% done. We only do this once.")).toHaveAttribute("aria-hidden", "true");
+    const bar = screen.getByRole("progressbar", { name: "Equation reader download" });
+    expect(bar).toHaveAttribute("value", "37000000");
+    expect(bar).toHaveAttribute("max", "134000000");
+    // a few more bytes inside the same tenth change only what is shown
+    act(() => report!({ received: 38_000_000, total: 134_000_000 }));
+    expect(speaking(/done/).map((node) => node.textContent)).toEqual(said);
+    await act(async () => finish());
+    await screen.findByText(/^Check this equation against the picture/);
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(speaking(/Downloading/)).toEqual([]);
+    expect(speaking("We read the equation.")).toHaveLength(1);
+  });
+
+  it("stops showing the download once it is cancelled", async () => {
+    let report: Parameters<Load>[1];
+    const user = await startReading("x^{2}", false, (signal, progress) => {
+      report = progress;
+      return new Promise((_, fail) => signal.addEventListener("abort", () => fail(new DOMException("stopped", "AbortError"))));
+    });
+    await waitFor(() => expect(report).toBeDefined());
+    act(() => report!({ received: 10_000_000, total: 134_000_000 }));
+    expect(screen.getByRole("progressbar")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel recognition" }));
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(speaking("We stopped reading the picture.")).toHaveLength(1);
+    // a late chunk from the stopped download must not bring the bar back
+    act(() => report!({ received: 20_000_000, total: 134_000_000 }));
+    expect(screen.queryByRole("progressbar")).toBeNull();
+  });
 
   it("says it is done and moves the focus to the result", async () => {
     await readPicture("x^{2}");

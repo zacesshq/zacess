@@ -19,6 +19,8 @@ and keeps them as study material on every device, offline first.
 ## What we are building first (v0)
 
 - Open PDFs, images, Word (DOCX), PowerPoint (PPTX), OpenDocument text and slides (ODT and ODP), RTF, plain EPUB, HTML, Markdown and plain text
+- Open Moodle course backups (MBZ) and IMS Common Cartridge course files (IMSCC)
+- Read printed equations in pictures and step through any equation one part at a time
 - Read XLS, XLSX, ODS, CSV and TSV files as tables with column headers
 - Read chart data in PPTX, DOCX, XLSX, ODT, ODP and ODS as captioned tables
 - Recognise text in 14 document languages and read QR codes and barcodes on the device
@@ -43,7 +45,8 @@ flowchart LR
 ## Browser version
 
 In the [browser version](https://app.zacess.com), open a PDF, image, Word or OpenDocument
-file, slide deck, spreadsheet, RTF file, plain EPUB, saved web page, Markdown or text file.
+file, slide deck, spreadsheet, RTF file, plain EPUB, saved web page, Markdown or text file. Course
+files from Moodle (MBZ) and IMS Common Cartridge (IMSCC) open too.
 When you open a PDF, expand **Check results and how to fix them** under **PDF accessibility**
 for the same local report as `zacess check`.
 You can paste text, formatted content or an image. The [browser extension](apps/extension/README.md)
@@ -56,7 +59,8 @@ the place you stopped. Export a backup before clearing site
 data or changing devices. Private windows may lose their library when closed.
 Make study cards from a passage and review them when they are due. Add a translation you already
 have and read it in place of the original or beside it. Step through an equation one part at a
-time. Record a lesson, a meeting or your own notes, with every few seconds saved as it goes.
+time or read a printed equation from a picture. Record a lesson, a meeting or your own notes, with
+every few seconds saved as it goes. Lecture mode reads the slides from a projector through your camera.
 If you enable an online voice, its provider receives the text it reads.
 See [the browser guide](docs/browser-version.md) for supported formats and languages.
 
@@ -82,6 +86,7 @@ PowerPoint and LaTeX. Files stay on the device.
 | `crates/zacess-quality` | The scorer for the document quality test suite |
 | `crates/zacess-wasm` | The core compiled to WebAssembly for the browser version |
 | `apps/web` | The browser version: React, shadcn/ui and the core as WebAssembly. See [Browser version](docs/browser-version.md) |
+| `apps/extension` | The browser extension for Chromium and Firefox that clips a selection or page into the reader. See [its README](apps/extension/README.md) |
 | `apps/app` | The app for every platform (Tauri with a TypeScript interface, not started yet) |
 | `workers/processing` | Python workers for heavy layout and OCR jobs (not started yet) |
 | `tests/fixtures` | The document quality test suite and the sample audio, images and web pages for the speech and capture tests |

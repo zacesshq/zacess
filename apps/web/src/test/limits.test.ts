@@ -418,6 +418,26 @@ describe("parts mammoth reads as XML", () => {
     await expect(checked("<x/>")).rejects.toMatchObject({key:"archiveTooLarge"});
   });
 
+  it("counts elements only in the parts mammoth parses, leaving out chart caches, custom XML and the glossary", async () => {
+    // one element past the limit for the whole file in each, packed small and well inside the limit for one part
+    const many = (name: string) => packed(name, "<r>" + "<a/>".repeat(500_000) + "</r>");
+    const unread = ["word/charts/chart1.xml", "customXml/item1.xml", "word/glossary/document.xml"];
+    for (const name of unread) {
+      await expect(openArchive(zip([...word, many(name)]).slice().buffer).then(checkArchive), name).resolves.toBeUndefined();
+    }
+    // all three together still pass, since none of them is ever counted
+    await expect(openArchive(zip([...word, ...unread.map(many)]).slice().buffer).then(checkArchive)).resolves.toBeUndefined();
+    // the same elements are refused in a part mammoth parses and in any relationships part
+    const read: [string, Part[]][] = [
+      ["styles", [...word.filter((part) => part.name !== "word/styles.xml"), many("word/styles.xml")]],
+      ["relationships of a chart", [...word, many("word/charts/_rels/chart1.xml.rels")]],
+    ];
+    for (const [label, parts] of read) {
+      const { error } = await settle(openArchive(zip(parts).slice().buffer).then(checkArchive));
+      expect((error as UserError)?.key, label).toBe("archiveTooLarge");
+    }
+  }, 60_000);
+
   it("keeps the description of a large picture without filling the HTML with pixels", async () => {
     undecodable();
     const part = stored("word/media/image1.png", new Uint8Array(8 * 1024 * 1024));
@@ -425,6 +445,20 @@ describe("parts mammoth reads as XML", () => {
     const result = await openFile(file, () => {}, "en-GB");
     expect(JSON.stringify(result.document.blocks)).toContain("A chart");
   });
+
+  it("opens a Word file whose pictures add up to more than the core takes as HTML", async () => {
+    // pictures once went into the HTML as base64, a third larger than their bytes. About 7.5 MiB of them passed
+    // the core's 10 MiB limit for HTML and the file could not open. Only their descriptions go in now
+    undecodable();
+    const pictures = [0, 1, 2, 3].map((i) => ({ part: stored(`word/media/photo${i}.png`, random(5 * 1024 * 1024)), places: 1 }));
+    const bytes = zip(illustrated(pictures));
+    expect(bytes.length).toBeGreaterThan(20 * 1024 * 1024);
+    const { html } = await docxToHtml(bytes.slice().buffer);
+    expect(html.length).toBeLessThan(1024 * 1024);
+    const result = await openFile(file(bytes, "photos.docx"), () => {}, "en-GB");
+    expect(JSON.stringify(result.document.blocks)).toContain("Week 3 signals");
+    expect(JSON.stringify(result.document.blocks).match(/A chart/g)).toHaveLength(4);
+  }, 60_000);
 
   it("keeps the limit for one part on XML mammoth finds through a relationship, whatever its name", async () => {
     const pack = text(word, "_rels/.rels");

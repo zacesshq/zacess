@@ -391,7 +391,8 @@ async function test(engine) {
       await old.evaluate((record) => new Promise((resolve, reject) => {
         const request = indexedDB.open("zacess-library", 1);
         request.onupgradeneeded = () => {
-          const { place, revision, ...legacy } = record;
+          // a record from before version 2 had neither field
+          const { place: _place, revision: _revision, ...legacy } = record;
           request.result.createObjectStore("documents", {keyPath:"id"}).add({...legacy,version:1});
         };
         request.onerror = () => reject(request.error);

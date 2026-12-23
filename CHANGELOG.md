@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-23
+
+### Changed
+
+- The first equation reading in a picture shows how much of the 134 MB download has arrived, with a bar and a percentage. A screen reader hears it in steps of a tenth.
+- A build takes the equation model files from a cache checked against their SHA-256 before it tries Hugging Face. When no copy can be found the build stops and says which file to fetch and where it goes. CI keeps the files in its own cache.
+- Oxlint also checks the browser build's scripts and the equation worker.
+- A new test opens a Word file with over 20 MiB of pictures. The browser check opens one with about 13 MiB of real pictures in Chromium. Before 0.8.0 about 7.5 MiB was the most a Word file could hold. Another test shows the Word element count leaves out chart caches, custom XML and the glossary, which the Word reader never parses.
+
+### Fixed
+
+- Paste text with only formatting on the clipboard opens the paste box and says nothing readable was found, in place of an alert asking for text.
+- The README and the capture, braille, import and browser guides match what the code does now.
+
 ## [0.8.0] - 2026-12-22
 
 ### Added

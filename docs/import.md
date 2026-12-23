@@ -13,7 +13,8 @@ flowchart LR
 ## Documents, tables and codes
 
 The native importer and the browser share `crates/zacess-readers`. PPTX uses slide order.
-ODT and ODP use the text in the package. Plain EPUB follows the spine. RTF opens as text.
+ODT and ODP use the text in the package. ODT keeps its heading levels and the title of an ODP
+slide becomes a heading. Plain EPUB follows the spine. RTF opens as text.
 We read XLS, XLSX, ODS, CSV and TSV as tables with the first row as column headers.
 We read DOCX headings, paragraphs, equations and charts in the native importer. A heading is found by its
 outline level, since Word translates the names of its styles. The browser keeps Word formatting
@@ -41,10 +42,12 @@ OpenDocument charts in ODT, ODP and ODS use their embedded data tables. We also 
 simple ODS series references to the current workbook. We never follow an external link
 or estimate values from a picture. A chart with no available values has no data table.
 Tables pass through the same document model as spreadsheet cells, including spoken
-captions and column headers. Existing XLS imports cover sheet cells only.
+captions, column headers and a row header for each category. Existing XLS imports cover sheet
+cells only.
 
 We decode QR codes and barcodes in pictures and on rendered PDF pages. The native PDF
-reader uses Poppler for this step. Decoding an address never opens it.
+reader uses Poppler for this step. In a Word file we look in the pictures of both the current and
+the older drawing format. Decoding an address never opens it.
 
 ## PDF with a text layer
 
@@ -110,7 +113,7 @@ through the same steps.
 | Lists | A block starting with a bullet or a short label such as `1.` or `a)` is a list item, with the marker removed. Consecutive items form one list, ordered when the markers are numbers or letters. An item indented further than the first nests under the item before it |
 | Scripts | Smaller text shifted off the baseline of its line is a subscript or a superscript, kept on the run |
 | Tables | Two or more consecutive rows of short, unbulleted cells whose columns line up become a table when at least half the rows hold digits. The first row is the header when it is bold or when it has no digits while the rows under it do |
-| Equations | A short block with a relation such as `=` becomes an equation when it is mostly symbols, numbers and single letters or when it carries scripts. Its source is rebuilt as LaTeX |
+| Equations | A short block with a relation such as `=` becomes an equation when it is mostly symbols, numbers and single letters or when it carries scripts. A sum that a scan joined into one word, such as `1+2=3`, counts when every term is a number or a single letter. A range such as `n=10-20` stays text. The source is rebuilt as LaTeX |
 | Hyphenation | A line ending in a hyphen followed by a lowercase line joins the word back together in the block text; the runs keep the original pieces |
 
 Every run keeps its page and region, every block keeps the union of its runs' regions and text from

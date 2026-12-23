@@ -12,6 +12,9 @@ export interface RecorderEvents {
   level: (peak: number) => void;
   /** The device gave us no sound for a while, as when it sleeps or hides the tab. */
   missed: (seconds: number) => void;
+  /** Whether a call or another app holds the microphone. It gives only silence until it is let go. */
+  held: (held: boolean) => void;
+  /** Whether the browser keeps the screen on. Not called until it has answered. */
   awake: (held: boolean) => void;
   ended: (reason: Ended) => void;
 }
@@ -84,23 +87,35 @@ export async function startRecording(name: string, events: RecorderEvents): Prom
   node.connect(context.destination);
 
   const release = holdLock(id);
+  const track = stream.getAudioTracks()[0];
   let frames = 0;
   let missed = 0;
+  let told = 0;
+  let held = false;
   let lastSound = Date.now();
   let state: "on" | "paused" | "over" = "on";
   let lock: WakeLockSentinel | null = null;
   let saving: Promise<void> = saveRecording({ id, name, startedAt: Date.now(), frames: 0, chunks: 0, missedSeconds: 0, ended: null });
   const waiting = new Map<string, () => void>();
 
+  // asked for again after each wait, since the recording can stop during one
+  const over = () => state === "over";
   const stayAwake = async () => {
-    if (document.hidden || state === "over") return;
+    if (document.hidden || over()) return;
     try {
-      lock = await navigator.wakeLock.request("screen");
+      const held = await navigator.wakeLock.request("screen");
+      // a lock given after the stop would never be let go and the screen would stay on
+      if (over()) return void held.release().catch(() => {});
+      const before = lock;
+      lock = held;
+      void before?.release().catch(() => {});
       if (document.hidden) return;
       events.awake(true);
-      lock.addEventListener("release", () => events.awake(false));
+      // every browser lets the lock go while the page is hidden and gives it back on return. Only a lock lost
+      // while the page is in view is worth telling
+      held.addEventListener("release", () => { if (lock === held && !over() && !document.hidden) events.awake(false); });
     } catch {
-      events.awake(false);
+      if (!over() && !document.hidden) events.awake(false);
     }
   };
 
@@ -114,16 +129,32 @@ export async function startRecording(name: string, events: RecorderEvents): Prom
     wake();
   }, 1000);
 
-  const sound = () => {
+  /** Adds the time since the last sound when none of it was heard. Each moment is looked at once. */
+  const count = () => {
     const now = Date.now();
     const gap = (now - lastSound) / 1000;
     lastSound = now;
+    if (state === "on" && (held || gap > GAP_SECONDS)) missed += gap;
+  };
+  const report = () => {
+    if (missed === told) return;
+    told = missed;
+    void changeRecording(id, { missedSeconds: missed }).catch(() => {});
+    events.missed(missed);
+  };
+  const sound = () => {
+    count();
     silence(false);
-    if (state === "on" && gap > GAP_SECONDS) {
-      missed += gap;
-      void changeRecording(id, { missedSeconds: missed }).catch(() => {});
-      events.missed(missed);
-    }
+    // a held microphone still sends silence several times a second. Its time is told once it is back
+    if (!held) report();
+  };
+  const hold = () => {
+    if (over() || held === track.muted) return;
+    count();
+    events.held(held = track.muted);
+    if (held) return;
+    wake();
+    report();
   };
 
   // a write that fails says what it ran into: a full device, a recording removed elsewhere or a refusal
@@ -138,6 +169,8 @@ export async function startRecording(name: string, events: RecorderEvents): Prom
     events.time(frames / RATE);
     saving = saving.then(() => addChunk(id, data));
     saving.catch(failed);
+    // a tab closed during a long call still leaves the time it missed
+    if (missed !== told) void changeRecording(id, { missedSeconds: missed }).catch(() => {});
     measure();
   };
 
@@ -174,6 +207,7 @@ export async function startRecording(name: string, events: RecorderEvents): Prom
   let ending: Promise<void> | null = null;
   function stop(reason: Ended = "stopped"): Promise<void> {
     return ending ??= (async () => {
+      count();
       if (state !== "paused") await tell("stop");
       state = "over";
       clearInterval(watch);
@@ -187,7 +221,7 @@ export async function startRecording(name: string, events: RecorderEvents): Prom
       if (lost && reason === "stopped") reason = failureOf(lost);
       // a paused recording has no last write to fail, so the row itself is looked for
       if (reason === "stopped" && (await listRecordings().catch(() => null))?.some((row) => row.id === id) === false) reason = "removed";
-      await changeRecording(id, { ended: reason }).catch(() => {});
+      await changeRecording(id, { ended: reason, missedSeconds: missed }).catch(() => {});
       release();
       events.ended(reason);
     })();
@@ -196,7 +230,10 @@ export async function startRecording(name: string, events: RecorderEvents): Prom
   context.addEventListener("statechange", wake);
   document.addEventListener("visibilitychange", visible);
   window.addEventListener("beforeunload", leaving);
-  stream.getAudioTracks()[0].addEventListener("ended", () => void stop("microphone"));
+  track.addEventListener("ended", () => void stop("microphone"));
+  track.addEventListener("mute", hold);
+  track.addEventListener("unmute", hold);
+  hold();
   saving.catch(failed);
   void navigator.storage?.persist?.().catch(() => false);
   void stayAwake();
@@ -208,6 +245,8 @@ export async function startRecording(name: string, events: RecorderEvents): Prom
     stop,
     pause: async () => {
       if (state !== "on") return;
+      count();
+      if (!held) report();
       await tell("pause");
       state = "paused";
       silence(false);

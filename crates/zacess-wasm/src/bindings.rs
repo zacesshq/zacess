@@ -135,6 +135,25 @@ impl LectureSlides {
             .map_err(|e| JsError::new(&e))
     }
 
+    pub fn restore(config: &str, saved: &str) -> Result<LectureSlides, JsError> {
+        crate::lecture::LectureSlides::restore(config, saved)
+            .map(LectureSlides)
+            .map_err(|e| JsError::new(&e))
+    }
+
+    pub fn save(&self) -> Result<String, JsError> {
+        js(self.0.save())
+    }
+
+    pub fn look(&self, step: u32) -> Vec<u8> {
+        self.0.look(step)
+    }
+
+    #[wasm_bindgen(js_name = giveLook)]
+    pub fn give_look(&mut self, step: u32, look: &[u8]) -> bool {
+        self.0.give_look(step, look)
+    }
+
     #[wasm_bindgen(js_name = pushFrame)]
     pub fn push_frame(
         &mut self,

@@ -734,13 +734,13 @@ mod lecture_slides {
             assert!(!err.is_empty(), "{bad}");
         }
         let mut config = serde_json::to_value(SlideConfig::default()).unwrap();
-        config["duplicate_below"] = 0.9.into();
+        config["near_duplicate_below"] = 0.9.into();
         assert!(
             LectureSlides::new(&config.to_string())
                 .unwrap_err()
-                .contains("duplicate_below")
+                .contains("near_duplicate_below")
         );
-        config["duplicate_below"] = 0.01.into();
+        config["near_duplicate_below"] = 0.01.into();
         assert!(LectureSlides::new(&config.to_string()).is_ok());
     }
 }

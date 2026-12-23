@@ -745,6 +745,7 @@ mod tests {
             "documents",
             "equations",
             "numbers",
+            "photo",
             "qr",
             "scanned",
             "sheets",

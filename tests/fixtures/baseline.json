@@ -1,7 +1,7 @@
 {
   "overall": {
-    "character_accuracy": 0.998,
-    "number_symbol_accuracy": 0.9817,
+    "character_accuracy": 0.9983,
+    "number_symbol_accuracy": 0.9838,
     "reading_order": 1.0,
     "heading_detection": 1.0,
     "equation_structure": 1.0
@@ -54,6 +54,13 @@
       "number_symbol_accuracy": 0.8167,
       "reading_order": 1.0,
       "heading_detection": 1.0,
+      "equation_structure": 1.0
+    },
+    "photo": {
+      "character_accuracy": 1.0,
+      "number_symbol_accuracy": 1.0,
+      "reading_order": 1.0,
+      "heading_detection": null,
       "equation_structure": 1.0
     },
     "qr": {
@@ -250,6 +257,16 @@
         "equation_structure": null
       }
     },
+    "reader-lesson-docx": {
+      "category": "qr",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": 1.0,
+        "reading_order": 1.0,
+        "heading_detection": null,
+        "equation_structure": null
+      }
+    },
     "reader-lesson-pdf": {
       "category": "qr",
       "scores": {
@@ -330,6 +347,26 @@
         "equation_structure": null
       }
     },
+    "reader-order-pptx": {
+      "category": "slides",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": null,
+        "reading_order": 1.0,
+        "heading_detection": 1.0,
+        "equation_structure": null
+      }
+    },
+    "reader-outline-odt": {
+      "category": "documents",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": null,
+        "reading_order": 1.0,
+        "heading_detection": 1.0,
+        "equation_structure": null
+      }
+    },
     "reader-outline-rtf": {
       "category": "documents",
       "scores": {
@@ -337,6 +374,36 @@
         "number_symbol_accuracy": 1.0,
         "reading_order": 1.0,
         "heading_detection": 1.0,
+        "equation_structure": null
+      }
+    },
+    "reader-photo-line-png": {
+      "category": "photo",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": 1.0,
+        "reading_order": 1.0,
+        "heading_detection": null,
+        "equation_structure": 1.0
+      }
+    },
+    "reader-photo-sum-png": {
+      "category": "photo",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": 1.0,
+        "reading_order": 1.0,
+        "heading_detection": null,
+        "equation_structure": 1.0
+      }
+    },
+    "reader-room-docx": {
+      "category": "barcode",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": 1.0,
+        "reading_order": 1.0,
+        "heading_detection": null,
         "equation_structure": null
       }
     },
@@ -377,6 +444,16 @@
         "number_symbol_accuracy": null,
         "reading_order": 1.0,
         "heading_detection": null,
+        "equation_structure": null
+      }
+    },
+    "reader-titles-odp": {
+      "category": "documents",
+      "scores": {
+        "character_accuracy": 1.0,
+        "number_symbol_accuracy": null,
+        "reading_order": 1.0,
+        "heading_detection": 1.0,
         "equation_structure": null
       }
     },

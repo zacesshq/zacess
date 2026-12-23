@@ -19,6 +19,7 @@ import { openPasted, pasteImage, receiveClip } from "@/open/clip";
 import type { Entry } from "@/lib/library";
 import { sentenceFor, spotOf, translationHtml, translationOf, type Sides, type Spot } from "@/lib/bilingual";
 import { kindOf, MAX_BYTES, openFile, type Opened, type Progress } from "@/open";
+import { receiveFile } from "@/lib/launch";
 import { load, save } from "@/lib/storage";
 import { useTheme } from "@/lib/theme";
 import { useReadAloud } from "@/lib/useReadAloud";
@@ -228,6 +229,22 @@ export function useReaderSession(shown: (saved?: Entry) => void) {
     },
     [show, documentLanguage],
   );
+
+  const openLaunch = useEffectEvent(async (handle: FileSystemFileHandle) => {
+    // a file picked while the operating system is granting access takes precedence
+    const sequence = ++latest.current;
+    try {
+      const file = await handle.getFile();
+      if (sequence === latest.current) await open(file);
+    } catch (cause) {
+      if (sequence === latest.current) {
+        setProgress(null);
+        setError({ name: handle.name, cause });
+      }
+    }
+  });
+
+  useEffect(() => receiveFile(openLaunch), []);
 
   const cancelOpening = () => {
     latest.current++;

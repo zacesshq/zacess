@@ -14,5 +14,6 @@ it.each(["docx", "xlsx", "pptx", "odt", "ods", "odp"])("reads the %s chart in ta
   const tables = [...root.querySelectorAll("table")].filter((t) => t.caption?.textContent === "Weekly visits");
   expect(tables).toHaveLength(1);
   expect(tables[0].querySelectorAll('th[scope="col"]')).toHaveLength(2);
+  expect([...tables[0].querySelectorAll('th[scope="row"]')].map((cell) => cell.textContent)).toEqual(["North", "South"]);
   expect(sentencesOf(tables[0]).map((s) => s.spoken.trim())).toEqual(["Weekly visits", "Category", "Visits", "North", "24", "South", "37"]);
 });

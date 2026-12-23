@@ -77,6 +77,21 @@ fn heading_styles(xml: &str) -> Result<HashMap<String, u8>, String> {
     Ok(levels)
 }
 
+fn open_document_heading(p: roxmltree::Node<'_, '_>) -> Option<u8> {
+    if p.tag_name().name() == "h" {
+        let level = attr(p, "outline-level").and_then(|s| s.parse::<u8>().ok());
+        return Some(level.unwrap_or(1).clamp(1, 6));
+    }
+    // a slide title belongs to its frame. Nested lists and subtitles stay out of the outline
+    let text_box = p
+        .parent_element()
+        .filter(|n| n.tag_name().name() == "text-box")?;
+    let frame = text_box
+        .parent_element()
+        .filter(|n| n.tag_name().name() == "frame")?;
+    (attr(frame, "class") == Some("title")).then_some(1)
+}
+
 /// The heading level of a Word paragraph, by its own outline level or by its style.
 fn word_heading(p: roxmltree::Node<'_, '_>, styles: &HashMap<String, u8>) -> Option<u8> {
     let settings = p.children().find(|n| n.tag_name().name() == "pPr")?;
@@ -204,12 +219,9 @@ fn paragraphs(
             out.push_str(&object(p)?);
             continue;
         }
-        let title = if ppt {
-            places.in_title(p)
-        } else {
-            p.tag_name().name() == "h"
-        };
-        let level = if title {
+        let level = if !ppt {
+            open_document_heading(p)
+        } else if places.in_title(p) {
             Some(1)
         } else {
             word_heading(p, headings)
@@ -282,6 +294,29 @@ fn links(parts: &mut Parts<'_>, path: &str) -> Result<HashMap<String, String>, S
     relations(&parts.xml(&links)?, path)
 }
 
+fn embedded_pictures(
+    xml: &str,
+    targets: &HashMap<String, String>,
+    media: &mut Vec<String>,
+) -> Result<(), String> {
+    // repeated logos can reference the same picture thousands of times
+    let mut seen = HashSet::new();
+    for node in parse(xml)?.descendants() {
+        // a file carried over from an older Word keeps its pictures as VML
+        let id = match node.tag_name().name() {
+            "blip" => attr(node, "embed"),
+            "imagedata" => attr(node, "id"),
+            _ => None,
+        };
+        if let Some(path) = id.and_then(|id| targets.get(id))
+            && seen.insert(path)
+        {
+            media.push(path.clone());
+        }
+    }
+    Ok(())
+}
+
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen)]
 pub fn read_package(bytes: &[u8], ext: &str) -> Result<Package, String> {
     let mut parts = Parts {
@@ -299,6 +334,7 @@ pub fn read_package(bytes: &[u8], ext: &str) -> Result<Package, String> {
                 HashMap::new()
             };
             let targets = links(&mut parts, "word/document.xml")?;
+            embedded_pictures(&xml, &targets, &mut media)?;
             let mut diagrams = Diagrams::default();
             html = text(&xml, true, &styles, &mut |n| {
                 diagrams.read(&mut parts, &targets, n)
@@ -332,11 +368,7 @@ pub fn read_package(bytes: &[u8], ext: &str) -> Result<Package, String> {
                     diagrams.read(&mut parts, &targets, n)
                 })?);
                 chart::linked(&mut parts, path, &xml, &mut |_| vec![], &mut html)?;
-                for n in parse(&xml)?.descendants() {
-                    if let Some(target) = attr(n, "embed").and_then(|k| targets.get(k)) {
-                        media.push(target.clone())
-                    }
-                }
+                embedded_pictures(&xml, &targets, &mut media)?;
             }
         }
         "odt" | "odp" => {
@@ -565,6 +597,23 @@ fn mark_equations(xml: &str, equations: &mut Vec<String>) -> Result<String, Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_is_found_once_in_either_form_word_keeps_it() {
+        let xml = r#"<d xmlns:r="R"><blip r:embed="a"/><blip r:embed="a"/><imagedata r:id="b"/><imagedata r:id="gone"/><oleObject r:id="c"/></d>"#;
+        let targets = [
+            ("a", "word/media/new.png"),
+            ("b", "word/media/old.png"),
+            ("c", "word/embeddings/sheet.bin"),
+        ];
+        let targets = targets
+            .iter()
+            .map(|(id, path)| (id.to_string(), path.to_string()))
+            .collect();
+        let mut media = Vec::new();
+        embedded_pictures(xml, &targets, &mut media).unwrap();
+        assert_eq!(media, ["word/media/new.png", "word/media/old.png"]);
+    }
 
     #[test]
     fn marks_come_back_as_their_equations() {

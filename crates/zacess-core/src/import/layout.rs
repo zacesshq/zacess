@@ -697,6 +697,35 @@ const RELATIONS: &[char] = &[
     '=', '\u{2248}', '\u{2260}', '\u{2264}', '\u{2265}', '\u{221d}', '<', '>',
 ];
 
+// a scan can join a whole sum into one word. Restrict each term to a number or a
+// single variable with an optional coefficient to keep prose and links as text
+fn compact_equation(text: &str) -> bool {
+    let Some((left, right)) = text.split_once('=') else {
+        return false;
+    };
+    let operators = ['+', '-', '−', '*', '×', '/', '÷', '^'];
+    let expression = |side: &str| {
+        side.split(operators).all(|term| {
+            let term = term.trim();
+            let variable = term.trim_start_matches(|c: char| c.is_ascii_digit());
+            !term.is_empty()
+                && (variable.is_empty()
+                    || (variable.len() == 1 && variable.as_bytes()[0].is_ascii_alphabetic()))
+        })
+    };
+    // a letter beside two rising numbers, such as n=10-20, is a range far more often than a subtraction
+    let range = !left.contains(operators)
+        && right.split_once('-').is_some_and(|(from, to)| {
+            let number = |part: &str| part.trim().parse::<u32>().ok();
+            matches!((number(from), number(to)), (Some(from), Some(to)) if from < to)
+        });
+    !range
+        && text.contains(operators)
+        && text.bytes().any(|b| b.is_ascii_digit())
+        && expression(left)
+        && expression(right)
+}
+
 /// A short block that reads like an equation: a relation such as `=` and mostly symbols, numbers
 /// and single letters rather than words.
 fn is_equation(b: &Block, text: &str) -> bool {
@@ -705,7 +734,7 @@ fn is_equation(b: &Block, text: &str) -> bool {
     }
     let tokens: Vec<&str> = text.split_whitespace().collect();
     if tokens.len() < 3 {
-        return false;
+        return compact_equation(text);
     }
     let wordy = |t: &str| {
         let letters: String = t.chars().filter(|c| c.is_alphabetic()).collect();
@@ -852,6 +881,26 @@ mod tests {
                 other => format!("{other:?}"),
             })
             .collect()
+    }
+
+    #[test]
+    fn compact_equations_need_complete_terms_on_both_sides() {
+        for text in ["y=2x+1", "1+2=3", "x+1= 2", "8÷2=4", "x=20-5", "9-4=3+2"] {
+            assert!(compact_equation(text), "{text}");
+        }
+        for text in [
+            "page=1+2",
+            "x=3+",
+            "x==2+1",
+            "=2+1",
+            "a=b",
+            "q?x=2+1",
+            "3+4=1a2",
+            "n=10-20",
+            "T=2025-2026",
+        ] {
+            assert!(!compact_equation(text), "{text}");
+        }
     }
 
     #[test]

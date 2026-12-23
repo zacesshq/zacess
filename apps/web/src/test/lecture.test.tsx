@@ -1,4 +1,4 @@
-import { IDBFactory } from "fake-indexeddb";
+import { IDBFactory, IDBKeyRange, IDBObjectStore } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -6,6 +6,7 @@ import { defaultProfile, readingHtml, type OcrLineInput, type PageInput } from "
 import { chooseLocale, t, UserError } from "@/i18n";
 import { library } from "@/lib/library";
 import { FRAME_MS, grabFrame, type Frame, type KeptSlide, type Lecture, type Reading } from "@/lib/lecture";
+import { listLectures, readLecture, writeLecture } from "@/lib/lectures";
 import { readImage } from "@/open/image";
 import { languageName, type Language } from "@/open/languages";
 import { LecturePage } from "@/components/LecturePage";
@@ -121,6 +122,8 @@ function show(...names: string[]) {
 
 class Track extends EventTarget {
   readyState: MediaStreamTrackState = "live";
+  /** Set by the browser while a call or another app holds the camera. */
+  muted = false;
   readonly stop = vi.fn(() => { this.readyState = "ended"; });
 }
 
@@ -181,6 +184,20 @@ function listen() {
   return said;
 }
 
+/** The tab is hidden or the screen locks. */
+const hide = () => act(() => {
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+  document.dispatchEvent(new Event("visibilitychange"));
+});
+/** The page is put away for the back button, which comes before it counts as hidden. */
+const putAway = () => act(() => { window.dispatchEvent(new Event("pagehide")); });
+/** The person is back on the page. */
+const comeBack = () => act(() => {
+  delete (document as { hidden?: unknown }).hidden;
+  window.dispatchEvent(new Event("pageshow"));
+  document.dispatchEvent(new Event("visibilitychange"));
+});
+
 const verdict = () => screen.getByText(/^Picture \d+:/);
 const slideItem = (number: number) => screen.getByRole("heading", { level: 3, name: t("slideNumber", { number }) }).closest("li") as HTMLElement;
 
@@ -197,6 +214,8 @@ type Started = Awaited<ReturnType<typeof start>>;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  vi.stubGlobal("indexedDB", new IDBFactory());
+  vi.stubGlobal("IDBKeyRange", IDBKeyRange);
   queue.length = 0;
   asked.length = 0;
   shown = 0;
@@ -260,6 +279,8 @@ describe("the lecture page", () => {
     await tick(12);
     expect(said).toEqual([
       "Camera on. We will say when a new slide appears.",
+      // jsdom keeps no screen on. A person hears that once too
+      t("lectureScreenMaySleep"),
       "Slide 1 is new.",
       "Slide 2 is new.",
       "Slide 2 changed, step 2.",
@@ -362,7 +383,6 @@ describe("the lecture page", () => {
   });
 
   it("turns the camera back on rather than saving when Stop is pressed twice", async () => {
-    vi.stubGlobal("indexedDB", new IDBFactory());
     const { user, ask } = await start();
     show("A", "A");
     await tick(2);
@@ -377,11 +397,8 @@ describe("the lecture page", () => {
 
   it.each<[string, string, (page: Started) => unknown]>([
     ["the person goes to another page", "The camera stopped because you left this page.", (page) => page.change({ page: "home" })],
-    ["the tab is hidden", "The camera stopped because the page was hidden", () => act(() => {
-      Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
-      document.dispatchEvent(new Event("visibilitychange"));
-    })],
-    ["the page is put away", "The camera stopped because the page was hidden", () => act(() => { window.dispatchEvent(new Event("pagehide")); })],
+    ["the tab is hidden", "The camera stopped because the page was hidden", hide],
+    ["the page is put away", "The camera stopped because the page was hidden", putAway],
     ["the camera is taken away", "The camera stopped. It may have been disconnected", (page) => act(() => { page.track.dispatchEvent(new Event("ended")); })],
   ])("turns the camera off when %s", async (_, words, happen) => {
     const page = await start();
@@ -390,10 +407,77 @@ describe("the lecture page", () => {
     await happen(page);
     expect(page.track.stop).toHaveBeenCalled();
     expect(page.track.readyState).toBe("ended");
+    comeBack();
     page.change({ page: "lecture" });
     expect(screen.getByText(new RegExp(words.replace(".", "[.]")))).toBeVisible();
     expect(screen.getByRole("button", { name: "Start the camera again" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Stop the camera" })).toBeNull();
+  });
+
+  it.each([["hidden", hide], ["put away", putAway]])("says why the camera stopped once the person is back on a page that was %s", async (_, leave) => {
+    const said = listen();
+    await start();
+    show("A", "A");
+    await tick(2);
+    leave();
+    await settle();
+    // a screen reader says nothing for a page out of view. Words that came now would never be heard
+    expect(said).not.toContain(t("lectureHidden"));
+    comeBack();
+    await settle();
+    expect(screen.getByText(t("lectureHidden"))).toBeVisible();
+    // looking at another tab and back again does not say it twice
+    leave();
+    comeBack();
+    await settle();
+    expect(said.filter((words) => words === t("lectureHidden"))).toHaveLength(1);
+  });
+
+  it("judges nothing while a call or another app holds the camera and carries on when it comes back", async () => {
+    const said = listen();
+    const { user, track } = await start();
+    show("A", "A");
+    await tick(2);
+    const taken = vi.mocked(grabFrame).mock.calls.length;
+    track.muted = true;
+    show("A", "B1", "B1");
+    await tick(3);
+    // the last picture stays in the video. Judging it would say the same slide is still on screen
+    expect(grabFrame).toHaveBeenCalledTimes(taken);
+    expect(screen.getByText(t("cameraAway"))).toBeVisible();
+    expect(screen.queryByText(/^Picture \d+:/)).toBeNull();
+    expect(track.stop).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Stop the camera" })).toBeVisible();
+    expect(await axeViolations()).toEqual([]);
+    track.muted = false;
+    await tick(3);
+    expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(2);
+    expect(said.slice(-3)).toEqual([t("cameraAway"), t("cameraBack"), "Slide 2 is new."]);
+    expect(screen.getByText(/^Picture 5:/)).toBeVisible();
+    // a camera stopped while it was away starts again as usual
+    track.muted = true;
+    await tick();
+    await user.click(screen.getByRole("button", { name: "Stop the camera" }));
+    track.muted = false;
+    await user.click(screen.getByRole("button", { name: "Start the camera again" }));
+    await screen.findByRole("button", { name: "Stop the camera" });
+    expect(screen.queryByText(t("cameraAway"))).toBeNull();
+    show("A");
+    await tick();
+    expect(verdict()).toHaveTextContent("Picture 6:");
+  });
+
+  it("does not ask for the camera to be pointed at the projector while something else holds it", async () => {
+    const { track } = await start();
+    show("blank", "blank", "blank", "blank");
+    await tick(4);
+    track.muted = true;
+    await tick(6);
+    expect(screen.queryByText(t("lectureNoSlide"))).toBeNull();
+    track.muted = false;
+    show("blank");
+    await tick();
+    expect(screen.queryByText(t("lectureNoSlide"))).toBeNull();
   });
 
   it("turns off a camera the browser gives after the person has left the page", async () => {
@@ -412,10 +496,7 @@ describe("the lecture page", () => {
 
   it.each<[string, string, (change: (more: Partial<Props>) => void) => unknown]>([
     ["leaves the page", "The camera stopped because you left this page.", (change) => change({ page: "home" })],
-    ["hides the tab", "The camera stopped because the page was hidden", () => act(() => {
-      Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
-      document.dispatchEvent(new Event("visibilitychange"));
-    })],
+    ["hides the tab", "The camera stopped because the page was hidden", hide],
   ])("keeps the camera off when the person %s while its picture starts", async (_, words, happen) => {
     let interrupt: () => void = () => {};
     // a browser gives up on the picture with an AbortError once the stream is taken from the video
@@ -433,7 +514,7 @@ describe("the lecture page", () => {
     expect(track.stop).toHaveBeenCalledTimes(1);
     await act(async () => interrupt());
     await settle();
-    delete (document as { hidden?: unknown }).hidden;
+    comeBack();
     change({ page: "lecture" });
     expect(screen.queryByRole("button", { name: "Stop the camera" })).toBeNull();
     expect(screen.getByRole("button", { name: "Start the camera again" })).toBeVisible();
@@ -504,9 +585,27 @@ describe("the lecture page", () => {
     expect(release).toHaveBeenCalledTimes(1);
   });
 
-  it("says how to keep the screen on where the browser cannot", async () => {
+  it("says how to keep the screen on where the browser cannot and never repeats it", async () => {
+    const said = listen();
     await start();
     expect(await screen.findByText(/We cannot keep the screen on here/)).toBeVisible();
+    show("A", "A", "A", "blank", "A");
+    await tick(5);
+    expect(said.filter((words) => words === t("lectureScreenMaySleep"))).toHaveLength(1);
+  });
+
+  it("says so when the device takes the wake lock away while the camera is on", async () => {
+    const sentinel = Object.assign(new EventTarget(), { release: vi.fn(async () => {}) });
+    Object.defineProperty(navigator, "wakeLock", { configurable: true, value: { request: vi.fn(async () => sentinel) } });
+    const said = listen();
+    await start();
+    // a screen that is kept on is what a person expects. It is shown and not said
+    expect(await screen.findByText(t("lectureScreenAwake"))).toBeVisible();
+    expect(said).toEqual([t("lectureStarted")]);
+    act(() => { sentinel.dispatchEvent(new Event("release")); });
+    expect(screen.queryByText(t("lectureScreenAwake"))).toBeNull();
+    await settle();
+    expect(said).toEqual([t("lectureStarted"), t("lectureScreenMaySleep")]);
   });
 
   it("lets go of a wake lock the browser gives after the camera it was for has stopped", async () => {
@@ -584,7 +683,6 @@ describe("the lecture page", () => {
   });
 
   it("saves the lecture as one document with a page for each slide, by keyboard alone", async () => {
-    vi.stubGlobal("indexedDB", new IDBFactory());
     const user = userEvent.setup();
     const { track, stream } = camera();
     allow(async () => stream);
@@ -647,8 +745,21 @@ describe("the lecture page", () => {
     expect(screen.queryByRole("heading", { level: 2, name: "Slides" })).toBeNull();
   });
 
+  it.each([["may clear", false], ["promises to keep", true]])("says so when the browser %s the saved lecture", async (_, lasting) => {
+    Object.defineProperty(navigator, "storage", { configurable: true, value: { persist: async () => lasting } });
+    onTestFinished(() => { delete (navigator as { storage?: unknown }).storage; });
+    const said = listen();
+    const { user } = await start();
+    show("A", "A");
+    await tick(2);
+    await user.click(screen.getByRole("button", { name: "Stop the camera" }));
+    await user.click(screen.getByRole("button", { name: "Save to library" }));
+    await screen.findByRole("button", { name: "Read it in the reader" });
+    await settle();
+    expect(said.filter((words) => words === t("libraryTemporary"))).toHaveLength(lasting ? 0 : 1);
+  });
+
   it("saves the lecture once when Save is pressed again while it is saving", async () => {
-    vi.stubGlobal("indexedDB", new IDBFactory());
     let finish = () => {};
     vi.mocked(readImage).mockImplementationOnce((picture) => new Promise((resolve) => {
       finish = () => resolve(recognised(labels.get(picture as Blob)!));
@@ -669,7 +780,6 @@ describe("the lecture page", () => {
   });
 
   it("tries a slide whose text could not be read again when the lecture is saved", async () => {
-    vi.stubGlobal("indexedDB", new IDBFactory());
     vi.mocked(readImage).mockRejectedValueOnce(new UserError("ocrFailed"));
     const { user } = await start();
     show("A", "A");
@@ -698,7 +808,6 @@ describe("the lecture page", () => {
   });
 
   it("has no accessibility problems before, during and after a lecture", async () => {
-    vi.stubGlobal("indexedDB", new IDBFactory());
     lecturePage().unmount();
     lecturePage();
     expect(await axeViolations()).toEqual([]);
@@ -739,7 +848,6 @@ describe("the lecture page", () => {
   });
 
   it("keeps each slide in the language it was read in and saves the lecture in the one most were read in", async () => {
-    vi.stubGlobal("indexedDB", new IDBFactory());
     const { user, change } = await start({ language: "ar" });
     show("A", "A", "B1", "B1");
     await tick(4);
@@ -758,6 +866,138 @@ describe("the lecture page", () => {
     await user.click(screen.getByRole("button", { name: "Save to library" }));
     await screen.findByRole("button", { name: "Read it in the reader" });
     expect((await library())[0].language).toBe("ar");
+  });
+});
+
+describe("a lecture that was cut off", () => {
+  /** A lecture of two slides whose tab is closed before it is saved. */
+  async function cutOff() {
+    const { user, unmount } = await start();
+    show("A", "A", "B1", "B1");
+    await tick(4);
+    await settle();
+    unmount();
+    const [row] = await listLectures();
+    expect((await readLecture(row.id))?.slides.map((slide) => slide.text !== null)).toEqual([true, true]);
+    return { user, row };
+  }
+  const carryOn = (name: string) => screen.findByRole("button", { name: `Carry on with ${name}` });
+
+  it("is given back with its pictures and text, knows its slides and is saved once", async () => {
+    const { user, row } = await cutOff();
+    expect(row).toMatchObject({ slides: 2, frames: 4, name: expect.stringMatching(/^Lecture /) });
+    lecturePage();
+    const button = await carryOn(row.name);
+    expect(screen.getByText(/^2 slides, started /)).toBeVisible();
+    expect(await axeViolations(document.body)).toEqual([]);
+    await user.click(button);
+    expect(await screen.findByRole("button", { name: "Start the camera again" })).toHaveFocus();
+    expect(screen.getByText(t("lectureOpened"))).toBeVisible();
+    expect(within(slideItem(1)).getByText("Fourier series")).toBeVisible();
+    expect(await within(slideItem(2)).findByRole("img")).toBeVisible();
+    // the slides are known again: the first is a return and the diagram is the third
+    await user.click(screen.getByRole("button", { name: "Start the camera again" }));
+    await screen.findByRole("button", { name: "Stop the camera" });
+    show("A");
+    await tick();
+    expect(verdict()).toHaveTextContent("Picture 5: back to slide 1.");
+    show("C", "C");
+    await tick(2);
+    expect(verdict()).toHaveTextContent("Picture 7: a new slide, slide 3.");
+    await user.click(screen.getByRole("button", { name: "Stop the camera" }));
+    await user.click(screen.getByRole("button", { name: "Save to library" }));
+    await screen.findByRole("button", { name: "Read it in the reader" });
+    const saved = await library();
+    expect(saved.map(({ id, name }) => [id, name])).toEqual([[row.id, row.name]]);
+    expect(readingHtml(saved[0].document, defaultProfile()).match(/zc-page-break/g)).toHaveLength(3);
+    expect(await listLectures()).toEqual([]);
+    expect(await readLecture(row.id)).toBeNull();
+    // text that was read before the tab closed is not read again
+    expect(readImage).toHaveBeenCalledTimes(3);
+  });
+
+  it("is removed only once that is confirmed, by keyboard alone", async () => {
+    const { user, row } = await cutOff();
+    lecturePage();
+    (await carryOn(row.name)).focus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: `Remove ${row.name}` })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("button", { name: "Keep it" })).toHaveFocus();
+    expect(await axeViolations(document.body)).toEqual([]);
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(screen.getByRole("button", { name: `Remove ${row.name}` })).toHaveFocus());
+    expect(await listLectures()).toHaveLength(1);
+    await user.keyboard("{Enter}");
+    await user.tab();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+    expect(screen.getByText("Lecture removed.")).toBeVisible();
+    await settle();
+    expect(await listLectures()).toEqual([]);
+    expect(screen.queryByRole("heading", { name: "Lectures not saved yet" })).toBeNull();
+  });
+
+  it("can still be saved when an older version of the app kept it", async () => {
+    const { user, row } = await cutOff();
+    await writeLecture({ row: { ...row, session: row.session.replace(/"schema_version":\d+/, '"schema_version":1') }, slides: [], looks: [] });
+    lecturePage();
+    await user.click(await carryOn(row.name));
+    expect(await screen.findByRole("button", { name: "Save to library" })).toHaveFocus();
+    expect(screen.getByText(t("lectureOnlySave"))).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Start the camera again" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Save to library" }));
+    await screen.findByRole("button", { name: "Read it in the reader" });
+    expect(readingHtml((await library())[0].document, defaultProfile())).toContain("Natural response");
+    expect(await listLectures()).toEqual([]);
+  });
+
+  it("is not offered again once it is in the library", async () => {
+    const { row } = await cutOff();
+    // the tab closed after the lecture went into the library and before it was let go
+    const document_ = actual.lectureDocument(row.name, [recognised("A")], false);
+    await library({ put: [{ version: 2, revision: 0, id: row.id, name: row.name, document: document_, profile: defaultProfile(), language: "en-GB", place: { block: 0, part: 0 } }] });
+    lecturePage();
+    await settle();
+    expect(await listLectures()).toEqual([]);
+    expect(screen.queryByRole("button", { name: `Carry on with ${row.name}` })).toBeNull();
+  });
+
+  it("is left alone while another tab has it open", async () => {
+    const { row } = await cutOff();
+    const query = vi.fn(async () => ({ held: [{ name: `zacess-lecture-${row.id}` }] }));
+    const before = Object.getOwnPropertyDescriptor(navigator, "locks");
+    Object.defineProperty(navigator, "locks", { configurable: true, value: { query, request: vi.fn() } });
+    onTestFinished(() => {
+      if (before) Object.defineProperty(navigator, "locks", before);
+      else delete (navigator as { locks?: unknown }).locks;
+    });
+    lecturePage();
+    await settle();
+    expect(query).toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: `Carry on with ${row.name}` })).toBeNull();
+    expect(await listLectures()).toHaveLength(1);
+  });
+
+  it("says once that there is no space to keep it, goes on and can be saved when there is", async () => {
+    const said = listen();
+    const put = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
+      throw new DOMException("full for the test", "QuotaExceededError");
+    });
+    const { user } = await start();
+    show("A", "A", "B1", "B1", "C", "C");
+    await tick(6);
+    expect(said.filter((words) => words === t("lectureNoSpace"))).toHaveLength(1);
+    expect(screen.getByText("3 slides so far.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Stop the camera" }));
+    await user.click(screen.getByRole("button", { name: "Save to library" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(t("storageFull"));
+    expect(screen.getByText("3 slides so far.")).toBeVisible();
+    put.mockRestore();
+    await user.click(screen.getByRole("button", { name: "Save to library" }));
+    await screen.findByRole("button", { name: "Read it in the reader" });
+    expect(screen.queryByText(t("lectureNoSpace"))).toBeNull();
+    expect(readingHtml((await library())[0].document, defaultProfile()).match(/zc-page-break/g)).toHaveLength(3);
   });
 });
 
@@ -810,11 +1050,12 @@ describe("taking a frame", () => {
   });
 
   it.each([
-    [1920, 1080, [1920, 1080], [640, 360]],
-    [1280, 720, [1280, 720], [640, 360]],
-    [4032, 3024, [1920, 1440], [640, 480]],
+    [1920, 1080, [1920, 1080], [1280, 720]],
+    [1080, 1920, [1080, 1920], [720, 1280]],
+    [1280, 720, [1280, 720], [1280, 720]],
+    [4032, 3024, [1920, 1440], [1280, 960]],
     [640, 480, [640, 480], [640, 480]],
-  ])("keeps a %ix%i frame at the kept size and measures it at the core's size", (width, height, kept, judged) => {
+  ])("keeps a %ix%i frame at the kept size and judges it at the core's size", (width, height, kept, judged) => {
     const { full, small, drawn, options } = canvases();
     const source = video(width, height);
     const frame = actual.grabFrame(source, { full, small })!;
@@ -871,6 +1112,28 @@ describe("a lecture", () => {
     // one picture for each state a slide was in: A, B1, B2 and C
     expect(made).toBe(4);
     for (const slide of lecture.slides()) expect(lecture.picture(slide.file)).toBeDefined();
+    lecture.free();
+  });
+
+  it("carries on with the same slides when the phone is turned", () => {
+    const lecture = new actual.Lecture();
+    // the same view with more wall above and below, as a phone on its end gives it
+    const onEnd = (name: string): Frame => {
+      const { width, height, data } = draw(LOOKS[name]);
+      const taller = new Uint8ClampedArray(width * 480 * 4).fill(45);
+      for (let i = 3; i < taller.length; i += 4) taller[i] = 255;
+      taller.set(data, width * 120 * 4);
+      expect(height).toBeLessThan(360);
+      return { pixels: { width, height: 480, data: taller }, width: 1080, height: 1920, picture: async () => new Blob([name]) };
+    };
+    take(lecture, "A");
+    expect(take(lecture, "A").event).toMatchObject({ outcome: "new_slide", slide: 1 });
+    expect(lecture.take(onEnd("A"))).toMatchObject({ outcome: "duplicate", slide: 1 });
+    lecture.take(onEnd("B1"));
+    expect(lecture.take(onEnd("B1"))).toMatchObject({ outcome: "new_slide", slide: 2 });
+    expect(take(lecture, "A").event).toMatchObject({ outcome: "revisit", slide: 1 });
+    // the picture is kept the way the phone was held
+    expect(lecture.picture(lecture.slides()[1].file)).toMatchObject({ width: 1080, height: 1920 });
     lecture.free();
   });
 

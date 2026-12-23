@@ -84,23 +84,36 @@ impl Frame {
     }
 
     fn grey_from_rgba(width: usize, height: usize, rgba: &[u8]) -> Frame {
+        Frame::from_colours(width, height, rgba, |r, g, b| {
+            0.2126 * f32::from(r) + 0.7152 * f32::from(g) + 0.0722 * f32::from(b)
+        })
+    }
+
+    /// The brightest colour of each pixel of RGBA bytes. To the eye a blue title bar can be as dark
+    /// as the wall round the slide, though a projector always adds light in some colour. `rgba`
+    /// must hold four bytes per pixel.
+    pub(super) fn light_from_rgba(width: usize, height: usize, rgba: &[u8]) -> Frame {
+        Frame::from_colours(width, height, rgba, |r, g, b| f32::from(r.max(g).max(b)))
+    }
+
+    /// One brightness per pixel, with transparency laid on white.
+    fn from_colours(
+        width: usize,
+        height: usize,
+        rgba: &[u8],
+        brightness: impl Fn(u8, u8, u8) -> f32,
+    ) -> Frame {
         let (cells, _) = rgba.as_chunks::<4>();
         let pixels = cells
             .iter()
             .map(|&[r, g, b, a]| {
-                let luma = 0.2126 * r as f32 + 0.7152 * g as f32 + 0.0722 * b as f32;
-                let alpha = a as f32 / 255.0;
-                (luma * alpha + 255.0 * (1.0 - alpha))
-                    .round()
-                    .clamp(0.0, 255.0) as u8
+                let alpha = f32::from(a) / 255.0;
+                // half is added and the rest cut off, since a browser has no instruction that
+                // rounds like this and a call for every pixel of a camera frame is slow
+                (brightness(r, g, b) * alpha + 255.0 * (1.0 - alpha) + 0.5) as u8
             })
             .collect();
-        Frame {
-            width,
-            height,
-            pixels,
-            scale: 1,
-        }
+        Frame::new(width, height, pixels)
     }
 
     pub fn new(width: usize, height: usize, pixels: Vec<u8>) -> Frame {
@@ -124,9 +137,12 @@ impl Frame {
     /// Shrinks by a whole number so the longer side is at most `max_side`, averaging each cell.
     /// A frame already small enough is returned as it is.
     pub fn shrunk_to(&self, max_side: usize) -> Frame {
-        let longer = self.width.max(self.height);
-        let factor = longer.div_ceil(max_side.max(1)).max(1);
-        if factor == 1 {
+        self.shrunk_by(self.width.max(self.height).div_ceil(max_side.max(1)))
+    }
+
+    /// Shrinks each side by a whole number, averaging each cell.
+    pub fn shrunk_by(&self, factor: usize) -> Frame {
+        if factor <= 1 {
             return self.clone();
         }
         // a very narrow frame keeps at least one row or column, averaged over what is there
@@ -248,68 +264,6 @@ impl Frame {
         var.sqrt() as f32
     }
 
-    /// Where the frame has structure, whatever its colours: pixels at an edge, after a light blur
-    /// has taken the camera noise out. A light slide and a dark one both show their text, their
-    /// diagrams. A wall with noise shows nothing. Lines that run down more than three fifths
-    /// of the frame, such as the edge of the projection, are left out. The mask is `pool` times
-    /// smaller than the frame in each direction, a cell being set when any pixel in it is, so
-    /// the strokes of a line of text run together into a solid band.
-    pub fn content_mask(&self, edge_floor: f32, pool: usize) -> InkMask {
-        let pool = pool.max(1);
-        let (w, h) = (self.width, self.height);
-        if w < 4 || h < 4 {
-            return InkMask::new(1, 1, vec![false]);
-        }
-        let integral = self.integral();
-        let stride = w + 1;
-        let blurred: Vec<f32> = (0..w * h)
-            .map(|i| {
-                let (x, y) = (i % w, i / w);
-                let (x0, x1) = (x.saturating_sub(1), (x + 2).min(w));
-                let (y0, y1) = (y.saturating_sub(1), (y + 2).min(h));
-                let sum = integral[y1 * stride + x1] + integral[y0 * stride + x0]
-                    - integral[y0 * stride + x1]
-                    - integral[y1 * stride + x0];
-                sum as f32 / ((x1 - x0) * (y1 - y0)) as f32
-            })
-            .collect();
-        let (mw, mh) = ((w / pool).max(1), (h / pool).max(1));
-        let mut bits = vec![false; mw * mh];
-        for y in 1..h - 1 {
-            for x in 1..w - 1 {
-                let gx = (blurred[y * w + x + 1] - blurred[y * w + x - 1]).abs();
-                let gy = (blurred[(y + 1) * w + x] - blurred[(y - 1) * w + x]).abs();
-                if gx + gy > edge_floor && x / pool < mw && y / pool < mh {
-                    bits[(y / pool) * mw + x / pool] = true;
-                }
-            }
-        }
-        // the edge of the projection and of the screen run down most of the frame and would
-        // join every line of text into one band, so tall straight lines are cleared. A rule
-        // across the frame is a band of its own and does no harm. Clearing is skipped when tall
-        // columns cover over half the width, as on a photograph or a dense texture, where
-        // clearing them would leave nothing to compare
-        if mh >= 10 {
-            let mut column = vec![0usize; mw];
-            for y in 0..mh {
-                for x in 0..mw {
-                    if bits[y * mw + x] {
-                        column[x] += 1;
-                    }
-                }
-            }
-            let tall: Vec<usize> = (0..mw).filter(|&x| column[x] * 10 > mh * 6).collect();
-            if tall.len() * 2 <= mw {
-                for x in tall {
-                    for y in 0..mh {
-                        bits[y * mw + x] = false;
-                    }
-                }
-            }
-        }
-        InkMask::new(mw, mh, bits)
-    }
-
     /// The board behind the ink: the brightest value within `radius` of each pixel. A shadow or
     /// a lighting gradient changes slowly, so it survives into the background and can be divided
     /// out, while ink strokes are thin and do not.
@@ -358,7 +312,7 @@ fn max_filter(
 }
 
 /// Grows a set of flags by `radius` in every direction.
-fn dilate(flags: &[bool], width: usize, height: usize, radius: usize) -> Vec<bool> {
+pub(super) fn dilate(flags: &[bool], width: usize, height: usize, radius: usize) -> Vec<bool> {
     let bytes: Vec<u8> = flags.iter().map(|&f| if f { 255 } else { 0 }).collect();
     let rows = max_filter(&bytes, width, height, radius, true);
     max_filter(&rows, width, height, radius, false)
@@ -606,32 +560,11 @@ mod tests {
     }
 
     #[test]
-    fn a_dense_frame_keeps_its_content_and_a_lone_tall_line_is_cleared() {
-        // a lone vertical edge down a quiet frame is the edge of the projection
-        let mut line = vec![200u8; 200 * 100];
-        for y in 0..100 {
-            for x in 100..104 {
-                line[y * 200 + x] = 20;
-            }
-        }
-        let mask = Frame::new(200, 100, line).content_mask(10.0, 2);
-        assert_eq!(mask.count(), 0, "the edge was cleared");
-        // stripes down the whole frame are all tall lines so clearing them would leave nothing
-        let mut stripes = vec![200u8; 200 * 100];
-        for y in 0..100 {
-            for x in 0..200 {
-                if (x / 4) % 2 == 0 {
-                    stripes[y * 200 + x] = 20;
-                }
-            }
-        }
-        let mask = Frame::new(200, 100, stripes).content_mask(10.0, 2);
-        assert!(mask.count() > 500, "{}", mask.count());
+    fn a_grid_laid_over_a_single_pixel_still_has_a_mean_in_every_cell() {
+        let one = Frame::new(1, 1, vec![9]);
         assert_eq!(
-            Frame::new(1, 1, vec![9])
-                .grid_means(&[0, 0, 0, 9], (0, 0, 1, 1), 2, 2)
-                .len(),
-            4
+            one.grid_means(&one.integral(), (0, 0, 1, 1), 2, 2),
+            [9.0; 4]
         );
     }
 
@@ -647,6 +580,18 @@ mod tests {
         let frame = Frame::from_image(&DynamicImage::ImageRgba8(image));
         assert_eq!(frame.pixels, vec![255, 0, 255, 127]);
         assert_eq!(handed_over, frame);
+    }
+
+    #[test]
+    fn the_light_of_a_pixel_is_its_brightest_colour() {
+        // a deep blue, a dark red, the same red half see-through and nothing at all
+        let rgba = [
+            20, 50, 160, 255, 120, 10, 10, 255, 120, 10, 10, 128, 0, 0, 0, 0,
+        ];
+        let light = Frame::light_from_rgba(4, 1, &rgba);
+        assert_eq!(light.pixels, [160, 120, 187, 255]);
+        let grey = Frame::from_rgba(4, 1, &rgba).unwrap();
+        assert!(grey.pixels[0] < 60, "blue is dark to the eye");
     }
 
     #[test]

@@ -153,6 +153,15 @@ export class LectureSlides {
     this.#inner = new wasm.LectureSlides(settings ? JSON.stringify(settings) : "");
   }
 
+  /** A lecture as `save` left it. Each step then needs its look given back. Throws when it cannot be read. */
+  static restore(saved: string): LectureSlides {
+    const inner = wasm.LectureSlides.restore("", saved);
+    const lecture = new LectureSlides();
+    lecture.#inner?.free();
+    lecture.#inner = inner;
+    return lecture;
+  }
+
   #open(): wasm.LectureSlides {
     if (!this.#inner) throw new Error("The lecture has been closed");
     return this.#inner;
@@ -160,8 +169,8 @@ export class LectureSlides {
 
   /**
    * Judges one frame. `frame` is what `CanvasRenderingContext2D.getImageData` returns; `name` is
-   * kept as the step's file name; `takenAt` is when it was taken. Every frame must have the size
-   * of the first, so the page keeps one canvas size for the whole lecture.
+   * kept as the step's file name; `takenAt` is when it was taken. The size may change part way
+   * through, as when a phone is turned.
    */
   pushFrame(name: string, frame: Pick<ImageData, "width" | "height" | "data">, takenAt: Date = new Date()): SlideEvent {
     const bytes = new Uint8Array(frame.data.buffer, frame.data.byteOffset, frame.data.byteLength);
@@ -171,6 +180,24 @@ export class LectureSlides {
   /** Ends the lecture and keeps a change still waiting for confirmation. Returns what that did. */
   finish(): SlideEvent[] {
     return JSON.parse(this.#open().finish()) as SlideEvent[];
+  }
+
+  /**
+   * The slides so far as text to store, without a change still being checked. It holds 64-bit numbers
+   * that JSON.parse would round. It is only ever given back to `restore`.
+   */
+  save(): string {
+    return this.#open().save();
+  }
+
+  /** What a step looks like to the core, to store beside it. Empty for a step it does not have. */
+  look(step: number): Uint8Array {
+    return this.#open().look(step);
+  }
+
+  /** Gives a step of a restored lecture its look back. Without it the step is known by its hash alone. */
+  giveLook(step: number, look: Uint8Array): boolean {
+    return this.#open().giveLook(step, look);
   }
 
   state(): LectureState {

@@ -205,7 +205,7 @@ async function exercise(engine) {
     assert.ok(await apply.isDisabled());
     await page.waitForFunction(start => document.querySelector('[role="timer"]')?.innerText !== start,start);
     await button(page,"Stop and save").press("Enter");
-    await page.getByText("Recording saved.",{exact:true}).waitFor();
+    await page.getByText(/^Recording saved\./).waitFor();
     assert.equal(await page.evaluate(async () => !!(await navigator.serviceWorker.ready).waiting),true);
     await apply.press("Enter");
     await page.getByText(/Close the other reader tabs/).waitFor();

@@ -1,0 +1,26 @@
+{
+  "name": "reader-outline-odt",
+  "category": "documents",
+  "file": "outline.odt",
+  "has_text_layer": true,
+  "pages": 1,
+  "blocks": [
+    {
+      "page": 1,
+      "type": "heading",
+      "level": 1,
+      "text": "Circuit notes"
+    },
+    {
+      "page": 1,
+      "type": "heading",
+      "level": 2,
+      "text": "Practical"
+    },
+    {
+      "page": 1,
+      "type": "paragraph",
+      "text": "Measure the voltage"
+    }
+  ]
+}

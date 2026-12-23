@@ -3,13 +3,17 @@ import { BookOpenText, Camera, Eye, EyeOff, Plus, Save, Square } from "lucide-re
 import { defaultProfile, readingCss, type ReadingProfile, type SlideEvent } from "@/core";
 import { locale, reason, t, UserError, type MessageKey } from "@/i18n";
 import { library, storageError, type Entry } from "@/lib/library";
+import { cutOffLectures, holdLecture, LectureKeeper, readLecture, removeLecture, type StoredLecture } from "@/lib/lectures";
+import { failureOf } from "@/lib/recordings";
 import {
   closeCamera, FRAME_MS, grabFrame, Lecture, lectureDocument, lectureLanguage, lecturePages, openCamera, SlideReader, slideHtml,
   type Canvases, type KeptSlide, type Reading,
 } from "@/lib/lecture";
 import type { Route } from "@/lib/usePages";
+import { useSeen } from "@/lib/useSeen";
 import { languageName, languages, type Language } from "@/open/languages";
 import { Button } from "./ui/button";
+import { CutOffLectures } from "./CutOffLectures";
 import { ErrorMessage } from "./ErrorMessage";
 import { PageLink } from "./Shell";
 
@@ -77,12 +81,12 @@ export function LecturePage({ page, profile, language, go, touch, open }: Props)
   const stream = useRef<MediaStream | null>(null);
   const lecture = useRef<Lecture | null>(null);
   const reader = useRef<SlideReader | null>(null);
+  const keeper = useRef<LectureKeeper | null>(null);
   const canvases = useRef<Canvases | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const lock = useRef<WakeLockSentinel | null>(null);
   // counts the starts, so a camera granted after the person moved on is closed at once
   const starting = useRef(0);
-  const name = useRef("");
   const here = useRef(page);
   here.current = page;
   const wording = useRef(language);
@@ -91,7 +95,9 @@ export function LecturePage({ page, profile, language, go, touch, open }: Props)
   const pressed = useRef(false);
   const first = useRef<HTMLButtonElement>(null);
   const controls = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const pictures = useRef(new Map<string, string>());
+  const taken = useRef(false);
 
   const [status, setStatus] = useState<Status>("idle");
   const [frame, setFrame] = useState<{ number: number; event: SlideEvent } | null>(null);
@@ -99,12 +105,29 @@ export function LecturePage({ page, profile, language, go, touch, open }: Props)
   const [current, setCurrent] = useState<number | null>(null);
   const [said, setSaid] = useState<Said | null>(null);
   const [empty, setEmpty] = useState(0);
+  const [away, setAway] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [awake, setAwake] = useState<boolean | null>(null);
   const [shown, setShown] = useState(true);
   const [readings, setReadings] = useState<ReadonlyMap<number, Reading>>(new Map());
   const [saved, setSaved] = useState<{ row: Entry; lasting: boolean } | null>(null);
+  // what stopped the lecture being written down as it goes
+  const [unkept, setUnkept] = useState<unknown>(null);
+  const [cut, setCut] = useState<StoredLecture[]>([]);
   const [, redraw] = useState(0);
+
+  /** Puts a lecture on the page, new or stored. */
+  const begin = (session: Lecture, about: LectureKeeper["about"], release: () => void) => {
+    const slideReader = new SlideReader(session, readSlide, () => wording.current, () => {
+      if (reader.current !== slideReader) return;
+      setReadings(new Map(slideReader.readings));
+      keeper.current?.changed();
+    });
+    lecture.current = session;
+    reader.current = slideReader;
+    keeper.current = new LectureKeeper(session, slideReader.readings, about, release, setUnkept);
+    return slideReader;
+  };
 
   const settle = (session: Lecture, events: SlideEvent[]) => {
     const next = session.slides();
@@ -114,12 +137,25 @@ export function LecturePage({ page, profile, language, go, touch, open }: Props)
       const slide = next.find((item) => item.id === event.slide);
       if (slide) reader.current?.want(slide);
     }
+    // a repeat changes nothing worth a write, which leaves a slide that stays up at no cost to the device
+    if (events.some((event) => announcement(event) || (event.outcome === "duplicate" && event.clearer))) keeper.current?.changed();
   };
 
   const tick = () => {
     const session = lecture.current;
     const source = video.current;
     if (!session || !source || session.finished) return;
+    // a call or another app can hold the camera without ending it. The video keeps its last picture then,
+    // which would be judged as the same slide for as long as the camera is away
+    const muted = stream.current?.getVideoTracks().some((track) => track.muted) ?? false;
+    if (muted !== taken.current) {
+      setAway(taken.current = muted);
+      setEmpty(0);
+      setSaid({ key: muted ? "cameraAway" : "cameraBack" });
+      // an iPhone can pause the video along with the camera
+      if (!muted) void Promise.resolve(source.play()).catch(() => {});
+    }
+    if (muted) return;
     try {
       const grabbed = grabFrame(source, canvases.current ??= { full: document.createElement("canvas"), small: document.createElement("canvas") });
       if (!grabbed) return;
@@ -150,6 +186,7 @@ export function LecturePage({ page, profile, language, go, touch, open }: Props)
     void held?.release().catch(() => {});
     setAwake(null);
     setEmpty(0);
+    setAway(taken.current = false);
     setStatus((was) => (was === "on" || was === "starting" ? (lecture.current ? "stopped" : "idle") : was));
     if (why && had) setSaid({ key: why });
     // the button that had the focus goes with the camera, so the focus goes to the one that replaces it
@@ -189,13 +226,13 @@ export function LecturePage({ page, profile, language, go, touch, open }: Props)
       // a camera taken away stops the lecture, even while its picture is still starting
       for (const track of camera.getVideoTracks()) track.addEventListener("ended", () => stopRef.current("cameraGone"));
       if (!lecture.current) {
-        const session = new Lecture();
-        const slideReader = new SlideReader(session, readSlide, () => wording.current, () => {
-          if (reader.current === slideReader) setReadings(new Map(slideReader.readings));
-        });
-        lecture.current = session;
-        reader.current = slideReader;
-        name.current = t("lectureName", { date: new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(Date.now()) });
+        const id = crypto.randomUUID();
+        const startedAt = Date.now();
+        // nobody else knows a new lecture. There is no need to wait for the hold on it
+        const held = holdLecture(id).catch(() => null);
+        begin(new Lecture(), {
+          id, startedAt, name: t("lectureName", { date: new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(startedAt) }),
+        }, () => void held.then((release) => release?.()));
       }
       const element = video.current!;
       element.srcObject = camera;
@@ -217,7 +254,9 @@ export function LecturePage({ page, profile, language, go, touch, open }: Props)
   async function keep() {
     const session = lecture.current;
     const slideReader = reader.current;
-    if (!session || !slideReader) return;
+    const kept = keeper.current;
+    if (!session || !slideReader || !kept) return;
+    const { id, name } = kept.about;
     pressed.current = true;
     setStatus("saving");
     setError(null);
@@ -228,17 +267,21 @@ export function LecturePage({ page, profile, language, go, touch, open }: Props)
     await slideReader.idle();
     try {
       const language = lectureLanguage(session, slideReader.readings, wording.current);
-      const document_ = lectureDocument(name.current, lecturePages(session, slideReader.readings), languages[language].dir === "rtl");
+      const document_ = lectureDocument(name, lecturePages(session, slideReader.readings), languages[language].dir === "rtl");
       const row: Entry = {
-        version: 2, revision: 0, id: crypto.randomUUID(), name: name.current, document: document_, profile,
+        version: 2, revision: 0, id, name, document: document_, profile,
         language, place: { block: 0, part: 0 }, lastOpened: Date.now(),
       };
       const lasting = navigator.storage?.persist?.().catch(() => false);
-      const rows = await library({ put: [row] });
+      // a try that failed after this point has put the lecture in the library already
+      const rows = await library({ put: [row], skipped: { count: 0 } });
+      // one that cannot be removed now is removed when the page next looks for lectures that were cut off
+      await kept.remove().catch(() => {});
+      setUnkept(null);
       await touch({ opened: row.id });
       setSaved({ row: rows.find((item) => item.id === row.id) ?? row, lasting: (await lasting) ?? false });
       setStatus("saved");
-      setSaid({ key: "lectureSaved", values: { name: name.current } });
+      setSaid({ key: "lectureSaved", values: { name } });
     } catch (cause) {
       setStatus("stopped");
       setSaid(null);
@@ -246,9 +289,57 @@ export function LecturePage({ page, profile, language, go, touch, open }: Props)
     }
   }
 
+  /** Opens a lecture that was cut off, with the camera off. */
+  async function carryOn(row: StoredLecture) {
+    setError(null);
+    // the person may start a new lecture or leave the page while the stored one is read
+    const token = starting.current;
+    try {
+      const release = await holdLecture(row.id);
+      if (!release) {
+        setSaid({ key: "lectureElsewhere" });
+        return void look();
+      }
+      const stored = await readLecture(row.id);
+      if (!stored || lecture.current || token !== starting.current) {
+        release();
+        return void look();
+      }
+      const session = new Lecture(stored);
+      const slideReader = begin(session, { id: row.id, name: row.name, startedAt: row.startedAt }, release);
+      for (const { id, step, text } of stored.slides) if (text) slideReader.readings.set(id, { step, state: "read", ...text });
+      setReadings(new Map(slideReader.readings));
+      setSlides(session.slides());
+      for (const slide of session.slides()) slideReader.want(slide);
+      pressed.current = true;
+      setStatus("stopped");
+      setSaid({ key: session.closed ? "lectureOnlySave" : "lectureOpened" });
+    } catch (cause) {
+      setError(storageError(cause));
+    }
+  }
+
+  /** Looks for lectures that were cut off. */
+  async function look() {
+    try {
+      const rows = await cutOffLectures();
+      // a tab that closed between saving a lecture and letting it go leaves one that is in the library already
+      const saved = new Set(rows.length ? (await library()).map((row) => row.id) : []);
+      for (const row of rows) if (saved.has(row.id)) await removeLecture(row.id);
+      setCut(rows.filter((row) => !saved.has(row.id)));
+    } catch {
+      // a browser that stores nothing has no lecture to give back
+      setCut([]);
+    }
+  }
+  const lookRef = useRef(look);
+  lookRef.current = look;
+
   function fresh() {
     pressed.current = true;
     reader.current = null;
+    keeper.current?.close();
+    keeper.current = null;
     lecture.current?.free();
     lecture.current = null;
     for (const url of pictures.current.values()) URL.revokeObjectURL(url);
@@ -262,6 +353,10 @@ export function LecturePage({ page, profile, language, go, touch, open }: Props)
     setError(null);
     setStatus("idle");
   }
+
+  useEffect(() => {
+    if (page === "lecture" && status === "idle" && !lecture.current) void lookRef.current();
+  }, [page, status]);
 
   // the camera stops when the person goes to another page of the app
   useEffect(() => {
@@ -283,6 +378,8 @@ export function LecturePage({ page, profile, language, go, touch, open }: Props)
   useEffect(() => () => {
     stopRef.current(null);
     reader.current = null;
+    keeper.current?.close();
+    keeper.current = null;
     lecture.current?.free();
     lecture.current = null;
     for (const url of pictures.current.values()) URL.revokeObjectURL(url);
@@ -309,7 +406,7 @@ export function LecturePage({ page, profile, language, go, touch, open }: Props)
     return () => { live = false; };
   }, [slides]);
 
-  // a lecture not yet saved would be lost with the tab, so the browser asks first
+  // closing the tab stops a lecture not yet saved. The browser asks first
   const unsaved = slides.length > 0 && status !== "saved";
   useEffect(() => {
     if (!unsaved) return;
@@ -334,6 +431,8 @@ export function LecturePage({ page, profile, language, go, touch, open }: Props)
   const onScreen = live ? slides.find((slide) => slide.id === current) : undefined;
   // named in the language the recogniser could not load for, which may not be the one chosen now
   const missing = [...readings.values()].find((reading) => reading.state === "failed" && reading.error instanceof UserError && reading.error.key === "ocrFailed");
+  // the camera stops when the page is hidden. Nobody hears a hidden page and the reason waits for the person
+  const told = useSeen({ said, error, missing, saved, unkept });
   const view = (slide: KeptSlide, top: number) => (
     <SlideView slide={slide} reading={readings.get(slide.id)} picture={pictures.current.get(slide.file)} standard={standard} top={top} />
   );
@@ -341,14 +440,14 @@ export function LecturePage({ page, profile, language, go, touch, open }: Props)
   return (
     // marked as busy, so an update of the app waits rather than reloading over a lecture not yet saved
     <div data-recording-busy={unsaved || live || undefined} className="grid min-w-0 gap-4 [overflow-wrap:anywhere]">
-      <h1 tabIndex={-1}>{t("lecturePage")}</h1>
+      <h1 ref={heading} tabIndex={-1}>{t("lecturePage")}</h1>
       <p>{t("lectureIntro")}</p>
       <p>{t("lecturePrivacy")}</p>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <p className="m-0">{t("lectureLanguage", { language: languageName(language) })}</p>
         <PageLink to={{ page: "settings", part: "languages" }} go={go} className="zc-link-button">{t("changeDocumentLanguage")}</PageLink>
       </div>
-      {error ? <ErrorMessage>{reason(error)}</ErrorMessage> : null}
+      {told.error ? <ErrorMessage>{reason(told.error)}</ErrorMessage> : null}
       {begun ? null : <p>{t("cameraWhy")}</p>}
 
       <div ref={controls} className="flex flex-wrap gap-2">
@@ -388,20 +487,31 @@ export function LecturePage({ page, profile, language, go, touch, open }: Props)
       </div>
 
       {/* said once for each new slide, step or return and for what the person did. A repeat is never said */}
-      <p role="status" className="m-0 font-bold empty:hidden">{said ? t(said.key, said.values) : ""}</p>
+      <p role="status" className="m-0 font-bold empty:hidden">{told.said ? t(told.said.key, told.said.values) : ""}</p>
       {/* a line for every picture, kept out of the live regions so it is read only when the person goes to it */}
-      {live ? <p className="m-0">{frame ? verdict(frame.number, frame.event) : t("lectureWaiting")}</p> : null}
+      {live && !away ? <p className="m-0">{frame ? verdict(frame.number, frame.event) : t("lectureWaiting")}</p> : null}
       <p role="status" className="m-0 font-bold empty:hidden">{live && empty >= EMPTY_FRAMES ? t("lectureNoSlide") : ""}</p>
-      {live && awake !== null ? <p className="m-0 text-sm">{t(awake ? "lectureScreenAwake" : "lectureScreenMaySleep")}</p> : null}
-      {saved && !saved.lasting ? <p className="m-0">{t("libraryTemporary")}</p> : null}
+      {live && awake ? <p className="m-0 text-sm">{t("lectureScreenAwake")}</p> : null}
+      {/* a screen that will lock turns the camera off. It is said and not only shown */}
+      <p role="status" className="m-0 text-sm font-bold empty:hidden">{live && awake === false ? t("lectureScreenMaySleep") : ""}</p>
+      <p role="status" className="m-0 font-bold empty:hidden">{told.unkept ? t(failureOf(told.unkept) === "space" ? "lectureNoSpace" : "lectureNotKept") : ""}</p>
+      <p role="status" className="m-0 empty:hidden">{told.saved && !told.saved.lasting ? t("libraryTemporary") : ""}</p>
       {/* said once when it first appears, as the line under each slide that could not be read is not */}
       <div role="status" className="empty:hidden">
-        {missing ? <ErrorMessage alert={false}>{t("lectureOcrMissing", { language: languageName(missing.language) })}</ErrorMessage> : null}
+        {told.missing ? <ErrorMessage alert={false}>{t("lectureOcrMissing", { language: languageName(told.missing.language) })}</ErrorMessage> : null}
       </div>
 
       {/* hidden from sight but still playing, since frames are only drawn from a video that plays */}
       <video ref={video} muted playsInline aria-label={t("cameraView")} hidden={!live} aria-hidden={(live && !shown) || undefined}
         className={shown ? "block h-auto max-h-[40svh] w-auto max-w-full rounded-md border-2 border-fg" : "sr-only"} />
+
+      {!begun && status === "idle" && cut.length > 0 ? (
+        <CutOffLectures rows={cut} carryOn={(row) => void carryOn(row)} leave={() => heading.current?.focus()} remove={(row) => {
+          setSaid({ key: "lectureRemoved" });
+          setCut((rows) => rows.filter((item) => item.id !== row.id));
+          void removeLecture(row.id).catch((cause: unknown) => { setSaid(null); setError(storageError(cause)); void look(); });
+        }} />
+      ) : null}
 
       {slides.length > 0 ? <style>{css}</style> : null}
       {onScreen ? (

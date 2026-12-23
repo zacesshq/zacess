@@ -120,7 +120,7 @@ searches and asks a question runs where Tesseract is installed, as the OCR tests
 Lecture mode watches a projector through the phone's camera. The core turns a stream of frames into
 the slides of a lecture. The camera, the frame rate and the screen are the app's: in the browser they
 are the Lecture page's, described under [lecture mode in the browser](#lecture-mode-in-the-browser).
-The code is in `crates/zacess-core/src/capture/slides.rs`.
+The code is in `slides.rs`, `screen.rs` and `look.rs` under `crates/zacess-core/src/capture`.
 
 ### Done when
 
@@ -151,47 +151,73 @@ that cannot be checked here.
 
 ### How a frame is judged
 
+From the back of a hall the slide is a small, slightly turned part of what the phone sees. Judged
+whole, two such frames look alike however different their slides are. The wall is the same in both. We
+find the slide first, draw it upright at one size and judge that.
+
 | Step | What happens |
 | --- | --- |
-| Measure | The frame is read, turned the way the phone says and shrunk to 640 pixels on its long side. Its sharpness is the variance of its Laplacian and its contrast the spread of its brightness |
-| Hash | A grid of 17 by 16 area means gives 256 bits, each saying which way brightness falls to the next cell on its row. A bit counts only where the fall is large against the spread of the whole grid, so a change of exposure leaves the same bits in play. The hash is the bits and which of them count |
-| Compare | The distance is the share of counted bits on which two hashes disagree. At or below 0.01 the frames are the same state, once the hash has enough structure to say so. At or above 0.30 they are different slides. Between the two the frames are compared by content |
-| Content | Where the frame has structure whatever its colours: pixels at an edge after a light blur. Tall straight lines, such as the edge of the projection, are left out so they do not join every line of text into one band. The mask is four times smaller than the frame, so a line of text becomes a solid band |
-| Bands | The bands of content are compared as for [boards](#repeats-versions-and-new-boards): the frames are lined up by the shift that matches best, up to 8 cells. Each band is then matched by its column profile. A change of up to 15% of the content with no whole line added or taken away is a repeat. More than 60% of the earlier content gone is a different slide. Anything between is a step of the same slide |
+| Find | The frame is read and turned the way the phone says. We look for a compact area brighter than the wall with four straight sides. Bright means the brightest colour of a pixel. To the eye a blue title bar can be as dark as the wall. Each side is measured in 16 strips and at least 8 of them must agree. The largest such area is the slide. When there is none the whole frame is judged |
+| Straighten | The slide is drawn upright at 640 by 480 pixels however far away it is and however the phone is held. Its sharpness is the variance of its Laplacian and its contrast the spread of its brightness |
+| Marks | The slide is averaged into 160 by 120 cells. Each is held against the 5 by 5 cells it sits in the middle of. A cell that is more than 10 grey levels brighter or darker than those is a mark: part of a line of text, a drawing or the edge of a picture. The inside of a title bar holds no marks. A template that every slide shares then counts for little |
+| Compare | The two are compared in blocks of 8 by 8 cells, which may be a cell out. Whole frames are first lined up by the shift that matches best, up to 8 cells. From a distance any two lines of text look alike: dark bands at the same height. We therefore compare how a block varies along its lines, where the bands cancel out and the words are left. A block with little to see along its lines, such as a ruled line, goes by its level. Marks may become up to five times as strong or as weak and still be the same ones, as when a lecturer greys out an earlier bullet |
+| Judge | We count the earlier slide's marks that are gone and the marks that were added. Fewer than 60 in all is a repeat. When 60 or more are gone it is a different slide. Anything between is a step of the same slide: something was added and what was there stayed |
+| Hash | A grid of 17 by 16 area means gives 256 bits, each saying which way brightness falls to the next cell on its row. A bit counts only where the fall is large against the spread of the whole grid. The hash is the bits and which of them count. It is used only when a kept frame's file can no longer be opened |
 | Keep | A change is held until two frames in a row agree on it. A frame caught in a fade never agrees with the next and is dropped. When a repeat is sharper than the kept frame by 5% it replaces it |
 
-A frame is compared with the latest step of every slide and every step of the slide on screen. The
-closest wins. A frame that matches another slide or an earlier step of the slide on screen is a return and is recorded with its time. The
-slide's hash and content are those of the first frame to show that state, so a run of near repeats
-cannot wander off. When a session is loaded again the content is rebuilt from the files.
+In a lit room the background of a dark slide is no brighter than the wall, which leaves no sides to
+find. We take it to be where the slide before it was. When no slide has been found yet we judge the
+whole frame.
+
+The slide on screen is compared first and a repeat of it settles the matter. A slide that stays up
+costs the same at the end of a long lecture as at the start. Any other frame is compared with every
+step of every slide to find a return to one, which is recorded with its time. Only the slide on screen
+can gain a step and only on top of its last one.
+
+Only the last step of a slide is shown and saved in the browser. A slide wrongly taken for a step loses
+the text of the one before it. A step wrongly taken for a new slide only repeats some text. In doubt we
+therefore keep a new slide.
+
+The hash and the marks of a step are those of the first frame to show it, which keeps a run of near
+repeats from wandering off. When a session is loaded again the marks are taken again from the files.
 
 ### Settings
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `duplicate_below` | 0.01 | Hash distance at or below which frames are the same state |
-| `new_above` | 0.30 | Hash distance at or above which frames are different slides |
-| `near_duplicate_below` | 0.05 | When the content cannot be compared, closer than this is a repeat |
-| `edge_floor` | 12 | Grey levels of edge that count as content |
-| `mask_pool` | 4 | How much coarser than the frame the content is looked at |
-| `change` | see text | Band comparison: repeat under 15%, new slide over 60% gone, shift up to 8 cells, a band of 200 cells that appears or goes is a change |
+| `near_duplicate_below` | 0.05 | A kept frame whose file can no longer be opened has only its hash to go by. Up to this distance a frame is a repeat of it and beyond it a new slide |
+| `mark_above` | 10 | How much brighter or darker than its surroundings a cell must be to be a mark, in grey levels |
+| `same_above` | 0.5 | How well a block must correlate for its marks to be still there, from 0 to 1. Other text on the same lines comes to 0.2 to 0.4 |
+| `min_change` | 60 | A change of fewer marks than this is a repeat. It is about a short word and keeps a mouse pointer from being a step |
+| `gone_above` | 60 | When this many of the earlier slide's marks are gone it is a different slide |
 | `min_contrast` | 4 | A frame flatter than this is a lens cap |
-| `max_steps` | 30 | Steps one slide may hold. Past this a build is taken as a repeat of the last step, so an animation that never settles cannot fill the disk |
+| `max_steps` | 30 | Steps one slide may hold. Past this a new step takes the place of the last one. An animation that never settles then cannot fill the disk and a page written on for an hour ends with what is on it last |
 | `confirm_frames` | 2 | Frames in a row that must agree before a change is kept |
 | `clearer_by` | 1.05 | How much sharper a frame must be to replace the kept one |
 
-These came from a sweep over the fixtures: every build and every different slide was told apart and
-10 of 11 same-state pairs were right. The one miss compares a shaken and turned frame with a dimmed
-frame that has a gradient when neither is the first frame of its state. Against the first frame the
-hash settles it. They are starting points to tune on a real projector.
+We set these with the fixtures, with 48 drawn slides and with 144 slides of real text, seen by a
+simulated phone in 33 rooms. The text slides came as six decks with one template each: code, tables, a
+dark deck, a university template, a plain LaTeX one and one crowded with words. The slide took from 95% down to 22% of the picture's width. The phone was tilted, off to one
+side, held in the hand or turned on its end part way through. The rooms had a lit hall, a window, lamps,
+heads and a laptop in the next row, noise and a soft focus.
+
+| Slides | Times a slide or a step came up | Missed | Missed when we judged the whole frame |
+| --- | --- | --- | --- |
+| Drawn | 2,805 | 34 | 1,877 |
+| Real text | 6,732 | 55 | 5,594 |
+
+Most of those we miss are dark slides in a lit room. In the deck of tables 53 slides were also taken for a
+step of the one before, since only their numbers differed. We measured this once, outside the test suite.
+The settings are starting points to tune on a real projector.
 
 ### What is kept
 
 A session holds slides in the order they first appeared. A slide holds its title, its steps and the
-times the lecturer returned to it. A step is the clearest frame of one state of the slide, with the
-times it was first and last seen, how many frames showed it, its sharpness and, once read, its text.
-Reading the slides runs OCR on each kept frame and titles each slide from its last step. The session
-serialises to JSON.
+times the lecturer returned to it. A step is the clearest frame of one state of the slide, with where
+the slide is in that frame, the times it was first and last seen, how many frames showed it, its sharpness
+and its text once that is read. Reading the slides runs OCR on each kept frame and titles each slide from
+its last step. The session serialises to JSON. In a session stored before we looked for the slide, a step
+does not say where its slide is and is judged as a whole frame.
 
 On the timeline each step is a mark of kind slide, the first being version 1 and each build adding
 one. Slide and frame ids start at 1,000,000 so they never collide with a board's. A slide is last
@@ -204,13 +230,17 @@ chapter. Boards and slides can be placed on the same timeline together.
   is not read, so a slide's title falls back to the first line that was.
 - Light text on a coloured ground cannot be read by OCR, so such a slide is judged by its look alone.
 - A fade frame at the very end of a lecture is kept, as there is no later frame to disagree with it.
-- Two slides with the same layout and lines of the same length, differing only in the words, can be
-  taken for steps of one slide. Different line lengths separate them.
-- An animation that moves content without adding or removing any, such as a slide that fades from
-  one image to another, may look like a repeat.
-- The tests use drawn slides photographed by a simulated camera. Real projectors flicker, bands
-  roll across the frame and the keystone effect skews the slide, none of which is simulated. The
-  list of what still needs the hardware is under
+- Two slides that differ by less than about a word, such as a table with one number changed, are taken for
+  the same slide or for steps of one slide.
+- A step that moves or takes away what was on the slide is kept as a new slide.
+- We do not look for a slide narrower than 15% of the picture's longer side. Its text would be too
+  small to read.
+- A dark slide in a lit room has no sides to find. Where it is also small or the picture is noisy, a
+  change can be missed.
+- A person who stands in front of the slide for two frames or more can be taken for a step or, when they
+  cover much of it, for a new slide.
+- The tests use drawn slides seen by a simulated camera. Real projectors flicker and bands roll across the
+  frame, neither of which is simulated. The list of what still needs the hardware is under
   [what needs a real projector and phone](#what-needs-a-real-projector-and-phone).
 
 ### Lecture mode in the browser
@@ -221,18 +251,25 @@ text size). On a narrow screen the bottom menu has no room for it. There **Home*
 **Read the slides in a lecture** and it opens at its address.
 Everything happens in the page. The pictures and their text stay in the browser and nothing is sent
 anywhere. The security headers allow the camera to the app's own origin
-alone (`camera=(self)`). The code is in `apps/web/src/components/LecturePage.tsx` and
-`apps/web/src/lib/lecture.ts`.
+alone (`camera=(self)`). The code is in `apps/web/src/components/LecturePage.tsx`,
+`apps/web/src/lib/lecture.ts` and `apps/web/src/lib/lectures.ts`.
 
 | Step | What happens |
 | --- | --- |
 | Start | Nothing opens the camera until **Start the camera** is pressed. The page asks for the rear camera of a phone, ideally at 1920 by 1080 pixels, with no sound. The browser asks the person the first time |
-| Look | Once a second the page draws the camera's picture twice. One copy is up to 1920 pixels on its long side and becomes a JPEG only when the core keeps the frame or holds it while a change is checked. The other is shrunk by a whole number to at most 640 pixels for the core to judge |
+| Look | Once a second the page draws the camera's picture twice. One copy is up to 1920 pixels on its long side and becomes a JPEG only when the core keeps the frame or holds it while a change is checked. The other is at most 1280 pixels on its long side and is the one the core judges |
 | Say | A line under the controls says in words what each picture was: a new slide, a new step of a slide, the same slide, the same slide seen more clearly, a return to an earlier slide, a change being checked against the next picture or no slide in view. It is not a live region, so it is read only when someone moves to it. A polite live region says when a slide is new, has a new step or is shown again. It says nothing for a repeat. After five pictures in a row with no slide it says once to point the camera at the projector |
 | Keep | The page holds a picture of the last step of each slide and of a change still being checked. Every other picture is let go at once. A clearer picture of the same step takes the kept one's place, so a lecture of 40 slides holds about 40 pictures however long it runs |
 | Read | Each kept step is read once by the same text recognition as a scanned image, one slide at a time, in the document language chosen under **Settings**. A new step is read again. A clearer picture of a step already read is not. The text is shown in the reader's reading profile under the slide's number, above the picture it was read from. Doubtful words are marked as in the reader |
 | Save | **Save to library** reads any slide still waiting and tries once more any slide that could not be read. It saves the lecture as one document named after the date and time the camera first started, with a page for each slide in the order the slides first appeared. It opens in the reader like any saved document |
-| Stop | The camera stops when the person presses **Stop the camera**, goes to another page of the app, hides the tab, locks the screen or closes the page. It also stops when the camera is taken away. Every track is stopped, so the camera light goes off. The slides seen so far stay on the page and **Start the camera again** carries on with the same lecture |
+| Stop | The camera stops when the person presses **Stop the camera**, goes to another page of the app, hides the tab, locks the screen or closes the page. It also stops when the camera is taken away. Every track is stopped and the camera light goes off. The slides seen so far stay on the page and **Start the camera again** carries on with the same lecture. A screen reader says nothing for a page out of view. The reason the camera stopped is therefore said when the person comes back |
+
+The slide is found afresh in every picture. The phone can be turned on its end, moved or taken to another
+seat part way through and the lecture carries on with the same slides.
+
+A call or another app can hold the camera for a while without ending it. The browser marks the camera
+as muted and the video keeps its last picture. The page judges nothing then, says that the camera is
+giving no pictures and carries on when it comes back. It says that a slide shown in between is missing.
 
 When the camera cannot start, an alert says what happened and what to do. There is a message for a
 browser that cannot use a camera, a camera blocked for the site with where to allow it, no camera at
@@ -241,7 +278,8 @@ camera.
 
 While the camera is on, the page asks the browser to keep the screen on, because the camera stops
 when the screen locks. Where the browser cannot, the page says so and asks the person to turn off
-auto-lock for the lecture.
+auto-lock for the lecture. A screen reader hears it once. The same happens when the device takes the
+lock back part way through, as a phone can when it turns on its battery saver.
 
 Every control works from the keyboard and is at least 44 by 44 pixels. The page has no animation.
 The camera's moving picture can be taken off the screen with **Hide the camera picture** while the
@@ -252,10 +290,22 @@ offline, keep the document language under **Settings**, **Languages and offline*
 each slide keeps its picture, a message says how to get the language and recognition is tried again
 with each new slide and on saving.
 
-A lecture lives only in the open tab until it is saved. The browser asks before the tab is closed
-or reloaded. An update of the app waits rather than reload over it. The saved document holds the
-text of each slide's last step. The pictures and the earlier steps are not saved. The slides are
-not yet placed on the [timeline](timeline.md).
+A phone may close a tab it has put away. The page therefore writes the lecture down each time a slide is new,
+changes, comes back, is seen more clearly or has been read. A repeat writes nothing. The store is an IndexedDB
+database of its own, `zacess-lectures`, with a row for the lecture, one for each slide with its picture and
+text and one for what each step looks like to the core. A slide and the state that knows it are written in one
+transaction. The core's state is kept as text that the page never reads, as it holds 64-bit numbers that
+JavaScript rounds. A change still being checked is not written.
+
+A tab holds a lock on its lecture until the lecture is saved or the tab is gone. The page lists every stored
+lecture that no tab holds. **Carry on** gives the core its state and looks back, which lets it know a slide it
+saw before the tab was closed. A lecture an older version of the app stored in another way can be saved and not
+added to. The lecture keeps its id when it goes into the library and is then taken out of the store. When a write
+fails the page says so once, goes on with the lecture in the tab and tries again with the next slide.
+
+The browser asks before the tab is closed or reloaded with a lecture not yet saved. An update of the app waits
+rather than reload over it. The saved document holds the text of each slide's last step. The pictures and the
+earlier steps are not part of it. The slides are not yet placed on the [timeline](timeline.md).
 
 `apps/web/src/test/lecture.test.tsx` runs the page in jsdom with a mocked camera and slides drawn in
 the test. It also tests the session, the slide reader and the camera helpers on their own.
@@ -272,7 +322,20 @@ check follows the words for each picture, the announcements, the text read from 
 the lecture and opening it in the reader. It checks that the camera light goes off on Stop, on
 leaving the page and on hiding it. It shows the three failure messages and runs the whole flow
 offline. At 320, 360, 390 and 1280 pixels it runs axe, the 44 pixel target check and the low vision
-checks.
+checks. Last it draws a hall on a canvas in place of the camera, in Chromium and in WebKit. The slide is a
+third as wide as the picture beside a lamp, an exit sign and the heads of the row in front. The phone is
+then turned on its end. Each new slide, step and return must still be told apart. In both browsers it also
+kills the browser part way through a lecture, starts it again and carries on with the slides it kept.
+
+A long lecture was measured once, outside the test suite: 90 slides of drawn text, which is a new slide every
+80 seconds for two hours. The page's own second was made shorter for it and it ran for about a minute in Chromium
+and in WebKit. All 90 slides were found, read and saved.
+
+| Measured | At slide 1 | At slide 90 |
+| --- | --- | --- |
+| A picture taken and judged, on a laptop | 20 ms in Chromium and 22 ms in WebKit | 21 ms in both |
+| The same with the processor slowed six times, in Chromium | 107 ms | 110 ms |
+| Memory of the page with its text recogniser, in Chromium | 807 MB | 1,039 MB. It was 1,005 MB by slide 10 |
 
 ### What needs a real projector and phone
 
@@ -282,10 +345,10 @@ these, under [issue 2](https://github.com/zacesshq/zacess/issues/2):
 
 | What | Why the fixtures cannot show it |
 | --- | --- |
-| Flicker | Room lights pulse with the mains and many projectors drive their light in pulses. A single-chip projector shows its colours one after another. Frames of one slide can then differ in brightness and colour. The hash is built to ignore exposure, but how far real flicker moves it has not been measured |
+| Flicker | Room lights pulse with the mains and many projectors drive their light in pulses. A single-chip projector shows its colours one after another. Frames of one slide can then differ in brightness and colour. The hash and the marks are built to ignore exposure. How far real flicker moves them has not been measured |
 | Banding | A phone's rolling shutter reads the frame a line at a time, so a light that pulses leaves dark or coloured bands that crawl down the frame. A band can look like a line added or taken away |
-| Keystone | A phone held below and to one side of the screen sees the slide as a skewed shape. The angle shifts as the person moves. Lining up only shifts a frame and never undoes a skew |
-| Thresholds | The [settings](#settings) came from a sweep over the fixtures. Real slides, rooms and cameras may need other values for a repeat, a step and a new slide. The number of frames that must agree may need tuning too |
+| Angle | We straighten a slide seen from below, from one side or with the phone tilted. The simulated camera draws its sides perfectly straight. A real lens bends them a little and a wide one bends them more |
+| Thresholds | The [settings](#settings) came from drawn slides in simulated rooms. Real slides, rooms and cameras may need other values for a repeat, a step and a new slide. The number of frames that must agree may need tuning too |
 | Which camera | A phone with several rear cameras may give the ultra-wide one, which makes the slide small in the frame. Distance and zoom decide whether the text is large enough to read |
 | Battery and heat | The camera, a frame a second, two canvases and the reading of every new step run for an hour or more. How much battery that takes and whether a warm phone slows down or stops the camera is only found on a phone |
 | The screen kept on | Whether each phone's browser keeps the screen on and what happens when a call or a notification takes over the screen |

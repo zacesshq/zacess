@@ -7,15 +7,18 @@
 //! so a kept slide can be placed on the lecture timeline. The camera is the app's; this module
 //! takes frames as files or as decoded pixels.
 //!
-//! Frames are compared in two steps. A perceptual hash, a fingerprint of the pattern of light and
-//! dark that survives a change of exposure and a few pixels of shake, settles the easy cases: a
-//! near identical frame is a repeat and a frame with a quite different layout is a new slide. The
-//! frames in between, which is where a slide being built up step by step lives, go to the same
-//! comparison of bands of content that tells boards apart (see the change module). It lines the
-//! two frames up to take the shake out and then asks what was added or taken away.
+//! The slide is first found in the frame and drawn upright at one size (see the screen module). It is
+//! then judged alike from the front row and the back. Two looks at it are compared block by block (see
+//! the look module), which says how much of the earlier slide is gone and how much was added. A step
+//! adds to the slide on screen and keeps what was on it. Anything else is another slide: only the
+//! last step of a slide is read and what a wrong step replaced would be lost.
+//!
+//! A perceptual hash, a fingerprint of the pattern of light and dark, is kept with each frame. It
+//! still knows a repeat when the kept picture can no longer be opened.
 
-use super::change::{self, ChangeConfig, Verdict};
-use super::frame::{Frame, InkMask};
+use super::frame::Frame;
+use super::look::{Difference, Look, VIEW};
+use super::screen::{self, Screen};
 use super::{CaptureError, CaptureKind, title_for};
 use crate::import::image::import_image;
 use crate::import::ocr::OcrEngine;
@@ -24,47 +27,34 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 /// Bumped when a stored slide session's shape changes.
-pub const SLIDE_SCHEMA_VERSION: u32 = 1;
+pub const SLIDE_SCHEMA_VERSION: u32 = 2;
 
 /// Slide and frame ids start here on the lecture timeline, so they never collide with the ids of
 /// whiteboard captures that share it.
 pub const SLIDE_ID_BASE: u32 = 1_000_000;
 
-/// A hash with fewer structural bits than this has no layout to speak of. A slide has dozens and
-/// a lens cap or a blank wall has almost none.
-const MIN_STRUCTURE: u32 = 12;
-
-/// A content mask with fewer set cells than this has nothing to compare.
-const MIN_MASK_CELLS: usize = 30;
-
 /// How frames are judged. The defaults are starting points to tune on a real projector.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SlideConfig {
-    /// The longer side frames are shrunk to before anything is measured, in pixels.
-    pub max_side: usize,
-    /// Frames whose hashes are this far apart or less, as a share of the hash bits that carry
-    /// structure, are the same slide in the same state. Kept small, because a bullet added to a
-    /// slide changes the hash only a little.
-    pub duplicate_below: f32,
-    /// Frames this far apart or more are different slides.
-    pub new_above: f32,
-    /// Frames closer than `new_above` but beyond `duplicate_below` are compared band by band. If
-    /// that cannot be done, this decides: closer than it is a repeat and anything else is new.
+    /// A kept frame that can no longer be opened has only its hash to go by. Closer than this is a
+    /// repeat then and anything else is new.
     pub near_duplicate_below: f32,
-    /// A pixel is part of the content when its edge is stronger than this, in grey levels.
-    pub edge_floor: f32,
-    /// Content is looked at this many times coarser than the frame, so the strokes of a line of
-    /// text run together and noise at the edge of a stroke cannot reshape it.
-    pub mask_pool: usize,
-    /// How the bands of content are compared, on a mask that is `mask_pool` times smaller than
-    /// the frame. A change of up to 15% of the content, with no whole line of it added or taken
-    /// away, is a repeat. More than 60% of the earlier content gone is a different slide.
-    /// Anything between is a step of the same slide.
-    pub change: ChangeConfig,
+    /// How much brighter or darker than its surroundings a part of the slide must be to be a mark,
+    /// in grey levels.
+    pub mark_above: u8,
+    /// The marks of a block are still there when they correlate at least this well.
+    pub same_above: f32,
+    /// A change of fewer marks than this, in cells, is a repeat. A slide is 160 by 120 cells, which
+    /// makes this a short word, since the cells round a letter stand out too. It keeps a mouse
+    /// pointer from being a step.
+    pub min_change: usize,
+    /// When this many of the earlier slide's marks are gone it is a different slide rather than a
+    /// step. It is about a word.
+    pub gone_above: usize,
     /// A frame whose brightness varies less than this is a lens cap or a blank wall.
     pub min_contrast: f32,
-    /// The most steps a slide can have. A video or an animation that never settles would
-    /// otherwise add a step for every frame. Beyond it, builds count as repeats of the last step.
+    /// The most steps a slide can have. An animation that never settles would otherwise add a step
+    /// for every frame. Beyond it a new step takes the place of the last one.
     pub max_steps: usize,
     /// A new slide or step is kept once this many frames in a row agree on it. Frames caught in
     /// the middle of a transition never agree with the next one and are dropped.
@@ -76,20 +66,11 @@ pub struct SlideConfig {
 impl Default for SlideConfig {
     fn default() -> Self {
         SlideConfig {
-            max_side: 640,
-            duplicate_below: 0.01,
-            new_above: 0.30,
             near_duplicate_below: 0.05,
-            // faint compression edges on dark diagrams vary between camera and browser decoders
-            edge_floor: 12.0,
-            mask_pool: 4,
-            change: ChangeConfig {
-                max_shift: 8,
-                same_above: 0.8,
-                repeat_below: 0.15,
-                new_board_above: 0.6,
-                min_band_ink: 200,
-            },
+            mark_above: 10,
+            same_above: 0.5,
+            min_change: 60,
+            gone_above: 60,
             min_contrast: 4.0,
             max_steps: 30,
             confirm_frames: 2,
@@ -110,40 +91,21 @@ impl SlideConfig {
                 )))
             }
         };
-        unit("duplicate_below", self.duplicate_below)?;
-        unit("new_above", self.new_above)?;
         unit("near_duplicate_below", self.near_duplicate_below)?;
-        unit("same_above", self.change.same_above)?;
-        unit("repeat_below", self.change.repeat_below)?;
-        unit("new_board_above", self.change.new_board_above)?;
-        if self.duplicate_below >= self.new_above {
+        unit("same_above", self.same_above)?;
+        // two frames with nothing in common still agree on half of their bits by chance
+        if self.near_duplicate_below >= 0.5 {
             return Err(CaptureError::Config(
-                "duplicate_below must be below new_above".into(),
+                "near_duplicate_below must be below 0.5".into(),
             ));
         }
-        if !(1..=16).contains(&self.mask_pool) {
-            return Err(CaptureError::Config("mask_pool must be 1 to 16".into()));
-        }
-        if self.max_side < 64 {
-            return Err(CaptureError::Config(format!(
-                "max_side must be at least 64, not {}",
-                self.max_side
-            )));
-        }
-        if self.change.max_shift < 0
-            || !self.edge_floor.is_finite()
-            || !self.min_contrast.is_finite()
-        {
+        if self.min_change == 0 || self.gone_above == 0 {
             return Err(CaptureError::Config(
-                "max_shift cannot be negative and the floors must be numbers".into(),
+                "min_change and gone_above must be at least 1".into(),
             ));
         }
-        if self.change.repeat_below >= self.change.new_board_above
-            || self.near_duplicate_below >= self.new_above
-        {
-            return Err(CaptureError::Config(
-                "repeat_below must be below new_board_above and near_duplicate_below below new_above".into(),
-            ));
+        if !self.min_contrast.is_finite() {
+            return Err(CaptureError::Config("min_contrast must be a number".into()));
         }
         if self.max_steps == 0 || self.min_contrast < 0.0 || self.min_contrast > 128.0 {
             return Err(CaptureError::Config(
@@ -218,11 +180,6 @@ impl SlideHash {
             differ as f32 / counted as f32
         }
     }
-
-    /// How many bits carry structure. A frame with almost none has no layout to hash.
-    pub fn structure(&self) -> u32 {
-        self.strong.iter().map(|b| b.count_ones()).sum()
-    }
 }
 
 /// What one frame is to another.
@@ -241,67 +198,67 @@ pub enum Match {
 pub struct Comparison {
     /// The share of structural hash bits that differ, 0 to 1.
     pub distance: f32,
-    /// How the content differs, when the band comparison was needed and possible.
-    pub change: Option<change::Change>,
+    /// How the marks differ. None when one of the frames can no longer be opened.
+    pub difference: Option<Difference>,
     pub verdict: Match,
 }
 
-/// Compares the kept frame (`old`) with a new one. Each is its hash and, when it has one, its
-/// content mask.
+/// Compares the kept frame (`old`) with a new one. Each is its hash and, when it can still be
+/// opened, its look.
 pub fn compare(
-    old: (&SlideHash, Option<&InkMask>),
-    new: (&SlideHash, Option<&InkMask>),
+    old: (&SlideHash, Option<&Look>),
+    new: (&SlideHash, Option<&Look>),
     config: &SlideConfig,
 ) -> Comparison {
+    compare_until(old, new, config, usize::MAX)
+}
+
+/// Compares them until `enough` marks have changed, which is all it takes to rule out a repeat.
+fn compare_until(
+    old: (&SlideHash, Option<&Look>),
+    new: (&SlideHash, Option<&Look>),
+    config: &SlideConfig,
+    enough: usize,
+) -> Comparison {
     let distance = old.0.distance(new.0);
-    let done = |verdict, change| Comparison {
+    let done = |verdict, difference| Comparison {
         distance,
-        change,
+        difference,
         verdict,
     };
-    if distance >= config.new_above {
-        return done(Match::New, None);
-    }
-    // a frame with almost no structure has nothing for a hash to say, so it is not trusted to
-    // call two frames the same
-    if distance <= config.duplicate_below && old.0.structure() >= MIN_STRUCTURE {
-        return done(Match::Duplicate, None);
-    }
-    match (old.1, new.1) {
-        (Some(a), Some(b))
-            if a.width == b.width
-                && a.height == b.height
-                && (a.count() >= MIN_MASK_CELLS || b.count() >= MIN_MASK_CELLS) =>
-        {
-            let found = change::compare(a, b, &config.change);
-            let verdict = match change::classify(&found, &config.change) {
-                Verdict::Repeat => Match::Duplicate,
-                Verdict::NewVersion => Match::Build,
-                Verdict::NewBoard => Match::New,
-            };
-            done(verdict, Some(found))
-        }
-        _ => done(
+    let (Some(a), Some(b)) = (old.1, new.1) else {
+        return done(
             if distance <= config.near_duplicate_below {
                 Match::Duplicate
             } else {
                 Match::New
             },
             None,
-        ),
-    }
+        );
+    };
+    let mark = i32::from(config.mark_above);
+    let found = a.compare(b, mark, config.same_above, enough);
+    let verdict = if found.changed() < config.min_change {
+        Match::Duplicate
+    // nothing is built up on a blank slide
+    } else if found.gone >= config.gone_above || a.marks(mark) < config.min_change {
+        Match::New
+    } else {
+        Match::Build
+    };
+    done(verdict, Some(found))
 }
 
-/// A content mask rebuilt from a file when it is needed. It is never stored so two sessions
-/// count as equal whether or not their masks have been rebuilt.
+/// A look taken again from a file when it is needed. It is never stored. Two sessions therefore
+/// count as equal whether or not their looks have been taken again.
 #[derive(Debug, Clone, Default)]
-struct MaskCache {
-    mask: Option<InkMask>,
-    /// The file could not be read to rebuild the mask, so it is not tried again.
+struct LookCache {
+    look: Option<Look>,
+    /// The file could not be read to take the look again. It is not tried a second time.
     failed: bool,
 }
 
-impl PartialEq for MaskCache {
+impl PartialEq for LookCache {
     fn eq(&self, _: &Self) -> bool {
         true
     }
@@ -315,6 +272,9 @@ pub struct SlideStep {
     /// 1 for the slide as first shown, counting up for each build.
     pub number: u32,
     pub file: PathBuf,
+    /// Where the slide is in the file. None when the whole frame was judged.
+    #[serde(default)]
+    pub screen: Option<Screen>,
     /// Unix seconds.
     pub first_seen_at: i64,
     pub last_seen_at: i64,
@@ -329,10 +289,10 @@ pub struct SlideStep {
     pub lines: Vec<String>,
     #[serde(default)]
     pub document: Option<Document>,
-    /// The content of the frame that first showed this state, rebuilt from the file when a
-    /// stored session is loaded.
+    /// The look of the frame that first showed this state, taken again from the file when a stored
+    /// session is loaded.
     #[serde(skip)]
-    mask: MaskCache,
+    look: LookCache,
 }
 
 /// A slide of the lecture: its states in order and when the lecturer came back to it.
@@ -394,36 +354,47 @@ enum PendingKind {
 struct Pending {
     kind: PendingKind,
     file: PathBuf,
+    #[serde(default)]
+    screen: Option<Screen>,
     first_at: i64,
     last_at: i64,
     frames: u32,
     sharpness: f32,
     hash: SlideHash,
     #[serde(skip)]
-    mask: MaskCache,
+    look: LookCache,
 }
 
 /// A frame loaded and measured.
 struct Measured {
+    screen: Option<Screen>,
     hash: SlideHash,
-    mask: InkMask,
+    look: Look,
     sharpness: f32,
     contrast: f32,
 }
 
-fn measure(path: &Path, config: &SlideConfig) -> Result<Measured, CaptureError> {
-    let (image, _) = Frame::load_turned(path)?;
-    Ok(measure_frame(&Frame::from_image(&image), config))
+/// Measures the slide at `screen` or the whole frame when no slide was found in it.
+fn measure(frame: &Frame, screen: Option<Screen>) -> Measured {
+    let view = screen
+        .unwrap_or(Screen::WHOLE)
+        .upright(frame, VIEW.0, VIEW.1);
+    Measured {
+        screen,
+        hash: SlideHash::of(&view),
+        look: Look::of(&view, screen.is_none()),
+        sharpness: view.sharpness(),
+        contrast: view.contrast(),
+    }
 }
 
-fn measure_frame(frame: &Frame, config: &SlideConfig) -> Measured {
-    let frame = frame.shrunk_to(config.max_side);
-    Measured {
-        hash: SlideHash::of(&frame),
-        mask: frame.content_mask(config.edge_floor, config.mask_pool),
-        sharpness: frame.sharpness(),
-        contrast: frame.contrast(),
-    }
+/// Where a frame belongs among the slides so far.
+enum Place {
+    /// A repeat of this step of this slide.
+    Known(usize, usize),
+    /// A further step of this slide.
+    Step(usize),
+    New,
 }
 
 /// The slides of one lecture, found from its frames, with any change waiting for confirmation.
@@ -435,6 +406,9 @@ pub struct SlideSession {
     next_step: u32,
     current: Option<usize>,
     pending: Option<Pending>,
+    /// Where the slide was last found and the size of that frame.
+    #[serde(default)]
+    screen: Option<(Screen, usize, usize)>,
 }
 
 impl Default for SlideSession {
@@ -446,6 +420,7 @@ impl Default for SlideSession {
             next_step: 0,
             current: None,
             pending: None,
+            screen: None,
         }
     }
 }
@@ -456,68 +431,127 @@ impl SlideSession {
         SlideSession::default()
     }
 
-    /// Rebuilds the content masks a session read back from JSON does not carry, from the files.
-    /// That includes the change waiting for confirmation.
-    fn rebuild_masks(&mut self, config: &SlideConfig) {
-        let rebuild = |file: &Path, cache: &mut MaskCache| {
-            if cache.mask.is_none() && !cache.failed {
-                match measure(file, config) {
-                    Ok(found) => cache.mask = Some(found.mask),
+    /// Refuses a stored session that does not hold together, before anything is judged by it.
+    pub fn check(&self) -> Result<(), CaptureError> {
+        let refuse = |why: &str| Err(CaptureError::Config(format!("the stored slides {why}")));
+        if self.schema_version != SLIDE_SCHEMA_VERSION {
+            return refuse("are from another version");
+        }
+        if self.slides.iter().any(|slide| slide.steps.is_empty()) {
+            return refuse("have a slide with no picture");
+        }
+        let steps = || self.slides.iter().flat_map(|slide| &slide.steps);
+        let ids: std::collections::HashSet<u32> = steps().map(|step| step.id).collect();
+        if ids.len() != steps().count() {
+            return refuse("use a number twice");
+        }
+        let count = self.slides.len();
+        let waits_on = match self.pending.as_ref().map(|p| &p.kind) {
+            Some(PendingKind::Build { slide }) => Some(*slide),
+            _ => None,
+        };
+        if self.current.into_iter().chain(waits_on).any(|s| s >= count) {
+            return refuse("point to a slide that is not there");
+        }
+        Ok(())
+    }
+
+    /// This session without the change still waiting for confirmation. An app that keeps no files of
+    /// its own stores this with the look of each step.
+    pub fn settled(&self) -> SlideSession {
+        SlideSession {
+            pending: None,
+            ..self.clone()
+        }
+    }
+
+    /// The look of a step as bytes, for an app that cannot give its picture back as a file.
+    pub fn look_of(&self, step: u32) -> Option<Vec<u8>> {
+        let mut steps = self.slides.iter().flat_map(|slide| &slide.steps);
+        let found = steps.find(|s| s.id == step)?;
+        found.look.look.as_ref().map(Look::to_bytes)
+    }
+
+    /// Gives a step of a stored session its look back. Says whether it could.
+    pub fn give_look(&mut self, step: u32, bytes: &[u8]) -> bool {
+        let mut steps = self.slides.iter_mut().flat_map(|slide| &mut slide.steps);
+        let (Some(step), Some(look)) = (steps.find(|s| s.id == step), Look::from_bytes(bytes))
+        else {
+            return false;
+        };
+        step.look = LookCache {
+            look: Some(look),
+            failed: false,
+        };
+        true
+    }
+
+    /// Takes the looks a session read back from JSON does not carry again from the files. That
+    /// includes the change waiting for confirmation.
+    fn take_looks_again(&mut self) {
+        let again = |file: &Path, screen: Option<Screen>, cache: &mut LookCache| {
+            if cache.look.is_none() && !cache.failed {
+                match Frame::load(file) {
+                    Ok(frame) => cache.look = Some(measure(&frame, screen).look),
                     Err(_) => cache.failed = true,
                 }
             }
         };
         for slide in &mut self.slides {
             for step in &mut slide.steps {
-                rebuild(&step.file, &mut step.mask);
+                again(&step.file, step.screen, &mut step.look);
             }
         }
         if let Some(pending) = &mut self.pending {
-            rebuild(&pending.file, &mut pending.mask);
+            again(&pending.file, pending.screen, &mut pending.look);
         }
     }
 
-    /// The kept state a frame is closest to, among every step of every slide, so a return to the
-    /// first state of a slide that was later built up is recognised. A repeat beats a step and a
-    /// step beats a new slide. Then the smaller hash distance wins, then the slide on screen,
-    /// then the later step.
-    fn closest(
-        &self,
-        frame: &Measured,
-        config: &SlideConfig,
-    ) -> Option<(usize, usize, Comparison)> {
-        let rank = |m: Match| match m {
-            Match::Duplicate => 0,
-            Match::Build => 1,
-            Match::New => 2,
+    /// What a frame is. The slide on screen comes first and a repeat of it settles the matter. A slide
+    /// that stays up then costs the same at the end of a long lecture as at the start. After that
+    /// come the states of every other slide, for a return to one.
+    ///
+    /// Only the slide on screen can gain a step and only on top of its last one. A slide with little
+    /// but the template on it would otherwise take in every slide after it.
+    fn place(&self, frame: &Measured, config: &SlideConfig) -> Place {
+        let against = |step: &SlideStep, enough: usize| {
+            compare_until(
+                (&step.hash, step.look.look.as_ref()),
+                (&frame.hash, Some(&frame.look)),
+                config,
+                enough,
+            )
         };
-        let mut best: Option<(usize, usize, Comparison)> = None;
-        for (s, slide) in self.slides.iter().enumerate() {
-            for (t, step) in slide.steps.iter().enumerate() {
-                let c = compare(
-                    (&step.hash, step.mask.mask.as_ref()),
-                    (&frame.hash, Some(&frame.mask)),
-                    config,
-                );
-                let better = best.as_ref().is_none_or(|(bs, bt, b)| {
-                    if rank(c.verdict) != rank(b.verdict) {
-                        return rank(c.verdict) < rank(b.verdict);
-                    }
-                    if c.distance != b.distance {
-                        return c.distance < b.distance;
-                    }
-                    let (here, there) = (self.current == Some(s), self.current == Some(*bs));
-                    if here != there {
-                        return here;
-                    }
-                    s == *bs && t > *bt
-                });
-                if better {
-                    best = Some((s, t, c));
+        let on_screen = self.current.into_iter();
+        let others = (0..self.slides.len()).filter(|s| Some(*s) != self.current);
+        for s in on_screen.chain(others) {
+            let mut best: Option<(usize, usize)> = None;
+            for (t, step) in self.slides[s].steps.iter().enumerate().rev() {
+                let c = against(step, config.min_change);
+                let changed = c.difference.map_or(0, |d| d.changed());
+                if c.verdict == Match::Duplicate && best.is_none_or(|(_, least)| changed < least) {
+                    best = Some((t, changed));
+                }
+                // the last step is the likeliest and nothing beats an exact repeat
+                if best.is_some_and(|(_, least)| least == 0) {
+                    break;
                 }
             }
+            if let Some((t, _)) = best {
+                return Place::Known(s, t);
+            }
         }
-        best
+        match self.current {
+            Some(s)
+                if self.slides[s]
+                    .steps
+                    .last()
+                    .is_some_and(|last| against(last, usize::MAX).verdict == Match::Build) =>
+            {
+                Place::Step(s)
+            }
+            _ => Place::New,
+        }
     }
 
     /// Takes in one frame. `taken_at` is Unix seconds.
@@ -528,8 +562,25 @@ impl SlideSession {
         config: &SlideConfig,
     ) -> Result<SlideEvent, CaptureError> {
         config.validate()?;
-        let frame = measure(path, config)?;
+        let image = Frame::load_turned(path)?.0.to_rgba8();
+        let (width, height) = (image.width() as usize, image.height() as usize);
+        let frame = self.look(width, height, &image)?;
         Ok(self.judge(path, taken_at, frame, config))
+    }
+
+    /// Finds the slide in the pixels of a frame and measures it.
+    fn look(&mut self, width: usize, height: usize, rgba: &[u8]) -> Result<Measured, CaptureError> {
+        let grey = Frame::from_rgba(width, height, rgba)?;
+        let light = Frame::light_from_rgba(width, height, rgba);
+        let last = self
+            .screen
+            .filter(|(_, w, h)| (*w, *h) == (width, height))
+            .map(|(screen, _, _)| screen);
+        let found = screen::find(&light, last.as_ref());
+        if let Some(found) = found {
+            self.screen = Some((found, width, height));
+        }
+        Ok(measure(&grey, found))
     }
 
     /// Takes in one frame already decoded, as RGBA bytes row by row, the way a browser canvas
@@ -537,12 +588,12 @@ impl SlideSession {
     /// step records as its file. The frame is judged exactly as [`SlideSession::push`] judges a
     /// file holding the same pixels.
     ///
-    /// Content masks are not saved, so a session read back from JSON rebuilds them from the files
-    /// its steps name, as `push` does. A step whose name is not a file keeps no mask and is
-    /// compared by its hash alone, which cannot see a build: a later step of that slide is taken
-    /// as a repeat of it or as a new slide. So a session fed pixels with no files behind them is
-    /// meant to stay in memory for the whole lecture. [`SlideSession::read`] also opens the file
-    /// each step names, so it cannot read such a session.
+    /// Looks are not saved. A session read back from JSON takes them again from the files its steps
+    /// name, as `push` does. A step whose name is not a file has no look and is compared by its hash
+    /// alone, which cannot see a build: a later step of that slide is taken as a repeat of it or as a
+    /// new slide. A session fed pixels with no files behind them is therefore meant to stay in memory
+    /// for the whole lecture. [`SlideSession::read`] opens the file each step names as well and cannot
+    /// read such a session.
     pub fn push_rgba(
         &mut self,
         name: &str,
@@ -553,7 +604,7 @@ impl SlideSession {
         config: &SlideConfig,
     ) -> Result<SlideEvent, CaptureError> {
         config.validate()?;
-        let frame = measure_frame(&Frame::from_rgba(width, height, rgba)?, config);
+        let frame = self.look(width, height, rgba)?;
         Ok(self.judge(Path::new(name), taken_at, frame, config))
     }
 
@@ -569,30 +620,17 @@ impl SlideSession {
         if frame.contrast < config.min_contrast {
             return SlideEvent::Unusable;
         }
-        self.rebuild_masks(config);
-        let Some((s, t, comparison)) = self.closest(&frame, config) else {
-            return self.consider(PendingKind::New, path, taken_at, frame, config);
-        };
-        match comparison.verdict {
-            Match::Duplicate => {
+        self.take_looks_again();
+        let kind = match self.place(&frame, config) {
+            Place::Known(s, t) => {
                 // the change that was waiting for confirmation was a flicker, not a new state
                 self.pending = None;
-                self.merge(s, t, path, taken_at, frame.sharpness, config)
+                return self.merge(s, t, path, taken_at, &frame, config);
             }
-            Match::Build if self.slides[s].steps.len() >= config.max_steps => {
-                self.pending = None;
-                let last = self.slides[s].steps.len() - 1;
-                self.merge(s, last, path, taken_at, frame.sharpness, config)
-            }
-            Match::Build => self.consider(
-                PendingKind::Build { slide: s },
-                path,
-                taken_at,
-                frame,
-                config,
-            ),
-            Match::New => self.consider(PendingKind::New, path, taken_at, frame, config),
-        }
+            Place::Step(slide) => PendingKind::Build { slide },
+            Place::New => PendingKind::New,
+        };
+        self.consider(kind, path, taken_at, frame, config)
     }
 
     /// Folds a repeat into the kept step, keeping the clearer of the two frames.
@@ -602,7 +640,7 @@ impl SlideSession {
         t: usize,
         path: &Path,
         taken_at: i64,
-        sharpness: f32,
+        frame: &Measured,
         config: &SlideConfig,
     ) -> SlideEvent {
         let revisit = self.current != Some(s);
@@ -611,10 +649,11 @@ impl SlideSession {
         step.frames += 1;
         step.first_seen_at = step.first_seen_at.min(taken_at);
         step.last_seen_at = step.last_seen_at.max(taken_at);
-        let clearer = sharpness > step.sharpness * config.clearer_by;
+        let clearer = frame.sharpness > step.sharpness * config.clearer_by;
         if clearer {
             step.file = path.to_path_buf();
-            step.sharpness = sharpness;
+            step.screen = frame.screen;
+            step.sharpness = frame.sharpness;
             // the text was read from another frame
             step.document = None;
             step.lines.clear();
@@ -646,8 +685,8 @@ impl SlideSession {
     ) -> SlideEvent {
         let agrees = self.pending.as_ref().is_some_and(|p| {
             compare(
-                (&p.hash, p.mask.mask.as_ref()),
-                (&frame.hash, Some(&frame.mask)),
+                (&p.hash, p.look.look.as_ref()),
+                (&frame.hash, Some(&frame.look)),
                 config,
             )
             .verdict
@@ -659,31 +698,33 @@ impl SlideSession {
             pending.last_at = pending.last_at.max(taken_at);
             if frame.sharpness > pending.sharpness * config.clearer_by {
                 pending.file = path.to_path_buf();
+                pending.screen = frame.screen;
                 pending.sharpness = frame.sharpness;
             }
         } else {
             self.pending = Some(Pending {
                 kind,
                 file: path.to_path_buf(),
+                screen: frame.screen,
                 first_at: taken_at,
                 last_at: taken_at,
                 frames: 1,
                 sharpness: frame.sharpness,
                 hash: frame.hash,
-                mask: MaskCache {
-                    mask: Some(frame.mask),
+                look: LookCache {
+                    look: Some(frame.look),
                     failed: false,
                 },
             });
         }
         let frames = self.pending.as_ref().map(|p| p.frames).unwrap_or(0);
         if frames >= config.confirm_frames {
-            return self.commit();
+            return self.commit(config.max_steps);
         }
         SlideEvent::Pending { frames }
     }
 
-    fn commit(&mut self) -> SlideEvent {
+    fn commit(&mut self, max_steps: usize) -> SlideEvent {
         let Some(pending) = self.pending.take() else {
             return SlideEvent::Unusable;
         };
@@ -692,6 +733,7 @@ impl SlideSession {
             id: self.next_step,
             number: 1,
             file: pending.file,
+            screen: pending.screen,
             first_seen_at: pending.first_at,
             last_seen_at: pending.last_at,
             frames: pending.frames,
@@ -699,11 +741,15 @@ impl SlideSession {
             hash: pending.hash,
             lines: Vec::new(),
             document: None,
-            mask: pending.mask,
+            look: pending.look,
         };
         match pending.kind {
             PendingKind::Build { slide } if slide < self.slides.len() => {
                 let target = &mut self.slides[slide];
+                // a page written on for an hour ends with what is on it last
+                while target.steps.len() >= max_steps {
+                    target.steps.pop();
+                }
                 step.number = target.steps.len() as u32 + 1;
                 let event = SlideEvent::Build {
                     slide: target.id,
@@ -733,7 +779,7 @@ impl SlideSession {
     /// caught in a fade at the very end is kept too, since no later frame shows it was a fade.
     pub fn finish(&mut self) -> Vec<SlideEvent> {
         if self.pending.is_some() {
-            vec![self.commit()]
+            vec![self.commit(usize::MAX)]
         } else {
             Vec::new()
         }
@@ -788,6 +834,7 @@ fn import_upright(path: &Path, ocr: &dyn OcrEngine) -> Result<Document, CaptureE
 
 #[cfg(test)]
 mod tests {
+    use super::super::projector::{Phone, STRAIGHT, dark, light, text};
     use super::*;
     use crate::import::ImportError;
     use crate::import::ocr::{OcrPage, Tesseract};
@@ -814,8 +861,9 @@ mod tests {
         sidecar.frames.iter().map(|f| frame(&f.file)).collect()
     }
 
-    fn measured(name: &str, config: &SlideConfig) -> Measured {
-        measure(&frame(name), config).unwrap()
+    fn measured(name: &str) -> Measured {
+        let (width, height, rgba) = decoded(&frame(name));
+        SlideSession::new().look(width, height, &rgba).unwrap()
     }
 
     struct NoOcr;
@@ -834,45 +882,31 @@ mod tests {
 
     fn verdict(a: &str, b: &str) -> Match {
         let config = SlideConfig::default();
-        let (a, b) = (measured(a, &config), measured(b, &config));
-        compare((&a.hash, Some(&a.mask)), (&b.hash, Some(&b.mask)), &config).verdict
+        let (a, b) = (measured(a), measured(b));
+        compare((&a.hash, Some(&a.look)), (&b.hash, Some(&b.look)), &config).verdict
     }
 
     #[test]
-    fn the_hash_settles_exact_repeats_shake_light_and_focus_but_not_builds() {
+    fn the_hash_barely_moves_for_a_repeat_and_far_for_another_kind_of_slide() {
         let config = SlideConfig::default();
-        let one = measured("a1-slide-one.jpg", &config);
-        assert!(
-            one.hash.structure() >= 3 * MIN_STRUCTURE,
-            "{}",
-            one.hash.structure()
-        );
+        let one = measured("a1-slide-one.jpg");
         assert_eq!(one.hash.distance(&one.hash), 0.0);
-        let again = measured("a2-slide-one-again.jpg", &config);
+        let again = measured("a2-slide-one-again.jpg");
         assert_eq!(one.hash, again.hash, "the same photograph hashes the same");
+        // a repeat stays near enough for a frame whose file is gone to be known by its hash alone
         for name in [
             "a3-slide-one-shake.jpg",
             "a4-slide-one-dim.jpg",
             "a5-slide-one-soft.jpg",
             "d2-back-to-one.jpg",
         ] {
-            let d = one.hash.distance(&measured(name, &config).hash);
-            assert!(d <= config.duplicate_below, "{name}: {d}");
+            let d = one.hash.distance(&measured(name).hash);
+            assert!(d <= config.near_duplicate_below, "{name}: {d}");
         }
-        // a bullet appearing moves the hash a little, but more than a repeat does
-        let step1 = measured("b1-slide-two-step1.jpg", &config);
-        let step2 = measured("b3-slide-two-step2.jpg", &config);
-        let built = step1.hash.distance(&step2.hash);
-        assert!(
-            built > config.duplicate_below && built < config.new_above,
-            "{built}"
-        );
-        // a different kind of slide is far off
-        let diagram = measured("c2-diagram.jpg", &config);
-        assert!(one.hash.distance(&diagram.hash) >= config.new_above);
-        // a lens cap has nothing to hash
-        let blank = measured("d1-nothing.jpg", &config);
-        assert!(blank.contrast < config.min_contrast && blank.hash.structure() < MIN_STRUCTURE);
+        let diagram = measured("c2-diagram.jpg");
+        assert!(one.hash.distance(&diagram.hash) > 5.0 * config.near_duplicate_below);
+        // a lens cap has nothing to judge
+        assert!(measured("d1-nothing.jpg").contrast < config.min_contrast);
     }
 
     #[test]
@@ -1128,7 +1162,7 @@ mod tests {
             (3, 1, 3)
         );
         // the hash stayed that of the first frame, so a run cannot drift away from the slide
-        assert_eq!(step.hash, measured("a5-slide-one-soft.jpg", &config).hash);
+        assert_eq!(step.hash, measured("a5-slide-one-soft.jpg").hash);
         // a dimmer and shakier frame later does not take its place
         let event = session
             .push(&frame("a4-slide-one-dim.jpg"), 4, &config)
@@ -1161,11 +1195,15 @@ mod tests {
         assert!(session.finish().is_empty());
         for bad in [
             SlideConfig {
-                duplicate_below: 0.0,
+                near_duplicate_below: 0.0,
                 ..SlideConfig::default()
             },
             SlideConfig {
-                duplicate_below: 0.5,
+                gone_above: 0,
+                ..SlideConfig::default()
+            },
+            SlideConfig {
+                same_above: 1.5,
                 ..SlideConfig::default()
             },
             SlideConfig {
@@ -1173,7 +1211,7 @@ mod tests {
                 ..SlideConfig::default()
             },
             SlideConfig {
-                mask_pool: 0,
+                min_change: 0,
                 ..SlideConfig::default()
             },
             SlideConfig {
@@ -1181,7 +1219,7 @@ mod tests {
                 ..SlideConfig::default()
             },
             SlideConfig {
-                max_side: 10,
+                min_contrast: f32::NAN,
                 ..SlideConfig::default()
             },
         ] {
@@ -1218,8 +1256,8 @@ mod tests {
         assert_eq!(back, session, "a reloaded session equals the original");
         assert_eq!(back.slides.len(), 3);
         assert!(
-            back.slides[0].steps[0].mask.mask.is_none(),
-            "masks are not stored"
+            back.slides[0].steps[0].look.look.is_none(),
+            "looks are not stored"
         );
         // a frame of slide two's last step is recognised from the files, not taken as new
         let event = back
@@ -1241,7 +1279,7 @@ mod tests {
             back.slides
                 .iter()
                 .flat_map(|s| &s.steps)
-                .all(|s| s.mask.mask.is_some())
+                .all(|s| s.look.look.is_some())
         );
     }
 
@@ -1366,7 +1404,7 @@ mod tests {
     }
 
     #[test]
-    fn a_slide_that_never_settles_stops_growing_at_the_step_cap() {
+    fn a_slide_that_never_settles_keeps_its_latest_state_at_the_step_cap() {
         let config = SlideConfig {
             max_steps: 2,
             ..SlideConfig::default()
@@ -1388,44 +1426,257 @@ mod tests {
         }
         assert_eq!(session.slides.len(), 1);
         assert_eq!(session.slides[0].steps.len(), 2, "{events:#?}");
+        assert_eq!(events[5], SlideEvent::Build { slide: 1, step: 2 });
+        let last = &session.slides[0].steps[1];
         assert!(
-            matches!(events[4], SlideEvent::Duplicate { .. }),
-            "{events:#?}"
+            last.file.ends_with("b5-slide-two-step3.jpg")
+                || last.file.ends_with("b6-slide-two-step3-again.jpg")
         );
+        assert_ne!(last.id, session.slides[0].steps[0].id);
+    }
+
+    /// What a phone at the back of the hall makes of a fixture slide: a small part of the picture,
+    /// turned a little and seen from one side.
+    fn from_the_back(name: &str, phone: &Phone) -> (usize, usize, Vec<u8>) {
+        let (width, _, rgba) = decoded(&frame(name));
+        // the slide itself, without the strip of wall round it in the fixture
+        let slide = |u: f32, v: f32| {
+            let (x, y) = (41 + (u * 958.0) as usize, 41 + (v * 538.0) as usize);
+            let at = (y * width + x) * 4;
+            [rgba[at], rgba[at + 1], rgba[at + 2]].map(f32::from)
+        };
+        let (seen, _) = phone.sees(|x, y| 60.0 + 20.0 * x - 15.0 * y, slide);
+        (phone.width, phone.height, seen)
     }
 
     #[test]
-    fn frames_with_no_content_to_compare_fall_back_to_the_hash() {
+    fn slides_that_fill_a_third_of_the_picture_are_told_apart() {
+        use SlideEvent::*;
         let config = SlideConfig::default();
-        let hash = measured("a1-slide-one.jpg", &config).hash;
-        let other = measured("b1-slide-two-step1.jpg", &config).hash;
-        assert!(hash.distance(&other) > config.near_duplicate_below);
-        let empty = InkMask::new(160, 90, vec![false; 160 * 90]);
-        // two empty masks say nothing, so the hash decides
-        assert_eq!(
-            compare((&hash, Some(&empty)), (&other, Some(&empty)), &config).verdict,
-            Match::New
-        );
-        assert_eq!(
-            compare((&hash, Some(&empty)), (&hash, Some(&empty)), &config).verdict,
-            Match::Duplicate
-        );
-        // the settings must be in order
-        let bad = SlideConfig {
-            near_duplicate_below: 0.4,
-            ..SlideConfig::default()
+        let far = Phone {
+            width: 960,
+            height: 540,
+            share: 0.35,
+            at: (0.45, 0.4),
+            turned: 2.0,
+            aside: 0.2,
         };
-        assert!(matches!(bad.validate(), Err(CaptureError::Config(_))));
-        let mut bad = SlideConfig::default();
-        bad.change.repeat_below = 0.9;
-        assert!(bad.validate().is_err());
-        assert!(
-            SlideConfig {
-                max_steps: 0,
-                ..SlideConfig::default()
-            }
-            .validate()
-            .is_err()
+        // the phone is picked up and put down again a little further along
+        let moved = Phone {
+            at: (0.6, 0.35),
+            turned: -1.0,
+            share: 0.38,
+            ..far
+        };
+        // and then stood on its end
+        let upright = Phone {
+            width: 540,
+            height: 960,
+            share: 0.65,
+            at: (0.5, 0.4),
+            ..far
+        };
+        let mut session = SlideSession::new();
+        let mut events = Vec::new();
+        for (i, (name, phone)) in [
+            ("a1-slide-one.jpg", &far),
+            ("a1-slide-one.jpg", &far),
+            ("b1-slide-two-step1.jpg", &far),
+            ("b1-slide-two-step1.jpg", &moved),
+            ("b3-slide-two-step2.jpg", &moved),
+            ("b3-slide-two-step2.jpg", &upright),
+            ("c2-diagram.jpg", &upright),
+            ("c2-diagram.jpg", &upright),
+            ("a1-slide-one.jpg", &upright),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let (width, height, rgba) = from_the_back(name, phone);
+            events.push(
+                session
+                    .push_rgba(name, width, height, &rgba, i as i64, &config)
+                    .unwrap(),
+            );
+        }
+        assert_eq!(
+            events,
+            [
+                Pending { frames: 1 },
+                NewSlide { slide: 1, step: 1 },
+                Pending { frames: 1 },
+                NewSlide { slide: 2, step: 1 },
+                Pending { frames: 1 },
+                Build { slide: 2, step: 2 },
+                Pending { frames: 1 },
+                NewSlide { slide: 3, step: 1 },
+                Revisit { slide: 1, step: 1 },
+            ],
+            "{events:#?}"
         );
+        // each kept step says where the slide is in its picture
+        let screen = session.slides[2].steps[0].screen.unwrap();
+        assert!((0.6..0.7).contains(&screen.width()), "{screen:?}");
+    }
+
+    /// A slide in a template: a title bar, a strip down the side and a ruled line at the foot, with
+    /// a few lines of its own text.
+    fn in_a_template(seed: u32, lines: u32) -> impl Fn(f32, f32) -> [f32; 3] {
+        let own = light(seed, lines);
+        move |u, v| {
+            if v < 0.1 {
+                // the course's name is in the bar of every slide
+                let name = text(u, v + 0.1, 900, 1) && u < 0.5;
+                if name {
+                    [240.0; 3]
+                } else {
+                    [30.0, 60.0, 140.0]
+                }
+            } else if u < 0.06 || (0.93..0.94).contains(&v) {
+                [30.0, 60.0, 140.0]
+            } else {
+                own(u, v)
+            }
+        }
+    }
+
+    #[test]
+    fn slides_that_share_a_template_are_kept_apart() {
+        use SlideEvent::*;
+        let config = SlideConfig::default();
+        let phone = Phone {
+            width: 960,
+            height: 540,
+            ..STRAIGHT
+        };
+        let mut session = SlideSession::new();
+        let mut push = |seed, lines, at| {
+            let rgba = phone.sees(|_, _| 50.0, in_a_template(seed, lines)).0;
+            session
+                .push_rgba("x", phone.width, phone.height, &rgba, at, &config)
+                .unwrap()
+        };
+        for slide in 1..=6u32 {
+            let at = i64::from(slide) * 10;
+            assert_eq!(push(slide, 3, at), Pending { frames: 1 }, "{slide}");
+            assert_eq!(push(slide, 3, at + 1), NewSlide { slide, step: 1 });
+        }
+        // a line more on the last one is still a step
+        assert_eq!(push(6, 4, 70), Pending { frames: 1 });
+        assert_eq!(push(6, 4, 71), Build { slide: 6, step: 2 });
+    }
+
+    #[test]
+    fn a_session_stored_without_files_carries_on_from_its_looks() {
+        use SlideEvent::*;
+        let config = SlideConfig::default();
+        let see = |seed, lines| STRAIGHT.sees(|_, _| 50.0, in_a_template(seed, lines)).0;
+        let mut session = SlideSession::new();
+        for (at, (seed, lines)) in [(1, 3), (1, 3), (2, 3), (2, 3), (3, 3)]
+            .into_iter()
+            .enumerate()
+        {
+            let rgba = see(seed, lines);
+            session
+                .push_rgba("gone", 640, 360, &rgba, at as i64, &config)
+                .unwrap();
+        }
+        let json = serde_json::to_string(&session.settled()).unwrap();
+        let mut back: SlideSession = serde_json::from_str(&json).unwrap();
+        back.check().unwrap();
+        for step in session.slides.iter().flat_map(|slide| &slide.steps) {
+            assert!(back.give_look(step.id, &session.look_of(step.id).unwrap()));
+        }
+        assert!(!back.give_look(99, &session.look_of(1).unwrap()));
+        assert!(!back.give_look(1, b"other"));
+        let mut push = |seed, lines, at| {
+            let rgba = see(seed, lines);
+            back.push_rgba("x", 640, 360, &rgba, at, &config).unwrap()
+        };
+        // a step on the slide that was up, a return to the first one and a slide not seen before
+        assert_eq!(push(2, 4, 10), Pending { frames: 1 });
+        assert_eq!(push(2, 4, 11), Build { slide: 2, step: 2 });
+        assert_eq!(push(1, 3, 12), Revisit { slide: 1, step: 1 });
+        assert_eq!(push(3, 3, 13), Pending { frames: 1 });
+        assert_eq!(push(3, 3, 14), NewSlide { slide: 3, step: 1 });
+    }
+
+    #[test]
+    fn a_stored_session_that_does_not_hold_together_is_refused() {
+        let config = SlideConfig::default();
+        let rgba = STRAIGHT.sees(|_, _| 50.0, light(1, 3)).0;
+        let mut session = SlideSession::new();
+        for at in 0..2 {
+            session
+                .push_rgba("x", 640, 360, &rgba, at, &config)
+                .unwrap();
+        }
+        session.check().unwrap();
+        let spoilt = |spoil: &dyn Fn(&mut SlideSession)| {
+            let mut session = session.clone();
+            spoil(&mut session);
+            session.check().unwrap_err().to_string()
+        };
+        assert!(spoilt(&|s| s.schema_version = 1).contains("another version"));
+        assert!(spoilt(&|s| s.slides[0].steps.clear()).contains("no picture"));
+        assert!(spoilt(&|s| s.current = Some(1)).contains("not there"));
+        let twice = |s: &mut SlideSession| s.slides.push(s.slides[0].clone());
+        assert!(spoilt(&twice).contains("twice"));
+    }
+
+    #[test]
+    fn a_dark_slide_in_a_lit_room_is_judged_where_the_light_one_before_it_was() {
+        use SlideEvent::*;
+        let config = SlideConfig::default();
+        let room = |_: f32, _: f32| 90.0;
+        let first = STRAIGHT.sees(room, light(1, 5)).0;
+        let mut session = SlideSession::new();
+        let mut push = |rgba: &[u8], at| {
+            let event = session.push_rgba("x", 640, 360, rgba, at, &config);
+            (event.unwrap(), session.screen.map(|(s, _, _)| s))
+        };
+        let (_, place) = push(&first, 0);
+        assert_eq!(push(&first, 1).0, NewSlide { slide: 1, step: 1 });
+        for (seed, lines, at, event) in [
+            (2, 3, 2, NewSlide { slide: 2, step: 1 }),
+            (2, 4, 4, Build { slide: 2, step: 2 }),
+            (3, 4, 6, NewSlide { slide: 3, step: 1 }),
+        ] {
+            let slide = STRAIGHT.sees(room, dark(seed, lines, 90.0)).0;
+            assert_eq!(push(&slide, at).0, Pending { frames: 1 });
+            assert_eq!(push(&slide, at + 1), (event, place));
+        }
+        assert_eq!(push(&first, 8).0, Revisit { slide: 1, step: 1 });
+    }
+
+    #[test]
+    fn a_step_kept_before_slides_were_found_is_still_read() {
+        let config = SlideConfig::default();
+        let (session, _) = run(&config);
+        let mut saved = serde_json::to_value(&session).unwrap();
+        saved["screen"].take();
+        for slide in saved["slides"].as_array_mut().unwrap() {
+            for step in slide["steps"].as_array_mut().unwrap() {
+                step.as_object_mut().unwrap().remove("screen");
+            }
+        }
+        let back: SlideSession = serde_json::from_value(saved).unwrap();
+        assert!(back.slides[0].steps[0].screen.is_none());
+        assert_eq!(back.slides.len(), session.slides.len());
+    }
+
+    #[test]
+    fn a_kept_frame_that_can_no_longer_be_opened_goes_by_its_hash() {
+        let config = SlideConfig::default();
+        let one = measured("b1-slide-two-step1.jpg");
+        let built = measured("b3-slide-two-step2.jpg");
+        assert!(one.hash.distance(&built.hash) > config.near_duplicate_below);
+        let verdict = |a: &Measured, b: &Measured| {
+            compare((&a.hash, None), (&b.hash, Some(&b.look)), &config)
+        };
+        assert_eq!(verdict(&one, &one).verdict, Match::Duplicate);
+        // the hash cannot tell a step from a slide and nothing may be folded into the wrong one
+        assert_eq!(verdict(&one, &built).verdict, Match::New);
+        assert_eq!(verdict(&one, &built).difference, None);
     }
 }

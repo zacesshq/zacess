@@ -1,0 +1,20 @@
+{
+  "name": "reader-titles-odp",
+  "category": "documents",
+  "file": "titles.odp",
+  "has_text_layer": true,
+  "pages": 1,
+  "blocks": [
+    {
+      "page": 1,
+      "type": "heading",
+      "level": 1,
+      "text": "Signal processing"
+    },
+    {
+      "page": 1,
+      "type": "paragraph",
+      "text": "Week one"
+    }
+  ]
+}

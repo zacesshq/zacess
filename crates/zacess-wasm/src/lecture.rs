@@ -19,16 +19,6 @@ pub const MAX_FRAME_PIXELS: usize = 4096 * 4096;
 /// The longest name a frame may carry, in bytes.
 pub const MAX_NAME_BYTES: usize = 256;
 
-/// The largest shift tried when lining two frames up, in mask cells. A mask is at most
-/// `max_side / mask_pool` cells a side, so a larger shift finds nothing new. The cost grows with
-/// the shift, so a huge one would hold up the page for minutes on every frame.
-pub const MAX_SHIFT: i64 = 64;
-
-/// The largest `max_side` a page may set, in pixels. The work on every frame grows with the
-/// square of it, so a full-size 4K frame with the finest mask would hold up the page for seconds
-/// on each frame. 2048 still keeps a 1080p frame at its full size.
-pub const MAX_WORKING_SIDE: usize = 2048;
-
 /// One lecture: the slides found so far and every event in order.
 #[derive(Debug, Default)]
 pub struct LectureSlides {
@@ -36,9 +26,6 @@ pub struct LectureSlides {
     config: SlideConfig,
     events: Vec<SlideEvent>,
     finished: bool,
-    /// The width and height of the first frame taken. Frames of another size cannot be compared
-    /// with the kept ones, so a turned phone or a resized canvas would split a slide in two.
-    size: Option<(usize, usize)>,
 }
 
 #[derive(Serialize)]
@@ -76,8 +63,38 @@ impl LectureSlides {
         })
     }
 
+    /// A lecture as [`LectureSlides::save`] left it. Each step then needs its look given back. A
+    /// step without one is told apart by its hash alone.
+    pub fn restore(config_json: &str, saved: &str) -> crate::Result<LectureSlides> {
+        let session: SlideSession = serde_json::from_str(saved)
+            .map_err(|e| format!("The stored lecture could not be read: {e}"))?;
+        session.check().map_err(|e| e.to_string())?;
+        Ok(LectureSlides {
+            session,
+            ..LectureSlides::new(config_json)?
+        })
+    }
+
+    /// The slides so far for the page to store, without a change still being checked. The page keeps
+    /// it as text and never reads it: the hashes in it are 64-bit numbers that JavaScript rounds.
+    pub fn save(&self) -> crate::Result<String> {
+        serde_json::to_string(&self.session.settled()).map_err(crate::text_error)
+    }
+
+    /// What a step looks like to the core, as bytes to store beside it. Empty for a step it does not
+    /// have.
+    pub fn look(&self, step: u32) -> Vec<u8> {
+        self.session.look_of(step).unwrap_or_default()
+    }
+
+    /// Gives a step of a restored lecture its look back. Says whether it could.
+    pub fn give_look(&mut self, step: u32, look: &[u8]) -> bool {
+        self.session.give_look(step, look)
+    }
+
     /// Takes one frame as RGBA bytes and returns what became of it as JSON. `taken_at` is Unix
-    /// seconds.
+    /// seconds. The slide is found afresh in each frame. A phone turned part way through may send
+    /// frames of another size.
     pub fn push_frame(
         &mut self,
         name: &str,
@@ -116,18 +133,10 @@ impl LectureSlides {
         if !taken_at.is_finite() || taken_at.abs() > 1e15 {
             return Err(format!("{taken_at} is not a time"));
         }
-        if let Some((first_width, first_height)) = self.size
-            && (first_width, first_height) != (width, height)
-        {
-            return Err(format!(
-                "Every frame of a lecture must be the same size: this one is {width} by {height} but the first was {first_width} by {first_height}. Finish this lecture and start another to change the camera"
-            ));
-        }
         let event = self
             .session
             .push_rgba(name, width, height, rgba, taken_at as i64, &self.config)
             .map_err(|e| e.to_string())?;
-        self.size = Some((width, height));
         self.events.push(event.clone());
         serde_json::to_string(&event).map_err(crate::text_error)
     }
@@ -195,25 +204,6 @@ fn unknown_field(given: &Value, known: &Value, prefix: &str) -> Option<String> {
 
 /// Limits the core's own check leaves open, which only a page's settings can reach.
 fn check_bounds(config: &SlideConfig) -> crate::Result<()> {
-    if config.max_side > MAX_WORKING_SIDE {
-        return Err(format!(
-            "max_side must be at most {MAX_WORKING_SIDE}, not {}",
-            config.max_side
-        ));
-    }
-    if config.change.max_shift > MAX_SHIFT {
-        return Err(format!(
-            "change.max_shift must be at most {MAX_SHIFT}, not {}",
-            config.change.max_shift
-        ));
-    }
-    // a negative floor counts every pixel as content, so every frame looks the same
-    if config.edge_floor < 0.0 {
-        return Err(format!(
-            "edge_floor cannot be negative, not {}",
-            config.edge_floor
-        ));
-    }
     // a value too big for the core's numbers becomes infinite and no frame is ever clearer
     if !config.clearer_by.is_finite() {
         return Err("clearer_by must be a finite number".into());
@@ -223,7 +213,7 @@ fn check_bounds(config: &SlideConfig) -> crate::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{LectureSlides, MAX_SHIFT, MAX_WORKING_SIDE};
+    use super::LectureSlides;
     use serde_json::Value;
     use std::path::Path;
     use zacess_core::capture::slides::SlideConfig;
@@ -293,56 +283,64 @@ mod tests {
     }
 
     #[test]
-    fn every_frame_of_a_lecture_has_the_first_frame_size() {
+    fn a_stored_lecture_carries_on_and_a_spoilt_one_is_refused() {
+        let shots = frames(7);
         let mut lecture = LectureSlides::new("").unwrap();
-        // a refused frame does not set the size
-        assert!(lecture.push_frame("bad", 48, 64, &[0; 4], 1.0).is_err());
-        let wide = vec![200u8; 64 * 48 * 4];
-        lecture.push_frame("wide", 64, 48, &wide, 1.0).unwrap();
-        let err = lecture.push_frame("tall", 48, 64, &wide, 2.0).unwrap_err();
-        assert!(
-            err.contains("same size") && err.contains("64 by 48"),
-            "{err}"
-        );
-        let err = lecture
-            .push_frame("bigger", 64, 49, &vec![200u8; 64 * 49 * 4], 2.0)
-            .unwrap_err();
-        assert!(err.contains("same size"), "{err}");
-        assert_eq!(
-            json(&lecture.events().unwrap()).as_array().unwrap().len(),
-            1
-        );
-        lecture
-            .push_frame("wide again", 64, 48, &wide, 3.0)
-            .unwrap();
-        assert_eq!(
-            json(&lecture.events().unwrap()).as_array().unwrap().len(),
-            2
-        );
+        for (i, (width, height, rgba)) in shots[..2].iter().enumerate() {
+            lecture
+                .push_frame("f", *width, *height, rgba, i as f64)
+                .unwrap();
+        }
+        let saved = lecture.save().unwrap();
+        let mut back = LectureSlides::restore("", &saved).unwrap();
+        assert_eq!(back.save().unwrap(), saved);
+        let step = back.session.slides[0].steps[0].id;
+        assert!(back.give_look(step, &lecture.look(step)));
+        assert!(!back.give_look(step, &lecture.look(99)));
+        let (width, height, rgba) = &shots[1];
+        let event = back.push_frame("f", *width, *height, rgba, 9.0).unwrap();
+        assert_eq!(json(&event)["outcome"], "duplicate");
+        for spoilt in [
+            "",
+            "{}",
+            "[]",
+            &saved.replace("\"current\":0", "\"current\":7"),
+        ] {
+            assert!(LectureSlides::restore("", spoilt).is_err(), "{spoilt}");
+        }
+    }
 
-        // a refused frame must never reach the slides either. Real slides are used here because
-        // a blank frame leaves the slides as they were even when it is taken
+    /// A frame as the same phone gives it once it stands on its end: taller, with more wall.
+    fn on_end(width: u32, height: u32, rgba: &[u8]) -> (u32, u32, Vec<u8>) {
+        let wall = &rgba[..width as usize * 4];
+        let above = 300;
+        let mut out = wall.repeat(above);
+        out.extend_from_slice(rgba);
+        let below = 1500 - above - height as usize;
+        out.extend(wall.repeat(below));
+        (width, 1500, out)
+    }
+
+    #[test]
+    fn a_phone_turned_part_way_through_carries_on_with_the_same_slides() {
         let mut lecture = LectureSlides::new("").unwrap();
-        let shots = frames(6);
-        let (width, height, first) = &shots[0];
-        lecture
-            .push_frame("first", *width, *height, first, 1.0)
-            .unwrap();
-        let before = lecture.state().unwrap();
-        let (_, _, other) = &shots[5];
-        assert!(
-            lecture
-                .push_frame("turned", *height, *width, other, 2.0)
-                .is_err()
+        let shots = frames(7);
+        let mut outcomes = Vec::new();
+        for (i, turned) in [(0, false), (1, false), (0, true), (5, true), (6, false)] {
+            let (width, height, rgba) = &shots[i];
+            let (width, height, rgba) = if turned {
+                on_end(*width, *height, rgba)
+            } else {
+                (*width, *height, rgba.clone())
+            };
+            let at = outcomes.len() as f64;
+            let event = lecture.push_frame("f", width, height, &rgba, at).unwrap();
+            outcomes.push(json(&event)["outcome"].as_str().unwrap().to_owned());
+        }
+        assert_eq!(
+            outcomes,
+            ["pending", "new_slide", "duplicate", "pending", "new_slide"]
         );
-        let mut taller = other.clone();
-        taller.extend_from_slice(&other[..*width as usize * 4]);
-        assert!(
-            lecture
-                .push_frame("taller", *width, *height + 1, &taller, 2.0)
-                .is_err()
-        );
-        assert_eq!(lecture.state().unwrap(), before);
     }
 
     #[test]
@@ -354,35 +352,23 @@ mod tests {
             LectureSlides::new(&config.to_string())
         };
         assert!(with(&|_| {}).is_ok());
-        assert!(with(&|c| c["change"]["max_shift"] = MAX_SHIFT.into()).is_ok());
-        assert!(with(&|c| c["edge_floor"] = 0.0.into()).is_ok());
-        assert!(with(&|c| c["max_side"] = MAX_WORKING_SIDE.into()).is_ok());
+        assert!(with(&|c| c["min_change"] = 90.into()).is_ok());
         for (change, says) in [
             (
-                &(|c: &mut Value| c["change"]["max_shift"] = (MAX_SHIFT + 1).into())
-                    as &dyn Fn(&mut Value),
-                "max_shift",
+                &(|c: &mut Value| c["same_above"] = 1.5.into()) as &dyn Fn(&mut Value),
+                "same_above",
             ),
-            (
-                &|c| c["change"]["max_shift"] = 1_000_000.into(),
-                "max_shift",
-            ),
-            (
-                &|c| c["max_side"] = (MAX_WORKING_SIDE + 1).into(),
-                "max_side",
-            ),
-            (&|c| c["max_side"] = 1_000_000_000.into(), "max_side"),
-            (&|c| c["edge_floor"] = (-1.0).into(), "edge_floor"),
-            (&|c| c["edge_floor"] = (-100.0).into(), "edge_floor"),
+            (&|c| c["mark_above"] = 256.into(), "256"),
+            (&|c| c["mark_above"] = (-1).into(), "-1"),
             (&|c| c["clearer_by"] = 1e300.into(), "clearer_by"),
-            (&|c| c["dupliate_below"] = 0.5.into(), "dupliate_below"),
-            (&|c| c["change"]["max_shfit"] = 4.into(), "change.max_shfit"),
+            (&|c| c["same_abvoe"] = 0.5.into(), "same_abvoe"),
+            (&|c| c["max_side"] = 640.into(), "max_side"),
         ] {
             let err = with(change).unwrap_err();
             assert!(err.contains(says), "{err}");
         }
         // every setting is needed, so a partial object is refused rather than half applied
-        let err = LectureSlides::new("{\"duplicate_below\":0.02}").unwrap_err();
+        let err = LectureSlides::new("{\"same_above\":0.7}").unwrap_err();
         assert!(err.contains("missing field"), "{err}");
     }
 }

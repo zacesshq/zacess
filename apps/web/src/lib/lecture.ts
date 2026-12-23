@@ -1,13 +1,17 @@
 import { documentFromPages, LectureSlides, readingHtml, type Document, type PageInput, type ReadingProfile, type SlideEvent } from "@/core";
 import { UserError } from "@/i18n";
+import type { WholeLecture } from "@/lib/lectures";
 import { limitScale } from "@/open/canvas";
 import type { Language } from "@/open/languages";
 
 /** One frame a second: a slide stays up far longer and a phone stays cool. */
 export const FRAME_MS = 1000;
 
-/** The longest side the core measures a frame at. It shrinks a larger frame to this by a whole number. */
-const JUDGED_SIDE = 640;
+/**
+ * The longest side of the picture the core judges. From the back of a hall a slide takes a third of the
+ * picture or less and its text is still a few pixels high at this size. Any larger only costs time.
+ */
+const JUDGED_SIDE = 1280;
 
 /** The longest side of a kept picture. Text on a projected slide is large, so this is ample for recognition. */
 const KEPT_SIDE = 1920;
@@ -35,7 +39,7 @@ export function closeCamera(stream: MediaStream | null | undefined) {
 
 /** One frame from the camera. */
 export interface Frame {
-  /** The frame at the size the core measures it, as a canvas gives it. */
+  /** The frame at the size the core judges it, as a canvas gives it. */
   pixels: Pick<ImageData, "width" | "height" | "data">;
   /** The same frame at the size it is kept, as a JPEG. Only asked for when the frame is kept. */
   picture: () => Promise<Blob>;
@@ -66,10 +70,8 @@ export function grabFrame(video: HTMLVideoElement, canvases: Canvases): Frame | 
   const drawn = full.getContext("2d");
   if (!drawn) throw new UserError("canvasFailed");
   drawn.drawImage(video, 0, 0, width, height);
-  // the core would shrink a larger frame by a whole number, so it is drawn at that size here and the core
-  // copies far fewer bytes each second
-  const factor = Math.max(1, Math.ceil(Math.max(width, height) / JUDGED_SIDE));
-  fit(small, Math.max(1, Math.floor(width / factor)), Math.max(1, Math.floor(height / factor)));
+  const less = Math.min(1, JUDGED_SIDE / Math.max(width, height));
+  fit(small, Math.max(1, Math.round(width * less)), Math.max(1, Math.round(height * less)));
   const judged = small.getContext("2d", { willReadFrequently: true });
   if (!judged) throw new UserError("canvasFailed");
   judged.drawImage(full, 0, 0, small.width, small.height);
@@ -106,11 +108,31 @@ export interface Picture {
  * the page holds about one picture a slide and never one a frame.
  */
 export class Lecture {
-  readonly #core = new LectureSlides();
+  readonly #core: LectureSlides;
   readonly #pictures = new Map<string, Picture>();
   #frames = 0;
   #slides: KeptSlide[] = [];
+  #steps: number[] = [];
   #finished = false;
+  #closed = false;
+
+  /** A new lecture or one that was cut off and stored. */
+  constructor(from?: WholeLecture) {
+    const stored = from && restored(from);
+    this.#core = stored ?? new LectureSlides();
+    if (!from) return;
+    this.#frames = from.row.frames;
+    if (stored) this.#sync();
+    else {
+      // an older version of the app stored it in a way this one cannot carry on from. Its slides can still be saved
+      this.#finished = this.#closed = true;
+      this.#slides = from.slides.map(({ id, steps, step, file }) => ({ id, steps, step, file }));
+    }
+    for (const { file, picture, width, height } of from.slides) {
+      const blob = picture && new Blob([picture], { type: "image/jpeg" });
+      this.#pictures.set(file, { blob: Promise.resolve(blob), width, height });
+    }
+  }
 
   /** How many frames have been taken. */
   get frames() {
@@ -119,6 +141,11 @@ export class Lecture {
 
   get finished() {
     return this.#finished;
+  }
+
+  /** Whether this was stored by a version of the app it cannot carry on from. Its slides can only be saved. */
+  get closed() {
+    return this.#closed;
   }
 
   /** How many pictures are held now. */
@@ -132,6 +159,20 @@ export class Lecture {
 
   picture(file: string): Picture | undefined {
     return this.#pictures.get(file);
+  }
+
+  /** Every step of every slide. */
+  steps(): number[] {
+    return this.#steps;
+  }
+
+  /** The slides so far as the core stores them. */
+  save(): string {
+    return this.#core.save();
+  }
+
+  look(step: number): Uint8Array {
+    return this.#core.look(step);
   }
 
   /** Judges one frame and keeps its picture when the core kept the frame or may keep it. */
@@ -163,6 +204,7 @@ export class Lecture {
       const last = slide.steps[slide.steps.length - 1];
       return { id: slide.id, steps: slide.steps.length, step: last.id, file: last.file };
     });
+    this.#steps = session.slides.flatMap((slide) => slide.steps.map((step) => step.id));
     const wanted = new Set(this.#slides.map((slide) => slide.file));
     // the frame a change is waiting on can become a slide, so its picture is held until that is settled
     const pending = session.pending as { file?: unknown } | null | undefined;
@@ -171,6 +213,17 @@ export class Lecture {
       this.#pictures.set(name, { blob: frame.picture().catch(() => null), width: frame.width, height: frame.height });
     }
     for (const file of this.#pictures.keys()) if (!wanted.has(file)) this.#pictures.delete(file);
+  }
+}
+
+/** The core's record of a stored lecture or null when it cannot read it. */
+function restored({ row, looks }: WholeLecture): LectureSlides | null {
+  try {
+    const core = LectureSlides.restore(row.session);
+    for (const { step, look } of looks) core.giveLook(step, look);
+    return core;
+  } catch {
+    return null;
   }
 }
 

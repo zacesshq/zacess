@@ -198,5 +198,40 @@
     "name": "course-imscc",
     "category": "courses",
     "file": "cartridge.imscc"
+  },
+  {
+    "name": "reader-order-pptx",
+    "category": "slides",
+    "file": "order.pptx"
+  },
+  {
+    "name": "reader-outline-odt",
+    "category": "documents",
+    "file": "outline.odt"
+  },
+  {
+    "name": "reader-titles-odp",
+    "category": "documents",
+    "file": "titles.odp"
+  },
+  {
+    "name": "reader-lesson-docx",
+    "category": "qr",
+    "file": "lesson.docx"
+  },
+  {
+    "name": "reader-room-docx",
+    "category": "barcode",
+    "file": "room.docx"
+  },
+  {
+    "name": "reader-photo-sum-png",
+    "category": "photo",
+    "file": "photo/sum.png"
+  },
+  {
+    "name": "reader-photo-line-png",
+    "category": "photo",
+    "file": "photo/line.png"
   }
 ]

@@ -28,7 +28,7 @@ afterEach(async () => {
 });
 
 function listen() {
-  return { time: vi.fn(), room: vi.fn(), silent: vi.fn(), level: vi.fn(), missed: vi.fn(), awake: vi.fn(), ended: vi.fn() } satisfies RecorderEvents;
+  return { time: vi.fn(), room: vi.fn(), silent: vi.fn(), level: vi.fn(), missed: vi.fn(), held: vi.fn(), awake: vi.fn(), ended: vi.fn() } satisfies RecorderEvents;
 }
 
 /** vitest waits one second by default, which a busy machine can need more than. */
@@ -84,12 +84,50 @@ describe("the screen", () => {
     audio.hidden = true;
     await sentinel.release();
     document.dispatchEvent(new Event("visibilitychange"));
-    expect(events.awake).toHaveBeenLastCalledWith(false);
+    // that is no refusal. Nobody is told to change their settings each time they come back
+    expect(events.awake).toHaveBeenCalledTimes(1);
     expect(audio.wakeLock.request).toHaveBeenCalledTimes(1);
     audio.hidden = false;
     document.dispatchEvent(new Event("visibilitychange"));
     await until(() => expect(audio.wakeLock.request).toHaveBeenCalledTimes(2));
+    await until(() => expect(events.awake).toHaveBeenCalledTimes(2));
+    expect(events.awake).not.toHaveBeenCalledWith(false);
+  });
+
+  it("is said to be free to sleep when the device takes the lock away while the page is in view", async () => {
+    const events = listen();
+    await startRecording("Lecture", events);
     await until(() => expect(events.awake).toHaveBeenLastCalledWith(true));
+    // a phone that turns on its battery saver does this
+    await (await audio.wakeLock.request.mock.results[0].value).release();
+    expect(events.awake).toHaveBeenLastCalledWith(false);
+  });
+
+  it("may sleep again when the browser gives the lock after the recording has stopped", async () => {
+    const events = listen();
+    let give = () => {};
+    const late = new FakeSentinel();
+    audio.wakeLock.request.mockImplementationOnce(() => new Promise((resolve) => { give = () => resolve(late); }));
+    const recorder = await startRecording("Lecture", events);
+    await recorder.stop();
+    give();
+    await until(() => expect(late.released).toBe(true));
+    expect(events.awake).not.toHaveBeenCalled();
+  });
+
+  it("is held by one lock only and nothing is left holding it after a stop", async () => {
+    const locks = [new FakeSentinel(), new FakeSentinel()];
+    const gives: (() => void)[] = [];
+    for (const lock of locks) audio.wakeLock.request.mockImplementationOnce(() => new Promise((resolve) => { gives.push(() => resolve(lock)); }));
+    const events = listen();
+    const recorder = await startRecording("Lecture", events);
+    // the page comes back into view before the browser has answered the first time
+    document.dispatchEvent(new Event("visibilitychange"));
+    gives.forEach((give) => give());
+    await until(() => expect(locks.map((lock) => lock.released)).toEqual([true, false]));
+    await recorder.stop();
+    expect(locks.map((lock) => lock.released)).toEqual([true, true]);
+    expect(events.awake).not.toHaveBeenCalledWith(false);
   });
 
   it("is not counted as held when the page was hidden while the lock was asked for", async () => {
@@ -231,6 +269,99 @@ describe("the microphone", () => {
     expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledWith({
       audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: true },
     });
+  });
+});
+
+describe("a microphone held by a call or another app", () => {
+  it("is told at once and its silence is counted as missed, once, when it is back", async () => {
+    const events = listen();
+    await startRecording("Lecture", events);
+    const node = FakeNode.last;
+    node.level();
+    expect(events.held).not.toHaveBeenCalled();
+    audio.track.hold(true);
+    expect(events.held).toHaveBeenLastCalledWith(true);
+    // the audio thread runs on and hears silence
+    for (let i = 0; i < 8; i++) {
+      clock += 500;
+      node.level(0);
+    }
+    // a count that went up every second would talk without a stop
+    expect(events.missed).not.toHaveBeenCalled();
+    clock += 500;
+    audio.track.hold(false);
+    expect(events.held).toHaveBeenLastCalledWith(false);
+    expect(events.missed).toHaveBeenLastCalledWith(4.5);
+    for (let i = 0; i < 4; i++) {
+      clock += 500;
+      node.level();
+    }
+    expect(events.missed).toHaveBeenCalledTimes(1);
+    await until(async () => expect((await stored()).missedSeconds).toBe(4.5));
+  });
+
+  it("is not counted twice when the audio stops as well", async () => {
+    const events = listen();
+    await startRecording("Lecture", events);
+    const node = FakeNode.last;
+    node.level();
+    audio.track.hold(true);
+    clock += 60_000;
+    audio.track.hold(false);
+    // the sound comes back a little later, within ordinary jitter
+    clock += 1000;
+    node.level();
+    expect(events.missed.mock.calls).toEqual([[60]]);
+    // and a second call adds to the first
+    audio.track.hold(true);
+    clock += 10_000;
+    audio.track.hold(false);
+    expect(events.missed).toHaveBeenLastCalledWith(70);
+  });
+
+  it("leaves the missed time with the recording when the person stops before it is back", async () => {
+    const recorder = await startRecording("Lecture", listen());
+    const node = FakeNode.last;
+    node.level();
+    audio.track.hold(true);
+    clock += 3000;
+    node.level(0);
+    clock += 1000;
+    await recorder.stop();
+    expect((await stored()).missedSeconds).toBe(4);
+  });
+
+  it("leaves the missed time with each chunk of silence, for a tab that is closed during the call", async () => {
+    await startRecording("Lecture", listen());
+    const node = FakeNode.last;
+    node.level();
+    audio.track.hold(true);
+    clock += 1000;
+    node.level(0);
+    node.chunk();
+    await until(async () => expect(await stored()).toMatchObject({ chunks: 1, missedSeconds: 1 }));
+  });
+
+  it("is told when it is held from the start and not counted during a pause", async () => {
+    audio.track.muted = true;
+    const events = listen();
+    const recorder = await startRecording("Lecture", events);
+    expect(events.held).toHaveBeenLastCalledWith(true);
+    clock += 2000;
+    await recorder.pause();
+    clock += 60_000;
+    audio.track.hold(false);
+    expect(events.missed.mock.calls).toEqual([[2]]);
+  });
+});
+
+describe("a sleeping device", () => {
+  it("leaves the time it missed even when the person stops before any sound comes back", async () => {
+    const recorder = await startRecording("Lecture", listen());
+    FakeNode.last.level();
+    clock += 600_000;
+    await recorder.stop();
+    expect((await stored()).missedSeconds).toBe(600);
   });
 });
 

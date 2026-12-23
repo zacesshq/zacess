@@ -377,7 +377,7 @@ async function recording() {
     await recordings.getByText("Not finished yet. See it on the Recordings page.", { exact: true }).waitFor();
     // stopping it from the bar on the Library brings its Export straight away, with no visit elsewhere
     await button(page, "Stop and save").click();
-    await page.getByText("Recording saved.", { exact: true }).waitFor();
+    await page.getByText(/^Recording saved\./).waitFor();
     await recordings.getByRole("button", { name: /^Export as WAV: / }).waitFor();
     assert.equal(await recordings.getByText("Not finished yet. See it on the Recordings page.", { exact: true }).count(), 0);
     // its search finds it by name
@@ -421,7 +421,7 @@ async function recording() {
     }
   }
   await button(page, "Stop and save").click();
-  await page.getByText("Recording saved.", { exact: true }).waitFor();
+  await page.getByText(/^Recording saved\./).waitFor();
   await page.close();
   await browser.close();
   console.log("a recording carries on with the space left in words, can be stopped from every page and is found in the library");

@@ -38,15 +38,22 @@ fn push(out: &mut String, value: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn table(out: &mut String, title: &str, rows: &[Vec<String>]) -> Result<(), String> {
+fn table(
+    out: &mut String,
+    title: &str,
+    rows: &[Vec<String>],
+    labelled: bool,
+) -> Result<(), String> {
     if rows.len() < 2 || rows[0].is_empty() {
         return Ok(());
     }
     push(out, &format!("<table><caption>{}</caption>", escape(title)))?;
     for (i, row) in rows.iter().enumerate() {
-        let tag = if i == 0 { "th" } else { "td" };
         push(out, "<tr>")?;
         for (j, value) in row.iter().enumerate() {
+            // a category identifies its value when a screen reader moves across a row
+            let row_header = labelled && j == 0 && row.len() > 1 && !value.trim().is_empty();
+            let tag = if i == 0 || row_header { "th" } else { "td" };
             let text = if i == 0 && value.trim().is_empty() {
                 if j == 0 {
                     crate::word("Category")
@@ -139,7 +146,7 @@ fn office(xml: &str, lookup: &mut Lookup<'_>, out: &mut String) -> Result<(), St
             };
             rows.push(vec![key, value]);
         }
-        table(out, &caption, &rows)?;
+        table(out, &caption, &rows, heading == "Category")?;
     }
     Ok(())
 }
@@ -226,7 +233,15 @@ fn od_chart(node: Node<'_, '_>, lookup: &mut Lookup<'_>, out: &mut String) -> Re
             }
         }
         if rows.len() > 1 {
-            return table(out, &caption, &rows);
+            // the local table starts at A1 with one header row
+            let labelled = node.descendants().any(|n| {
+                n.tag_name().name() == "categories"
+                    && attr(n, "cell-range-address")
+                        .and_then(|s| s.split(':').next())
+                        .and_then(|s| s.rsplit('.').next())
+                        .is_some_and(|cell| cell.replace('$', "") == "A2")
+            });
+            return table(out, &caption, &rows, labelled);
         }
     }
     let cats = node
@@ -254,7 +269,7 @@ fn od_chart(node: Node<'_, '_>, lookup: &mut Lookup<'_>, out: &mut String) -> Re
                     value,
                 ]);
             }
-            table(out, &caption, &rows)?;
+            table(out, &caption, &rows, !cats.is_empty())?;
         }
     }
     Ok(())
@@ -345,7 +360,7 @@ mod tests {
     fn sparse_points_keep_labels_and_markup_is_inert() {
         let mut html = String::new();
         office(r#"<chart><ser><cat><pt idx="1"><v>&lt;b&gt;</v></pt></cat><val><pt idx="1"><v>3</v></pt></val></ser></chart>"#,&mut |_|vec![],&mut html).unwrap();
-        assert!(html.contains("<td></td><td></td></tr><tr><td>&lt;b&gt;</td><td>3</td>"));
+        assert!(html.contains("<td></td><td></td></tr><tr><th>&lt;b&gt;</th><td>3</td>"));
         assert!(
             office(
                 r#"<chart><ser><val><pt idx="999999999"/></val></ser></chart>"#,

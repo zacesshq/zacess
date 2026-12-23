@@ -498,16 +498,24 @@ export function LecturePage({ page, profile, language, go, touch, open }: Props)
     <SlideView slide={slide} reading={readings.get(slide.id)} picture={picture} standard={standard} top={top} />
   );
 
+  const notes = <>
+    <p>{t("lecturePrivacy")}</p>
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <p className="m-0">{t("lectureLanguage", { language: languageName(language) })}</p>
+      <PageLink to={{ page: "settings", part: "languages" }} go={go} className="zc-link-button">{t("changeDocumentLanguage")}</PageLink>
+    </div>
+  </>;
+
   return (
     // marked as busy, so an update of the app waits rather than reloading over a lecture not yet saved
     <div data-recording-busy={unsaved || live || undefined} className="grid min-w-0 gap-4 [overflow-wrap:anywhere]">
       <h1 ref={heading} tabIndex={-1}>{t("lecturePage")}</h1>
+      {/* right under the title for a person to aim it on a small phone without scrolling. Hidden from sight it
+          still plays, since frames are only drawn from a video that plays */}
+      <video ref={video} muted playsInline aria-label={t("cameraView")} hidden={!live} aria-hidden={(live && !shown) || undefined}
+        className={shown ? "block h-auto max-h-[40svh] w-auto max-w-full rounded-md border border-fg" : "sr-only"} />
       {begun ? null : <p>{t("lectureIntro")}</p>}
-      <p>{t("lecturePrivacy")}</p>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <p className="m-0">{t("lectureLanguage", { language: languageName(language) })}</p>
-        <PageLink to={{ page: "settings", part: "languages" }} go={go} className="zc-link-button">{t("changeDocumentLanguage")}</PageLink>
-      </div>
+      {live ? null : notes}
       {told.error ? <ErrorMessage>{reason(told.error)}</ErrorMessage> : null}
       {begun ? null : <p>{t("cameraWhy")}</p>}
 
@@ -579,9 +587,7 @@ export function LecturePage({ page, profile, language, go, touch, open }: Props)
         {told.missing ? <ErrorMessage alert={false}>{t("lectureOcrMissing", { language: languageName(told.missing.language) })}</ErrorMessage> : null}
       </div>
 
-      {/* hidden from sight but still playing, since frames are only drawn from a video that plays */}
-      <video ref={video} muted playsInline aria-label={t("cameraView")} hidden={!live} aria-hidden={(live && !shown) || undefined}
-        className={shown ? "block h-auto max-h-[40svh] w-auto max-w-full rounded-md border border-fg" : "sr-only"} />
+      {live ? notes : null}
 
       {!begun && status === "idle" && cut.length > 0 ? (
         <CutOffLectures rows={cut} carryOn={(row) => void carryOn(row)} leave={() => heading.current?.focus()} remove={(row) => {

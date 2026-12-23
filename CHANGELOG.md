@@ -33,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 ### Fixed
 
 - An opened document starts with its first lines in view. Its title and buttons show above them where the screen has room. Before this the Play bar covered the first heading on a phone and the title was scrolled away on a small laptop.
+- On the Capture page the camera picture is right under the title while the camera runs. You can aim it on a phone without scrolling. Before this it sat below the buttons, off the screen.
 - **Recordings** keeps to one line in the menu of a small phone.
 
 ## [0.9.0] - 2026-12-23

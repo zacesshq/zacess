@@ -181,7 +181,8 @@ on the device. A browser that cannot show the camera uses the device's own camer
 ## Capture
 
 Open **Capture** from the menu, point the camera at a screen, a board or a page and press **Start the camera**. Its
-address is `/capture`. The slides are read in the document language, which the page names with a link to change it.
+address is `/capture`. While the camera runs, its picture is right under the title so you can aim it without
+scrolling. The slides are read in the document language, which the page names with a link to change it.
 
 Once a second we judge a picture from the camera with the core's [slide capture](capture.md#slide-capture). A line
 under the controls says what each picture was. A polite announcement says when a slide is new, has a new step or comes
@@ -376,10 +377,11 @@ The app is laid out and operated for touch as well as for a mouse and keyboard.
 - A web app manifest, an apple-touch-icon and light and dark theme colours let the app be added to
   a home screen. The service worker keeps the app available offline.
 - Capture asks for the rear camera and plays it muted and in line (`playsInline`). An iPhone then
-  does not open it full screen. The camera picture takes at most 40% of the screen's height and each slide's
-  picture at most half. The camera stops when the screen locks, so the page keeps the screen on
-  through the Screen Wake Lock API where the browser has it. Elsewhere it asks the person to turn off
-  auto-lock. A phone may close a tab that is out of view, which is why each slide is stored as it comes.
+  does not open it full screen. The camera picture sits right under the title and takes at most 40% of
+  the screen's height. Each slide's picture takes at most half. The camera stops when the screen locks.
+  The page keeps the screen on through the Screen Wake Lock API where the browser has it. Elsewhere
+  it asks the person to turn off auto-lock. A phone may close a tab that is out of view, which is why
+  each slide is stored as it comes.
 - pdf.js, tesseract.js and mammoth still load only on the first file that needs them.
 
 ### What was checked

@@ -286,8 +286,11 @@ auto-lock until they have finished. A screen reader hears it once. The same happ
 lock back part way through, as a phone can when it turns on its battery saver.
 
 Every control works from the keyboard and is at least 44 by 44 pixels. The page has no animation.
-The camera's moving picture can be taken off the screen with **Hide the camera picture** while the
-camera keeps running. A screen reader then skips the hidden video. A document language written right to left sets the slide text right to left.
+A document language written right to left sets the slide text right to left.
+
+While the camera runs, its picture is right under the title so a person can aim it on a small phone without
+scrolling. The moving picture can be taken off the screen with **Hide the camera picture** while the camera keeps
+running. A screen reader then skips the hidden video.
 
 Text recognition loads with the first slide, as it does for the first scan. To capture slides
 offline, keep the document language under **Settings**, **Languages and offline** first. Without it
@@ -334,7 +337,8 @@ pixel target check and the low vision checks.
 
 Last it draws a hall on a canvas in place of the camera, in Chromium and in WebKit. The slide is a third as wide as
 the picture beside a lamp, an exit sign and the heads of the row in front. The phone is then turned on its end. Each
-new slide, step and return must still be told apart. In both browsers it also kills the browser part way through a
+new slide, step and return must still be told apart. The camera picture must be fully in view in the room a phone's
+browser leaves for the page. In both browsers it also kills the browser part way through a
 capture, starts it again and carries on with the slides it kept.
 
 A long capture was measured once, outside the test suite: 90 slides of drawn text, which is a new slide every

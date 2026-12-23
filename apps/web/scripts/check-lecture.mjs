@@ -172,7 +172,8 @@ const hall = () => {
 async function fromTheBack(engine) {
   const browser = await engine.launch({ executablePath: (engine === chromium && process.env.CHROMIUM_PATH) || undefined });
   try {
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    // the room a phone's browser leaves for the page
+    const context = await browser.newContext({ viewport: { width: 390, height: 664 } });
     await context.addInitScript(hall);
     await context.addInitScript(watch);
     const page = await context.newPage();
@@ -181,13 +182,25 @@ async function fromTheBack(engine) {
     page.on("pageerror", (error) => errors.push(error.message));
     const show = (name, ...way) => page.evaluate(([src, ...way]) => window.show(src, ...way),
       ["data:image/jpeg;base64," + readFileSync(join(import.meta.dirname, "../../../tests/fixtures/slides", name)).toString("base64"), ...way]);
-    const says = (words) => page.waitForFunction((words) => window.heard.includes(words), words);
+    const says = (words) => page.waitForFunction((words) => window.heard.includes(words), words).catch(async (cause) => {
+      // the camera itself may have stalled, which is told apart from a picture judged wrongly
+      const told = await page.evaluate(() => {
+        const { paused, readyState, currentTime } = document.querySelector("[data-page='capture'] video");
+        return [...window.heard, document.querySelector("[data-page='capture']").innerText.slice(0, 700), JSON.stringify({ paused, readyState, currentTime })].join(" | ");
+      });
+      throw new Error(`${engine.name()} never said "${words}". It said: ${told}`, { cause });
+    });
     await page.goto(base + "capture");
     await page.locator("[data-page='capture'] h1").waitFor();
     const [flat, upright] = [[1920, 1080, 0.33], [1080, 1920, 0.6]];
     await show("a1-slide-one.jpg", ...flat);
     await press(page, "Start the camera");
     await says("Slide 1 is new.");
+    const [top, bottom, menu] = await page.evaluate(() => {
+      const { top, bottom } = document.querySelector("[data-page='capture'] video").getBoundingClientRect();
+      return [top, bottom, document.querySelector(".zc-menu").getBoundingClientRect().top];
+    });
+    assert.ok(top >= 0 && bottom <= menu, `the camera picture is in view on a phone while it runs: ${top} to ${bottom}, the menu at ${menu}`);
     await show("b1-slide-two-step1.jpg", ...flat);
     await says("Slide 2 is new.");
     await show("b3-slide-two-step2.jpg", ...upright);

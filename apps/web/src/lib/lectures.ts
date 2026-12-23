@@ -12,6 +12,7 @@ export interface StoredLecture {
   /** Milliseconds since 1970. */
   startedAt: number;
   slides: number;
+  deleted?: number[];
   frames: number;
   /** The core's own record of the slides. It is kept as text and never read here. */
   session: string;
@@ -82,6 +83,7 @@ export function listLectures(): Promise<StoredLecture[]> {
 export function writeLecture({ row, slides, looks }: WholeLecture): Promise<void> {
   return run("readwrite", (tx) => {
     tx.objectStore("lectures").put(row);
+    for (const id of row.deleted ?? []) tx.objectStore("slides").delete([row.id, id]);
     for (const slide of slides) tx.objectStore("slides").put(slide);
     for (const look of looks) tx.objectStore("looks").put(look);
   });
@@ -165,14 +167,17 @@ export class LectureKeeper {
   }
 
   /** Takes the lecture out of the store, as once it is in the library. */
-  async remove() {
+  async remove(keepOnFailure = false) {
     this.#closed = true;
     try {
       // a write under way would put it back
       await this.idle();
       await removeLecture(this.about.id);
+    } catch (cause) {
+      if (keepOnFailure) this.#closed = false;
+      throw cause;
     } finally {
-      this.release();
+      if (this.#closed) this.release();
     }
   }
 
@@ -194,9 +199,10 @@ export class LectureKeeper {
     const { lecture, readings, about } = this;
     const slides = lecture.slides();
     // the store still holds the slides of a lecture that can only be saved
-    if (!slides.length || lecture.closed) return;
+    const deleted = [...lecture.deleted];
+    if ((!slides.length && !deleted.length) || lecture.closed) return;
     // everything is taken at one moment. The lecture may move on while the pictures are made ready
-    const row: StoredLecture = { ...about, slides: slides.length, frames: lecture.frames, session: lecture.save() };
+    const row: StoredLecture = { ...about, deleted, slides: slides.length, frames: lecture.frames, session: lecture.save() };
     const looks = lecture.steps().filter((step) => !this.#looks.has(step))
       .map((step) => ({ lecture: about.id, step, look: lecture.look(step) }));
     const changed = slides.flatMap((slide) => {
@@ -214,6 +220,7 @@ export class LectureKeeper {
       };
     }));
     await writeLecture({ row, slides: rows, looks });
+    for (const id of deleted) this.#written.delete(id);
     for (const { slide, mark } of changed) this.#written.set(slide.id, mark);
     for (const { step } of looks) this.#looks.add(step);
   }

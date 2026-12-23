@@ -8,7 +8,7 @@ import { installSpeech, removeSpeech } from "./speech-mock";
 
 describe("settings that change without dragging", () => {
   it("steps line spacing with named buttons, says the new value once and stops at the end", async () => {
-    startAt("#settings/reading");
+    startAt("/settings/reading");
     const user = userEvent.setup();
     render(<App />);
     const slider = screen.getByRole("slider", { name: "Line spacing" });
@@ -51,7 +51,7 @@ describe("settings that change without dragging", () => {
   });
 
   it("says a pressed value once and not again when a preset lands back on it", async () => {
-    startAt("#settings/reading");
+    startAt("/settings/reading");
     const user = userEvent.setup();
     render(<App />);
     await user.click(screen.getByRole("radio", { name: "Low Vision" }));
@@ -72,7 +72,7 @@ describe("settings that change without dragging", () => {
   });
 
   it("gives letter spacing, column width and the ruler height the same buttons", async () => {
-    startAt("#settings/reading");
+    startAt("/settings/reading");
     const user = userEvent.setup();
     render(<App />);
     for (const [name, step] of [["Letter spacing", 0.01], ["Column width", 1]] as const) {

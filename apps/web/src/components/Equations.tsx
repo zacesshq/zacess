@@ -124,7 +124,7 @@ export function Equations({ equations, chosen, show, say }: Props) {
           {t("stepEquations", { count: equations.length })}
         </Button>
       </div>
-      <section id={`${ids}-panel`} hidden={!open} aria-label={t("equationSteps")} className="grid min-w-0 gap-3 rounded-md border-2 border-border p-3">
+      <section id={`${ids}-panel`} hidden={!open} aria-label={t("equationSteps")} className="grid min-w-0 gap-3 rounded-md border border-border p-3">
         {step ? (
           <>
             <p className="m-0 font-bold">{t("equationOf", { number: at + 1, total: equations.length })}</p>
@@ -140,7 +140,7 @@ export function Equations({ equations, chosen, show, say }: Props) {
               aria-describedby={`${ids}-words ${ids}-keys`}
               onKeyDown={press}
               dir="ltr"
-              className="zc-stage overflow-x-auto rounded-md border-2 border-fg bg-bg p-4"
+              className="zc-stage overflow-x-auto rounded-md border border-fg bg-bg p-4"
             >
               <div
                 aria-hidden="true"

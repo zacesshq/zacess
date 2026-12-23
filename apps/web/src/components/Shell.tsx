@@ -1,11 +1,11 @@
 import { useEffect, useRef, type MouseEvent, type ReactNode, type Ref } from "react";
-import { BookOpenText, House, LibraryBig, Mic, Presentation, Settings, SquareStack, type LucideIcon } from "lucide-react";
+import { BookOpenText, House, LibraryBig, Mic, ScanText, Settings, SquareStack, type LucideIcon } from "lucide-react";
 import { t } from "@/i18n";
 import { SITE } from "@/lib/site";
 import { addressOf, pages, type Page, type Route } from "@/lib/usePages";
 
 const ICONS: Record<Page, LucideIcon> = {
-  home: House, library: LibraryBig, recordings: Mic, lecture: Presentation, study: SquareStack, settings: Settings, reader: BookOpenText,
+  home: House, library: LibraryBig, recordings: Mic, capture: ScanText, cards: SquareStack, settings: Settings, reader: BookOpenText,
 };
 
 type Go = (next: Route) => void;
@@ -126,16 +126,17 @@ export function Shell({ route, go, reading, bar, children }: Props) {
     <div className="zc-shell">
       <nav ref={menu} aria-label={t("navigation")} className="zc-menu">
         <a href={SITE} aria-label={t("zacessHome")} className="zc-logo">
-          <img src="./brand/zacess-lockup-dark.svg" alt="" width={176} height={51} />
+          <img src="/brand/zacess-lockup-light.svg" alt="" width={176} height={51} className="dark-hide" />
+          <img src="/brand/zacess-lockup-dark.svg" alt="" width={176} height={51} className="dark-show" />
         </a>
         <ul>
           {item("home", { page: "home" })}
           {item("library", { page: "library" })}
           {item("recordings", { page: "recordings" })}
+          {item("capture", { page: "capture" })}
           {/* a sixth item makes the phone bar's labels overlap under larger text spacing, so the phone bar
-              keeps five, as it does with the reader. Home links to Lecture instead */}
-          {item("lecture", { page: "lecture" }, "zc-wide-only")}
-          {item("study", { page: "study" })}
+              keeps five, as it does with the reader. Home links to the cards instead */}
+          {item("cards", { page: "cards" }, "zc-wide-only")}
           {reading && item("reader", reading, "zc-wide-only")}
           {item("settings", { page: "settings" }, "zc-last")}
         </ul>

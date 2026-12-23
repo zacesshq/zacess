@@ -28,6 +28,13 @@ describe("reading an address", () => {
   });
 });
 
+describe("the names people see", () => {
+  it("reads the new names and the ones they replaced", () => {
+    for (const address of ["/capture", "#capture", "#lecture"]) expect(readRoute(address)).toEqual({ page: "capture", part: undefined });
+    for (const address of ["/cards/abc", "#cards/abc", "#study/abc"]) expect(readRoute(address)).toEqual({ page: "cards", part: "abc" });
+  });
+});
+
 describe("naming a part of the settings", () => {
   it("opens each part by its own name", () => {
     for (const part of Object.keys(settingsParts)) expect(partNamed(part)).toBe(part);
@@ -43,9 +50,9 @@ describe("naming a part of the settings", () => {
 
 describe("writing an address", () => {
   it("adds the part only when there is one and reads back the same", () => {
-    expect(addressOf({ page: "home" })).toBe("#home");
-    expect(addressOf({ page: "study", part: "" })).toBe("#study");
-    expect(addressOf({ page: "study", part: "abc" })).toBe("#study/abc");
+    expect(addressOf({ page: "home" })).toBe("/");
+    expect(addressOf({ page: "cards", part: "" })).toBe("/cards");
+    expect(addressOf({ page: "cards", part: "abc" })).toBe("/cards/abc");
     for (const route of [{ page: "reader", part: "abc" }, { page: "library" }] as const) {
       expect(readRoute(addressOf(route))).toEqual({ part: undefined, ...route });
     }

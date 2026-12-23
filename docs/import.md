@@ -12,13 +12,15 @@ flowchart LR
 
 ## Documents, tables and codes
 
-The native importer and the browser share `crates/zacess-readers`. PPTX uses slide order.
-ODT and ODP use the text in the package. ODT keeps its heading levels and the title of an ODP
-slide becomes a heading. Plain EPUB follows the spine. RTF opens as text.
-We read XLS, XLSX, ODS, CSV and TSV as tables with the first row as column headers.
-We read DOCX headings, paragraphs, equations and charts in the native importer. A heading is found by its
-outline level, since Word translates the names of its styles. The browser keeps Word formatting
-through Mammoth. It also accepts HTML, plain text, Markdown and pasted content.
+The native importer and the browser share `crates/zacess-readers`. PPTX uses slide order. ODT and ODP use the text in
+the package. ODT keeps its heading levels and the title of an ODP slide becomes a heading. Plain EPUB follows the
+spine. RTF opens as text.
+
+We read XLS, XLSX, ODS, CSV and TSV as tables with the first row as column headers. We read DOCX headings, paragraphs,
+equations and charts in the native importer. A heading is found by its outline level, since Word translates the names
+of its styles.
+
+The browser keeps Word formatting through Mammoth. It also accepts HTML, plain text, Markdown and pasted content.
 
 ### Equations in Markdown
 
@@ -72,13 +74,15 @@ doubtful word or number and the way OCR words become fragments are in [ocr.md](o
 
 ### Printed equations in pictures
 
-The normal build ships this reader. We do not support handwriting. The model files are not in this
-repository. Before each build `apps/web/scripts/photo-model.mjs` puts them in
-`target/photo/<revision>`. It takes each file from the first place that holds a copy with the
-SHA-256 pinned in `apps/web/photo-build.ts`: that folder, then the folder `ZACESS_PHOTO_CACHE`
-names, then Hugging Face. A file that fails its checksum is never used. When no copy can be found the
-build stops and says which file to fetch and where to put it. CI keeps the files in its own cache.
-A clean build there does not depend on Hugging Face.
+The normal build ships this reader. We do not support handwriting.
+
+The model files are not in this repository. Before each build `apps/web/scripts/photo-model.mjs` puts them in
+`target/photo/<revision>`. It takes each file from the first place that holds a copy with the SHA-256 pinned in
+`apps/web/photo-build.ts`: that folder, then the folder `ZACESS_PHOTO_CACHE` names, then Hugging Face. A file that
+fails its checksum is never used. When no copy can be found the build stops and says which file to fetch and where to
+put it.
+
+CI keeps the files in its own cache. A clean build there does not depend on Hugging Face.
 
 After `npm run build -w apps/web` run `node apps/web/scripts/check-photo.mjs chromium` and repeat
 with `webkit` for the full trial. Without an argument it checks both. `ZACESS_PHOTO_SMOKE=1` skips
@@ -121,12 +125,13 @@ a text layer carries a confidence of 1.
 
 ### Paragraphs and line spacing
 
-Lines join into a paragraph when the next line sits within 1.5 times the font size below the last
-one, or, on a page with a typical line pitch of its own (the median distance to the next line), within
-1.2 times that pitch after a line that ran to the column's right edge. A PDF set at single, 1.5 times
-or double spacing therefore gives the same paragraphs, while extra space above a line, a font size
-change, a heading or a list marker still starts a new one. A short last line before a gap is read as
-the end of a paragraph.
+Lines join into a paragraph when the next line sits within 1.5 times the font size below the last one. On a page with
+a typical line pitch of its own (the median distance to the next line), a line within 1.2 times that pitch joins as
+well when the line before it ran to the column's right edge.
+
+A PDF set at single, 1.5 times or double spacing therefore gives the same paragraphs, while extra space above a line,
+a font size change, a heading or a list marker still starts a new one. A short last line before a gap is read as the
+end of a paragraph.
 
 ## Known limits
 

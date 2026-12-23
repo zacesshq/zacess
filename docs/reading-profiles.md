@@ -82,15 +82,17 @@ shade lighter on the dark theme and a shade darker on the light one so they keep
 reading ruler and the low-confidence background as well as the page. They come after the high
 contrast themes, so every earlier id keeps its meaning.
 
-The two warm themes match the Warm Dark and Warm Light code themes, for readers who find the high
-and deep contrast themes too intense. Their text sits at about 12:1, softer than 21:1 yet well
-above the reading floor. The code themes promise 4.5:1, so the reader does not take their colours
-as they are. The link is a shade lighter on the dark theme and a shade darker on the light one.
-The ruler and low-confidence fills are a shade further from the text colour than the code themes'
-selection and find colours. Together these keep body text and links at 7:1 or more on the page,
-the reading ruler and the low-confidence background alike. The focus ring is teal on the dark theme and blue on the light
-one, so it never shares a hue with the amber or brown links. The Gentle Warm preset reads in Warm
-Dark. Both themes come after the deep contrast themes, so every earlier id keeps its meaning.
+The two warm themes match the Warm Dark and Warm Light code themes, for readers who find the high and deep contrast
+themes too intense. Their text sits at about 12:1, softer than 21:1 yet well above the reading floor.
+
+The code themes promise 4.5:1. The reader therefore does not take their colours as they are. The link is a shade
+lighter on the dark theme and a shade darker on the light one. The ruler and low-confidence fills are a shade further
+from the text colour than the code themes' selection and find colours. Together these keep body text and links at 7:1
+or more on the page, the reading ruler and the low-confidence background alike.
+
+The focus ring is teal on the dark theme and blue on the light one. It never shares a hue with the amber or brown
+links. The Gentle Warm preset reads in Warm Dark. Both themes come after the deep contrast themes. Every earlier id
+keeps its meaning.
 
 ### Every colour in each theme
 
@@ -129,19 +131,20 @@ text / link.
 | `warm_dark` | 11.7 / 10.3 | 9.7 / 8.6 | 9.5 / 8.3 | 7.9 / 7.0 |
 | `warm_light` | 12.5 / 9.5 | 10.7 / 8.4 | 10.3 / 7.9 | 8.8 / 7.0 |
 
-Both fills are kept faint so that text and links keep 7:1 on them. Against the page the
-low-confidence background is about 1.2:1 or more and the ruler about 1.2:1 to 1.4:1, except in
-`high_contrast_light` (ruler about 1.14:1) and `deep_contrast_light` (both about 1.07:1, where the
-link leaves no more room). So neither rests on its tint. Low-confidence text also carries a dotted
-underline and a hidden "unclear:" label that a screen reader reads out. The ruler has a 2px edge
-line just above and just below the band in the theme's text colour. It reaches at least 7:1 against
-the page, the band and a low-confidence background on either side of it in every theme. The edges
-sit outside the band, so when the reading view centres the band on a line they fall in the space
-between that line and the lines either side. At a line spacing near 1.0 they can touch the
-descenders of the line above and the ascenders of the line below. When the band is centred on an
-element taller than itself, such as a paragraph of several lines, it does not line up with one line
-and an edge can cross one. In an exported HTML file the band stays still while the text scrolls
-under it, so an edge can cross any line. The focus ring is an outline. In the
-high and deep contrast themes the low-confidence background, the focus ring and the ruler are three
-different colours. In the warm themes the link, the low-confidence background, the focus ring and
+Both fills are kept faint so that text and links keep 7:1 on them. Against the page the low-confidence background is
+about 1.2:1 or more and the ruler about 1.2:1 to 1.4:1, except in `high_contrast_light` (ruler about 1.14:1) and
+`deep_contrast_light` (both about 1.07:1, where the link leaves no more room). So neither rests on its tint.
+
+Low-confidence text also carries a dotted underline and a hidden "unclear:" label that a screen reader reads out. The
+ruler has a 2px edge line just above and just below the band in the theme's text colour. It reaches at least 7:1
+against the page, the band and a low-confidence background on either side of it in every theme.
+
+The edges sit outside the band. When the reading view centres the band on a line they fall in the space between that
+line and the lines either side. At a line spacing near 1.0 they can touch the descenders of the line above and the
+ascenders of the line below. When the band is centred on an element taller than itself, such as a paragraph of several
+lines, it does not line up with one line and an edge can cross one. In an exported HTML file the band stays still
+while the text scrolls under it. An edge can cross any line there.
+
+The focus ring is an outline. In the high and deep contrast themes the low-confidence background, the focus ring and
+the ruler are three different colours. In the warm themes the link, the low-confidence background, the focus ring and
 the ruler are four different colours. Unit tests check all of this.

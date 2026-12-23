@@ -120,6 +120,18 @@ beforeEach(() => {
 });
 
 describe("recordings in the library", () => {
+  it("can be deleted here without leaving focus on a vanished row", async () => {
+    const user = userEvent.setup();
+    await recorded("a", "Field recording", 2);
+    render(<Page />);
+    const ask = vi.spyOn(window, "confirm").mockReturnValue(true);
+    await user.click(await screen.findByRole("button", { name: "Delete Field recording" }));
+    await screen.findByText(t("recordingRemoved"));
+    expect(ask).toHaveBeenCalledOnce();
+    await screen.findByText(t("emptyLibrary"));
+    expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+  });
+
   it("are listed in a section of their own, apart from the documents and their backup", async () => {
     await library({ put: [document_("Signals")] });
     await recorded("a", "Lecture on filters", 65);
@@ -236,7 +248,7 @@ describe("recordings in the library", () => {
     expect(screen.queryByText(t("emptyLibrary"))).toBeNull();
     expect(within(section).getByText(t("recordingUnfinished"))).toBeInTheDocument();
     expect(within(section).queryByRole("button")).toBeNull();
-    expect(within(section).getByRole("link", { name: "Go to Recordings" })).toHaveAttribute("href", "#recordings");
+    expect(within(section).getByRole("link", { name: "Go to Recordings" })).toHaveAttribute("href", "/recordings");
   });
 
   it("are read again when the page comes back into view", async () => {
@@ -397,7 +409,8 @@ describe("recordings in the library", () => {
     render(<Page />);
     const section = await screen.findByRole("region", { name: "Recordings" });
     expect(within(section).getByText(t("recordingSilent"))).toBeInTheDocument();
-    expect(within(section).queryByRole("button")).toBeNull();
+    expect(within(section).queryByRole("button", { name: /Export/ })).toBeNull();
+    expect(within(section).getByRole("button", { name: "Delete Empty one" })).toBeVisible();
   });
 
   it("never show the empty library message before the recordings have been read", async () => {

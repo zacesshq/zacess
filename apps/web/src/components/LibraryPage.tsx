@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { FilePlus2, Mic, Search } from "lucide-react";
+import { FilePlus2, Mic, Search, Trash2 } from "lucide-react";
 import { decimal, duration, reason, t, locale, UserError } from "@/i18n";
 import { backup, restoreFile, type Entry } from "@/lib/library";
 import { recent } from "@/lib/progress";
-import { audioOf, cutOff, listRecordings, secondsOf, type Recording } from "@/lib/recordings";
+import { audioOf, cutOff, listRecordings, removeRecording, secondsOf, type Recording } from "@/lib/recordings";
 import { studyTotal } from "@/lib/studies";
 import type { LibraryState } from "@/lib/useLibrary";
 import type { Route } from "@/lib/usePages";
@@ -87,9 +87,11 @@ export function LibraryPage({ saved, open, go, download, missing, visible = true
   const recordings = useRecordings(visible);
   const recorded = recordings.rows ?? [];
   // kept apart from the list's own error, so reading the list again never hides why an export failed
+  const [deletedAudio, setDeletedAudio] = useState(false);
   const [exportError, setExportError] = useState<unknown>(null);
   // the page is only hidden when the person moves away, so a reason left from the last visit is cleared here
   useEffect(() => { if (!visible) setExportError(null); }, [visible]);
+  useEffect(() => setDeletedAudio(false), [visible]);
   const [words, setWords] = useState("");
   const [order, setOrder] = useState<"opened" | "name">("opened");
   const [confirm, setConfirm] = useState<{ rows: Entry[]; all: boolean } | null>(null);
@@ -156,7 +158,7 @@ export function LibraryPage({ saved, open, go, download, missing, visible = true
       <p id="loss">{confirm.all ? t("loseAll", { count: confirm.rows.length }) : t("loseOne", { name: confirm.rows[0].name })}</p>
       <div className="flex flex-wrap gap-2">
         {/* oxlint-disable-next-line jsx-a11y/no-autofocus -- the person opened this prompt and needs focus on the safe action or the name field */}
-        <Button autoFocus onClick={() => leave(confirm.all ? "all" : { id: confirm.rows[0].id, act: "remove" })}>{t("keepLibrary")}</Button>
+        <Button autoFocus aria-describedby="loss" onClick={() => leave(confirm.all ? "all" : { id: confirm.rows[0].id, act: "remove" })}>{t("keepLibrary")}</Button>
         <Button disabled={busy} aria-describedby="loss" onClick={async () => {
           const gone = await saved.remove(confirm.rows, confirm.all);
           leave(confirm.all ? (gone ? "heading" : "all") : gone ? beside(confirm.rows[0]) : { id: confirm.rows[0].id, act: "remove" });
@@ -171,6 +173,7 @@ export function LibraryPage({ saved, open, go, download, missing, visible = true
         <h1 ref={heading} tabIndex={-1}>{t("libraryPage")}</h1>
         <PageLink to={{ page: "home" }} go={go} className="zc-link-button"><FilePlus2 aria-hidden="true" />{t("addDocument")}</PageLink>
       </div>
+      <p role="status" className="empty:hidden">{deletedAudio && t("recordingRemoved")}</p>
       {missing && <p role="alert" className="zc-notice">{t("missingCopy")}</p>}
       <p role="status" className="empty:hidden">{saved.notice && t(saved.notice, { count: saved.skipped })}</p>
       {error && <ErrorMessage>{reason(error)}</ErrorMessage>}
@@ -188,7 +191,7 @@ export function LibraryPage({ saved, open, go, download, missing, visible = true
                 const named = edit && rows.find((row) => row.id === edit.id);
                 if (named && !matches(named.name, next)) setEdit(null);
               }}
-                className="min-h-11 w-full rounded-md border-2 border-border bg-bg py-2 ps-10 pe-3 text-base text-fg" />
+                className="min-h-11 w-full rounded-md border border-border bg-bg py-2 ps-10 pe-3 text-base text-fg" />
             </div>
           </div>
           <div>
@@ -211,7 +214,7 @@ export function LibraryPage({ saved, open, go, download, missing, visible = true
                 }}>
                   <label htmlFor="entry-name" className="font-bold">{t("entryName")}</label>
                   {/* oxlint-disable-next-line jsx-a11y/no-autofocus -- the person opened this prompt and needs focus on the safe action or the name field */}
-                  <input autoFocus required id="entry-name" autoComplete="off" className="min-h-11 min-w-0 rounded-md border-2 bg-bg p-2" value={edit.name}
+                  <input autoFocus required id="entry-name" autoComplete="off" className="min-h-11 min-w-0 rounded-md border bg-bg p-2" value={edit.name}
                     onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
                   <div className="flex flex-wrap gap-2">
                     <Button type="submit" variant="primary" disabled={busy || !edit.name.trim()}>{t("saveName")}</Button>
@@ -223,7 +226,7 @@ export function LibraryPage({ saved, open, go, download, missing, visible = true
               <DocumentRow key={row.id} row={row} heading="h2" extra={cards ? t("studyTotals", { cards, due }) : undefined}>
                 <Button variant="primary" disabled={busy} data-act="open" aria-label={t("openEntry", { name: row.name })} onClick={() => open(row)}>{t("libraryOpen")}</Button>
                 <Button disabled={busy} data-act="rename" aria-label={t("renameEntry", { name: row.name })} onClick={() => { setConfirm(null); setEdit(row); }}>{t("libraryRename")}</Button>
-                <Button disabled={busy} data-act="remove" aria-label={t("removeEntry", { name: row.name })} onClick={() => { setEdit(null); setConfirm({ rows: [row], all: false }); }}>{t("libraryRemove")}</Button>
+                <Button disabled={busy} data-act="remove" aria-label={t("removeEntry", { name: row.name })} onClick={() => { setEdit(null); setConfirm({ rows: [row], all: false }); }}><Trash2 aria-hidden="true" />{t("libraryRemove")}</Button>
               </DocumentRow>
             );
           })}
@@ -253,9 +256,9 @@ export function LibraryPage({ saved, open, go, download, missing, visible = true
                       <p className="tabular-nums"><span aria-hidden="true">{facts(length.shown)}</span><span className="sr-only">{facts(length.spoken)}</span></p>
                       {row.ended === null ? <p>{t("recordingUnfinished")}</p> : !row.frames && <p>{t("recordingSilent")}</p>}
                     </div>
-                    {row.ended !== null && row.frames > 0 && (
+                    {row.ended !== null && (
                       <div className="zc-actions">
-                        <Button aria-label={t("exportNamed", { name: row.name })} onClick={async () => {
+                        {row.frames > 0 && <Button aria-label={t("exportNamed", { name: row.name })} onClick={async () => {
                           setExportError(null);
                           try {
                             const wav = await audioOf(row.id);
@@ -272,7 +275,20 @@ export function LibraryPage({ saved, open, go, download, missing, visible = true
                           } catch {
                             setExportError(new UserError("storageUnavailable"));
                           }
-                        }}>{t("exportRecording")}</Button>
+                        }}>{t("exportRecording")}</Button>}
+                        <Button aria-label={t("removeEntry", { name: row.name })} onClick={async () => {
+                          if (!window.confirm(t("loseRecording", { name: row.name }))) return;
+                          setDeletedAudio(false);
+                          setExportError(null);
+                          try {
+                            await removeRecording(row.id);
+                            setDeletedAudio(true);
+                            heading.current?.focus();
+                            recordings.reread();
+                          } catch {
+                            setExportError(new UserError("storageUnavailable"));
+                          }
+                        }}><Trash2 aria-hidden="true" />{t("libraryRemove")}</Button>
                       </div>
                     )}
                   </li>
@@ -295,7 +311,7 @@ export function LibraryPage({ saved, open, go, download, missing, visible = true
               if (file) void saved.bringBack(() => restoreFile(file));
             }} />
             <Button disabled={busy} onClick={() => input.current?.click()}>{t("libraryImport")}</Button>
-            <Button data-act="all" disabled={busy || !rows.length} onClick={() => { setEdit(null); setConfirm({ rows, all: true }); }}>{t("removeLibrary")}</Button>
+            <Button data-act="all" disabled={busy || !rows.length} onClick={() => { setEdit(null); setConfirm({ rows, all: true }); }}><Trash2 aria-hidden="true" />{t("removeLibrary")}</Button>
           </div>
         )}
       </section>

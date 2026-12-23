@@ -62,7 +62,7 @@ describe("the two-column layout", () => {
   it("is offered once the window grows wide and withdrawn once it narrows again", async () => {
     const resize = resizable(false);
     const row = await bilingualCopy();
-    startAt(`#reader/${partOf(row)}`);
+    startAt(`/reader/${partOf(row)}`);
     render(<App />);
     await screen.findByRole("heading", { level: 1, name: "Plan" }, { timeout: 10_000 });
     expect(screen.queryByRole("button", { name: "Show side by side" })).toBeNull();
@@ -78,7 +78,7 @@ describe("the two-column layout", () => {
   it("is offered at once when the window starts wide", async () => {
     resizable(true);
     const row = await bilingualCopy();
-    startAt(`#reader/${partOf(row)}`);
+    startAt(`/reader/${partOf(row)}`);
     render(<App />);
     await screen.findByRole("heading", { level: 1, name: "Plan" }, { timeout: 10_000 });
     expect(screen.getByRole("button", { name: "Show side by side" })).toBeInTheDocument();
@@ -88,7 +88,7 @@ describe("the two-column layout", () => {
   it("stops listening to the window once the app is gone", async () => {
     const resize = resizable(false);
     const row = await bilingualCopy();
-    startAt(`#reader/${partOf(row)}`);
+    startAt(`/reader/${partOf(row)}`);
     const { unmount } = render(<App />);
     await screen.findByRole("heading", { level: 1, name: "Plan" }, { timeout: 10_000 });
     expect(resize.listeners.size).toBeGreaterThan(0);

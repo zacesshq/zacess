@@ -65,13 +65,13 @@ async function clipped(first: string) {
   // saved before the page loads, through the same checks a backup file passes
   const rows = await library({ put: restore(JSON.stringify({ version: 2, documents })) });
   // each copy opens from its address, as a bookmark or the back button would, which keeps the tests short
-  const address = (name: string) => `#reader/${partOf(rows.find((row) => row.name === name)!)}`;
+  const address = (name: string) => `/reader/${partOf(rows.find((row) => row.name === name)!)}`;
   // a key used twice in one line lets React mix up its parts when another copy opens
   const errors = vi.spyOn(console, "error");
   startAt(address(first));
   const { rerender } = render(<App />);
   const open = async (name: string) => {
-    if (location.hash !== address(name)) {
+    if (location.pathname !== address(name)) {
       act(() => {
         history.pushState(null, "", address(name));
         window.dispatchEvent(new PopStateEvent("popstate"));
@@ -141,7 +141,7 @@ describe("in a right-to-left language", () => {
 
   it("names each interface language with one message", async () => {
     chooseLocale("ar-XB");
-    startAt("#settings/colours");
+    startAt("/settings/colours");
     const { rerender } = render(<App />);
     const options = async () => {
       await waitFor(() => expect(document.getElementById("interface-language")).not.toBeNull());

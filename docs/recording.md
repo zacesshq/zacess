@@ -1,7 +1,7 @@
-# Lecture recording store
+# Recording store
 
-The storage core of recording a lecture on the device. The microphone, background modes and the
-screens are the app's. The core takes samples from whatever the app captures and keeps them safe.
+The storage core of recording on the device, whether that is a meeting, a talk, a lesson or a
+lecture. The microphone, background modes and the screens are the app's. The core takes samples from whatever the app captures and keeps them safe.
 The code is in `crates/zacess-core/src/recording`.
 
 ## Done when
@@ -26,7 +26,7 @@ the background and a battery that dies are the items that cannot be checked here
    The time of every pause is kept so the recording knows where each chunk sits on the wall clock.
 6. A manifest records, for every chunk, its start in the audio file and its start on the
    recording's clock, which counts the time paused. The [timeline](timeline.md) takes the pauses
-   and places the photos and slides of the lecture at the right place in the audio, which is
+   and places the photos and slides taken with it at the right place in the audio, which is
    where the transcript's times are too.
 7. The free space is checked before every chunk. When there is not enough the recording stops
    cleanly: the audio waiting for the next chunk, at most one chunk's worth, is let go, the journal
@@ -38,7 +38,7 @@ the background and a battery that dies are the items that cannot be checked here
 9. The tests cover a crash in the middle of a chunk, a damaged last chunk, a damaged chunk in the
    middle, a full disk, thousands of pauses and resumes and a recording of more than three hours.
 10. Capturing from a real microphone, keeping going in the background and surviving a real power
-    loss are checked by a person with the hardware ([issue 3](https://github.com/zacesshq/zacess/issues/3)).
+    loss are checked by a person with the hardware ([issue 1](https://github.com/zacesshq/zacess/issues/1)).
 
 ## Layout on disk
 
@@ -52,12 +52,13 @@ Each recording has a folder in the store named by its id, such as `rec-176000000
 | `manifest.json` | The finished recording described. It exists only once the recording is finished |
 | `damaged/` | Chunks that could not be used, kept as they may still play in part. Made when the recording is finished |
 
-A recording is open while it has no manifest. Finishing joins the chunks into `recording.wav.part`,
-syncs it and moves it into place, writes the manifest the same way and only then clears the chunks
-away: the ones that went into the file are removed and any damaged one is moved to `damaged`. A
-crash at any point leaves the chunks, so finishing can be run again and the next start clears
-away what a stopped finish left. A half-joined file from an earlier try is replaced and a whole
-one counts as room already taken when the space is checked.
+A recording is open while it has no manifest. Finishing joins the chunks into `recording.wav.part`, syncs it and moves
+it into place, writes the manifest the same way and only then clears the chunks away: the ones that went into the file
+are removed and any damaged one is moved to `damaged`.
+
+A crash at any point leaves the chunks. Finishing can be run again and the next start clears away what a stopped
+finish left. A half-joined file from an earlier try is replaced and a whole one counts as room already taken when the
+space is checked.
 
 ## How a recording is written
 
@@ -136,7 +137,7 @@ kind and a version 1 library is carried over when it is opened.
 
 The microphone, recording in the background, the screen with its level meter and the pause button,
 the prompt to free space when finishing fails for want of room and the list of recordings found on
-start. The hardware checks are in [issue 3](https://github.com/zacesshq/zacess/issues/3).
+start. The hardware checks are in [issue 1](https://github.com/zacesshq/zacess/issues/1).
 
 ## In the browser
 
@@ -176,13 +177,14 @@ because the store above needs a file system. It keeps the same promises where a 
 - The time a device missed is kept with the recording even when the person stops before any sound comes back.
 - A recording runs on while the page is out of view, where the device lets it. A screen reader says nothing for
   a hidden page. A recording that stopped there or ran low on space says so when the person comes back.
-- A recording can be renamed, played, moved through, exported as a WAV file and removed. A name holds up to
+- A recording can be renamed, played, moved through, exported as a WAV file and deleted. A name holds up to
   120 characters, counted as the browser's text field counts them, so an emoji takes two or more. A
   longer name is cut between whole characters. A name with nothing visible in what is kept leaves the
-  old name in place. Removing it says what is lost and needs a second press.
+  old name in place. Deleting it says what is lost and needs a second press. **Delete all recordings** asks first and leaves a
+  recording still being made.
 - The Library lists recordings in a section of their own, newest first or by name. Its search finds
   them by name, with or without accents. Each finished one with sound can be exported from there as a WAV
-  file. The list is read again when a recording stops and when the tab comes back to the front, so a
+  file and any finished one can be deleted. The list is read again when a recording stops and when the tab comes back to the front. A
   recording removed in another tab drops out. Exporting one that has gone says so instead of saving an
   empty file and moves the focus to the section's heading, since its row is about to go. That message
   is cleared once the person leaves the Library.
@@ -218,6 +220,6 @@ microphone, a silent one, one held by a call and what the player's controls do r
 opens the player and presses them. No test browser takes a real call. The check marks the microphone as muted, as
 a browser does during one.
 
-These were not tested: a real microphone in a lecture room, Safari on an iPhone or iPad, Chrome on Android,
+These were not tested: a real microphone in a full room, Safari on an iPhone or iPad, Chrome on Android,
 Firefox, a phone that locks part way through and a battery that dies. A browser tab on a phone cannot record
 with the screen locked. The apps will have to do that.

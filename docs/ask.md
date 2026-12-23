@@ -1,6 +1,6 @@
-# Ask questions of your own lectures
+# Ask questions of your own documents
 
-Answers drawn only from the student's own material, each citing where it came from. The code is in
+Answers drawn only from the person's own material, each citing where it came from. The code is in
 `crates/zacess-core/src/ask`.
 
 ## How it works

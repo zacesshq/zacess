@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Circle, Pause, Play, RotateCcw, RotateCw, Square } from "lucide-react";
+import { Circle, Pause, Play, RotateCcw, RotateCw, Square, Trash2 } from "lucide-react";
 import { decimal, duration, locale, reason, t, UserError, type MessageKey } from "@/i18n";
 import {
-  audioOf, changeRecording, cutOff, lasting, listRecordings, NAME_LIMIT, recordingName, removeRecording, renameRecording, secondsOf,
+  audioOf, changeRecording, cutOff, deleteRecordings, lasting, listRecordings, NAME_LIMIT, recordingName, removeRecording, renameRecording, secondsOf,
   type Ended, type Recording,
 } from "@/lib/recordings";
 import { roomNow, startRecording, type Recorder as Engine } from "@/lib/recorder";
@@ -79,6 +79,7 @@ export function Recorder({ onActive, download, bar, notices, page }: Props) {
     try {
       const found = await listRecordings();
       setRows(found);
+      setPlaying((was) => was && found.some((row) => row.id === was.row.id) ? was : null);
       setBroken(await cutOff(found));
       setRoom(await roomNow());
       setMayGo(await lasting() === false);
@@ -89,9 +90,9 @@ export function Recorder({ onActive, download, bar, notices, page }: Props) {
     }
   };
   useEffect(() => {
-    if (typeof indexedDB !== "undefined") void refresh();
-    return () => void engine.current?.stop();
-  }, []);
+    if (page === "recordings" && typeof indexedDB !== "undefined") void refresh();
+  }, [page]);
+  useEffect(() => () => void engine.current?.stop(), []);
   useEffect(() => () => { if (playing) URL.revokeObjectURL(playing.url); }, [playing]);
   useEffect(() => onActive(state === "on" || state === "paused" ? state : null), [state, onActive]);
 
@@ -196,6 +197,7 @@ export function Recorder({ onActive, download, bar, notices, page }: Props) {
       setError(new UserError("storageUnavailable"));
     });
   };
+  const deletable = rows.filter((row) => row.id !== engine.current?.id && (row.ended !== null || broken.includes(row.id)));
   const clock = duration(seconds);
   // a recording runs on while the page is hidden. What goes wrong there is said once the person is back
   const told = useSeen({ notice, error, awake, held, silent, quiet, missed, low });
@@ -250,7 +252,7 @@ export function Recorder({ onActive, download, bar, notices, page }: Props) {
             </div>
           </div>, bar
         ) : state === "asking" ? (
-          <div className="grid gap-2 rounded-md border-2 p-3">
+          <div className="grid gap-2 rounded-md border p-3">
             <h2 className="font-bold">{t("beforeRecording")}</h2>
             <p id={`${ids}-ask`}>{t("recordingPermission")}</p>
             <p>{t("microphoneWhy")}</p>
@@ -277,15 +279,15 @@ export function Recorder({ onActive, download, bar, notices, page }: Props) {
             const cut = broken.includes(row.id);
             const elsewhere = row.ended === null && !cut;
             return (
-              <li key={row.id} data-recording={row.id} className="grid min-w-0 gap-2">
-                <div>
+              <li key={row.id} data-recording={row.id}>
+                <div className="zc-about">
                   <h2 className="font-bold"><bdi>{row.name}</bdi></h2>
                   <p className="text-sm text-muted tabular-nums"><span aria-hidden="true">{length.shown}</span><span className="sr-only">{length.spoken}</span>{t("factsSeparator")}{t("megabytes", { size: decimal(row.frames * 2 / 1e6, 1) })}</p>
                 </div>
-                {row.missedSeconds >= 1 && <p>{t("soundMissed", { count: Math.round(row.missedSeconds) })}</p>}
-                {elsewhere && <p>{t("recordingElsewhere")}</p>}
+                {row.missedSeconds >= 1 && <p className="basis-full">{t("soundMissed", { count: Math.round(row.missedSeconds) })}</p>}
+                {elsewhere && <p className="basis-full">{t("recordingElsewhere")}</p>}
                 {cut && <>
-                  <p className="font-bold">{t("recordingCut")}</p>
+                  <p className="basis-full font-bold">{t("recordingCut")}</p>
                   <Button onClick={() => {
                     // the button goes once the recording is kept, so the focus moves to the row's own actions
                     back({ id: row.id, act: "first" });
@@ -294,20 +296,22 @@ export function Recorder({ onActive, download, bar, notices, page }: Props) {
                 </>}
                 {/* each part has its own key, so React never reuses a pressed button as another one that keeps the focus */}
                 {removing === row.id ? (
-                  <div key="ask" className="grid gap-2 rounded-md border-2 p-3">
+                  <div key="ask" className="grid basis-full gap-2 rounded-md border p-3">
                     <p id={`${ids}-loss`}>{t("loseRecording", { name: row.name })}</p>
                     {/* oxlint-disable-next-line jsx-a11y/no-autofocus -- the person opened this prompt and needs focus on the safe action or the name field */}
-                    <Button autoFocus onClick={() => { back({ id: row.id, act: "remove" }); setRemoving(null); }}>{t("keepIt")}</Button>
+                    <Button autoFocus aria-describedby={`${ids}-loss`} onClick={() => { back({ id: row.id, act: "remove" }); setRemoving(null); }}>{t("keepIt")}</Button>
                     <Button aria-describedby={`${ids}-loss`} onClick={() => {
-                      if (playing?.row.id === row.id) setPlaying(null);
-                      setRemoving(null);
-                      setNotice(t("recordingRemoved"));
-                      beside(row.id);
-                      act(() => removeRecording(row.id));
+                      act(async () => {
+                        await removeRecording(row.id);
+                        if (playing?.row.id === row.id) setPlaying(null);
+                        setRemoving(null);
+                        setNotice(t("recordingRemoved"));
+                        beside(row.id);
+                      });
                     }}>{t("confirmRemove")}</Button>
                   </div>
                 ) : naming?.id === row.id ? (
-                  <form key="name" className="grid gap-2" onSubmit={(e) => {
+                  <form key="name" className="grid basis-full gap-2" onSubmit={(e) => {
                     e.preventDefault();
                     back({ id: row.id, act: "rename" });
                     setNaming(null);
@@ -317,13 +321,13 @@ export function Recorder({ onActive, download, bar, notices, page }: Props) {
                     <p id={`${ids}-limit`} className="text-sm text-muted">{t("nameLimit", { count: NAME_LIMIT })}</p>
                     {/* oxlint-disable-next-line jsx-a11y/no-autofocus -- the person opened this prompt and needs focus on the safe action or the name field */}
                     <input autoFocus required id={`${ids}-name`} maxLength={NAME_LIMIT} aria-describedby={`${ids}-limit`}
-                      className="min-h-11 min-w-0 rounded border-2 bg-bg p-2" value={naming.name}
+                      className="min-h-11 min-w-0 rounded-md border bg-bg p-2" value={naming.name}
                       onChange={(e) => setNaming({ ...naming, name: e.target.value })} />
                     <Button type="submit" disabled={!recordingName(naming.name)}>{t("saveName")}</Button>
                     <Button onClick={() => { back({ id: row.id, act: "rename" }); setNaming(null); }}>{t("cancelLibrary")}</Button>
                   </form>
                 ) : elsewhere ? null : (
-                  <div key="actions" className="flex flex-wrap gap-2">
+                  <div key="actions" className="zc-actions">
                     <Button data-act="play" disabled={live || !row.frames} aria-label={t("playNamed", { name: row.name })} onClick={() => act(async () => {
                       setPlaying({ row, url: URL.createObjectURL(await audioOf(row.id)) });
                     })}>{t("playRecording")}</Button>
@@ -331,13 +335,26 @@ export function Recorder({ onActive, download, bar, notices, page }: Props) {
                       download(`${fileStem(row.name)}.wav`, await audioOf(row.id), "audio/wav");
                     })}>{t("exportRecording")}</Button>
                     <Button data-act="rename" aria-label={t("renameEntry", { name: row.name })} onClick={() => setNaming(row)}>{t("libraryRename")}</Button>
-                    <Button data-act="remove" aria-label={t("removeEntry", { name: row.name })} onClick={() => setRemoving(row.id)}>{t("libraryRemove")}</Button>
+                    <Button data-act="remove" aria-label={t("removeEntry", { name: row.name })} onClick={() => { setNotice(""); setRemoving(row.id); }}><Trash2 aria-hidden="true" />{t("libraryRemove")}</Button>
                   </div>
                 )}
               </li>
             );
           })}
         </ul> : state === "idle" ? <p>{t("noRecordings")}</p> : null}
+        {deletable.length > 0 && (
+          <Button className="justify-self-start" onClick={() => {
+            if (!window.confirm(t("loseRecordings", { count: deletable.length }))) return;
+            act(async () => {
+              await deleteRecordings(deletable.map((row) => row.id));
+              setPlaying(null);
+              setRemoving(null);
+              setNaming(null);
+              setNotice(t("deletedRecordings"));
+              heading.current?.focus();
+            });
+          }}><Trash2 aria-hidden="true" />{t("deleteRecordings")}</Button>
+        )}
         <section className="mt-4 grid gap-2 rounded-md bg-surface p-5">
           <h2 className="text-lg font-bold">{t("recordingHeading")}</h2>
           <p>{t("recordingPrivacy")}</p>
@@ -364,7 +381,7 @@ function Player({ name, url, length, close }: { name: string; url: string; lengt
   const now = duration(at);
   const whole = duration(length);
   return (
-    <div role="group" aria-label={t("playerControls", { name })} className="grid gap-3 rounded-md border-2 border-fg p-3">
+    <div role="group" aria-label={t("playerControls", { name })} className="grid gap-3 rounded-md border border-fg p-3">
       <strong><bdi>{name}</bdi></strong>
       {/* oxlint-disable-next-line jsx-a11y/media-has-caption -- the player holds the recording the person just made and has no caption file */}
       <audio ref={audio} src={url} onTimeUpdate={(e) => setAt(e.currentTarget.currentTime)} onPlay={() => setOn(true)}

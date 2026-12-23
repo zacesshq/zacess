@@ -6,6 +6,7 @@ import App from "@/App";
 import { defaultProfile, documentFromText } from "@/core";
 import { library, type Entry } from "@/lib/library";
 import { partOf } from "@/lib/progress";
+import { openingScroll } from "@/lib/scroll";
 import { fixture, startAt } from "./helpers";
 
 /** Runs every frame at once, the earliest a loaded machine could ever deliver it. */
@@ -116,18 +117,42 @@ describe("landing on an opened document", () => {
     framesAtOnce();
     const row = await savedCopy();
     // the copy opens from its address, as a bookmark or a reload would
-    startAt(`#reader/${partOf(row)}`);
+    startAt(`/reader/${partOf(row)}`);
     render(<App />);
     await screen.findByRole("heading", { level: 1, name: "Signals" }, { timeout: 10_000 });
     await waitFor(() => expect(document.activeElement?.id).toBe(`b${row.place.block}`));
     expect(document.activeElement).toHaveTextContent("The passage last read.");
   });
 
+  // the browser's own scroll to the focus puts the first lines under the read aloud bar
+  it("starts an opened document at the top of the page", async () => {
+    framesAtOnce();
+    const focused = vi.spyOn(HTMLElement.prototype, "focus");
+    const scrolled = vi.spyOn(window, "scrollTo");
+    const user = userEvent.setup();
+    render(<App />);
+    await user.upload(screen.getByTestId("file-input"), fixture("notes.md"));
+    await waitFor(() => expect(document.activeElement?.id).toBe("document"));
+    expect(focused).toHaveBeenLastCalledWith({ preventScroll: true });
+    expect(scrolled).toHaveBeenLastCalledWith({ top: 0, behavior: "instant" });
+  });
+
+  it("starts a saved copy nobody has read into at the top of its page", async () => {
+    framesAtOnce();
+    const row = await savedCopy(0);
+    startAt(`/reader/${partOf(row)}`);
+    const scrolled = vi.spyOn(window, "scrollTo");
+    render(<App />);
+    await screen.findByRole("heading", { level: 1, name: "Signals" }, { timeout: 10_000 });
+    await waitFor(() => expect(document.activeElement?.id).toBe(`b${row.place.block}`));
+    expect(scrolled).toHaveBeenLastCalledWith({ top: 0, behavior: "instant" });
+  });
+
   // the saved passage is no reason to pull the focus back from wherever the person has gone
   it("leaves the focus where the person moved it while a saved copy was landing", async () => {
     const runFrames = framesHeld();
     const row = await savedCopy();
-    startAt(`#reader/${partOf(row)}`);
+    startAt(`/reader/${partOf(row)}`);
     render(<App />);
     await screen.findByRole("heading", { level: 1, name: "Signals" }, { timeout: 10_000 });
     const home = screen.getByRole("link", { name: "Zacess home" });
@@ -138,8 +163,20 @@ describe("landing on an opened document", () => {
   });
 });
 
-/** A saved copy whose place is its last passage, so landing there differs from landing at the top. */
-async function savedCopy() {
+describe("where an opened document starts", () => {
+  it("shows the top of the page while the first lines fit below it", () => {
+    expect(openingScroll(390, 100, 900)).toBe(0);
+    expect(openingScroll(543, 179, 779)).toBe(0);
+  });
+
+  it("starts at the words on a short window, just under a bar that stays there", () => {
+    expect(openingScroll(543, 180, 602)).toBe(355);
+    expect(openingScroll(966, 0, 256)).toBe(958);
+  });
+});
+
+/** A saved copy. Its place is the last passage unless told otherwise, which differs from landing at the top. */
+async function savedCopy(at = -1) {
   vi.stubGlobal("indexedDB", new IDBFactory());
   vi.stubGlobal("IDBKeyRange", IDBKeyRange);
   const document_ = documentFromText(
@@ -148,7 +185,7 @@ async function savedCopy() {
   const blocks = document_.blocks as { id: number }[];
   const row: Entry = {
     version: 2, revision: 0, id: crypto.randomUUID(), name: "Signals", language: "en-GB", profile: defaultProfile(),
-    document: document_, place: { block: blocks[blocks.length - 1].id, part: 0 },
+    document: document_, place: { block: blocks.at(at)!.id, part: 0 },
   };
   await library({ put: [row] });
   return row;

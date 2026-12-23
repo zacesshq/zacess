@@ -24,7 +24,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, devices, webkit } from "playwright";
 import { createServer, preview } from "vite";
-import { lowVision, tool, visit } from "./pages.mjs";
+import { lowVision, tool, turnTo, visit } from "./pages.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const web = resolve(here, "..");
@@ -659,16 +659,16 @@ async function testLocales() {
     await page.goto(dev.resolvedUrls.local[0]);
     await openFile(page, join(web, "src/test/fixtures/notes.md"), "Any periodic signal");
     for (const [code, dir, label] of [["en-XA", "ltr", "Chöösë"], ["ar-XB", "rtl", "esoohC"], ["en-GB", "ltr", "Choose"]]) {
-      await page.evaluate(() => { location.hash = "#settings/colours"; });
+      await turnTo(page, "/settings/colours");
       await page.locator("#interface-language").selectOption(code);
       await page.locator(`html[lang="${code}"][dir="${dir}"]`).waitFor();
       await noSideways(page, code + " settings");
       await axe(page, code + " settings");
-      await page.evaluate(() => { location.hash = "#home"; });
+      await turnTo(page, "/");
       await page.getByRole("button", { name: new RegExp(label) }).first().waitFor();
       await noSideways(page, code + " home");
       await axe(page, code + " home");
-      await page.evaluate(() => { location.hash = "#reader"; });
+      await turnTo(page, "/reader");
       await page.locator(".zc-view").getByText("Any periodic signal", { exact: false }).first().waitFor();
       await noSideways(page, code);
       await axe(page, code);

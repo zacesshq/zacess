@@ -1,6 +1,6 @@
 import { IDBFactory, IDBKeyRange, IDBObjectStore } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { defaultProfile, readingHtml, type OcrLineInput, type PageInput } from "@/core";
 import { chooseLocale, t, UserError } from "@/i18n";
@@ -142,9 +142,9 @@ function allow(answer: () => Promise<MediaStream>) {
 type Props = Parameters<typeof LecturePage>[0];
 
 function lecturePage(over: Partial<Props> = {}) {
-  let props: Props = { page: "lecture", profile: defaultProfile(), language: "en-GB", go: vi.fn(), touch: vi.fn(async () => {}), open: vi.fn(), ...over };
+  let props: Props = { page: "capture", profile: defaultProfile(), language: "en-GB", go: vi.fn(), touch: vi.fn(async () => {}), open: vi.fn(), ...over };
   const page = (shownProps: Props) => (
-    <section data-page="lecture" hidden={shownProps.page !== "lecture"}><LecturePage {...shownProps} /></section>
+    <section data-page="capture" hidden={shownProps.page !== "capture"}><LecturePage {...shownProps} /></section>
   );
   const view = render(page(props));
   return {
@@ -237,12 +237,85 @@ afterEach(() => {
 });
 
 describe("the lecture page", () => {
+  it("switches cameras without forgetting the lecture", async () => {
+    const user = userEvent.setup();
+    const back = camera();
+    const front = camera();
+    const ask = allow(async () => back.stream);
+    ask.mockResolvedValueOnce(back.stream).mockResolvedValueOnce(front.stream);
+    Object.assign(navigator.mediaDevices, { enumerateDevices: async () => [
+      { kind: "videoinput", deviceId: "back" }, { kind: "videoinput", deviceId: "front" },
+    ] });
+    lecturePage();
+    await user.click(screen.getByRole("button", { name: t("startCamera") }));
+    show("A", "A");
+    await tick(2);
+    await user.click(await screen.findByRole("button", { name: t("switchCamera") }));
+    expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ video: expect.objectContaining({ deviceId: { exact: "front" } }) }));
+    expect(back.track.stop).toHaveBeenCalledOnce();
+    expect(slideItem(1)).toBeVisible();
+    expect(front.track.stop).not.toHaveBeenCalled();
+  });
+
+  it("takes one photo without the detector and turns the camera off", async () => {
+    const user = userEvent.setup();
+    const { stream, track } = camera();
+    allow(async () => stream);
+    lecturePage();
+    await user.click(screen.getByRole("button", { name: t("takeAPhoto") }));
+    const take = await screen.findByRole("button", { name: t("takeNow") });
+    show("A");
+    await tick(3);
+    expect(grabFrame).not.toHaveBeenCalled();
+    await user.click(take);
+    await settle();
+    expect(slideItem(1)).toBeVisible();
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect((await listLectures())[0].slides).toBe(1);
+  });
+
+  it("keeps a repeated view on request while automatic capture continues", async () => {
+    const { user, track } = await start();
+    show("A", "A", "A");
+    await tick(2);
+    await user.click(screen.getByRole("button", { name: t("takeAPhoto") }));
+    expect(slideItem(2)).toBeVisible();
+    expect(track.stop).not.toHaveBeenCalled();
+  });
+
+  it("forgets the picture while keeping the detector memory and can undo while stopped", async () => {
+    const { user } = await start();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    show("A", "A", "B1", "B1", "A", "A");
+    await tick(4);
+    const press = (name: string) => user.click(screen.getByRole("button", { name }));
+    await press(t("deleteSlide", { number: 1 }));
+    await tick(2);
+    await settle();
+    const [row] = await listLectures();
+    const stored = (await readLecture(row.id))!;
+    expect(stored.slides.map((slide) => slide.id)).toEqual([2]);
+    const restored = new actual.Lecture(stored);
+    expect(restored.slides().map((slide) => slide.id)).toEqual([2]);
+    restored.free();
+    await press(t("stopCamera"));
+    await press(t("undoSlide"));
+    expect(slideItem(1)).toBeVisible();
+    await press(t("deleteSlide", { number: 2 }));
+    expect(screen.getByText(t("slideDeleted", { number: 2 }))).toBeVisible();
+    await press(t("deleteLecture"));
+    await waitFor(() => expect(screen.getByRole("button", { name: t("startCamera") })).toHaveFocus());
+    expect(await listLectures()).toEqual([]);
+    expect(confirm).toHaveBeenCalledTimes(3);
+    confirm.mockRestore();
+  });
+
   it("asks for the back camera only when Start is pressed and says what each picture shows", async () => {
     const user = userEvent.setup();
     const { stream } = camera();
     const ask = allow(async () => stream);
     lecturePage();
-    expect(screen.getByRole("heading", { level: 1, name: "Lecture" })).toBeVisible();
+    expect(screen.getByRole("heading", { level: 1, name: "Capture" })).toBeVisible();
     expect(screen.getByText(/We send nothing anywhere/)).toBeVisible();
     expect(ask).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Start the camera" }));
@@ -270,6 +343,20 @@ describe("the lecture page", () => {
     expect(verdict().closest('[role="status"], [role="alert"], [aria-live]')).toBeNull();
     expect(screen.getByRole("heading", { level: 2, name: "On screen now: slide 1" })).toBeVisible();
     expect(screen.getByText("2 slides so far.")).toBeVisible();
+  });
+
+  it("brings the slide on screen up beside the camera only once there are others to look past", async () => {
+    await start();
+    show("A", "A", "B1", "B1");
+    await tick(2);
+    expect(await screen.findAllByRole("img", { name: "Slide 1 as the camera saw it" })).toHaveLength(1);
+    expect(screen.queryByRole("heading", { name: /On screen now/ })).toBeNull();
+    await tick(2);
+    expect(screen.getByRole("heading", { level: 2, name: "On screen now: slide 2" })).toBeVisible();
+    // the camera shows it live just above. Its picture is in the list alone until the camera is hidden
+    expect(await screen.findAllByRole("img", { name: "Slide 2 as the camera saw it" })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Hide the camera picture" }));
+    expect(screen.getAllByRole("img", { name: "Slide 2 as the camera saw it" })).toHaveLength(2);
   });
 
   it("announces a new slide, a new step and a return once and never a repeat", async () => {
@@ -408,7 +495,7 @@ describe("the lecture page", () => {
     expect(page.track.stop).toHaveBeenCalled();
     expect(page.track.readyState).toBe("ended");
     comeBack();
-    page.change({ page: "lecture" });
+    page.change({ page: "capture" });
     expect(screen.getByText(new RegExp(words.replace(".", "[.]")))).toBeVisible();
     expect(screen.getByRole("button", { name: "Start the camera again" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Stop the camera" })).toBeNull();
@@ -515,7 +602,7 @@ describe("the lecture page", () => {
     await act(async () => interrupt());
     await settle();
     comeBack();
-    change({ page: "lecture" });
+    change({ page: "capture" });
     expect(screen.queryByRole("button", { name: "Stop the camera" })).toBeNull();
     expect(screen.getByRole("button", { name: "Start the camera again" })).toBeVisible();
     expect(screen.getByText(new RegExp(words.replace(".", "[.]")))).toBeVisible();
@@ -720,13 +807,13 @@ describe("the lecture page", () => {
     await user.keyboard("{Enter}");
     expect(await screen.findByRole("button", { name: "Read it in the reader" })).toHaveFocus();
     expect(focusedOnArrival).toBe("Read it in the reader");
-    expect(screen.getByText(/^Saved to your library as Lecture /)).toBeVisible();
+    expect(screen.getByText(/^Saved to your library as Capture /)).toBeVisible();
     // the slide still being checked when the camera stopped is listed with the others
     expect(screen.getByText("3 slides so far.")).toBeVisible();
     const rows = await library();
     expect(rows).toHaveLength(1);
     const [row] = rows;
-    expect(row).toMatchObject({ name: expect.stringMatching(/^Lecture /), language: "en-GB", profile: props.profile, revision: 1 });
+    expect(row).toMatchObject({ name: expect.stringMatching(/^Capture /), language: "en-GB", profile: props.profile, revision: 1 });
     const html = readingHtml(row.document, defaultProfile());
     expect(html.match(/zc-page-break/g)).toHaveLength(3);
     const order = ["Fourier series", "The current decays", "Laplace transform"].map((words) => html.indexOf(words));
@@ -885,7 +972,7 @@ describe("a lecture that was cut off", () => {
 
   it("is given back with its pictures and text, knows its slides and is saved once", async () => {
     const { user, row } = await cutOff();
-    expect(row).toMatchObject({ slides: 2, frames: 4, name: expect.stringMatching(/^Lecture /) });
+    expect(row).toMatchObject({ slides: 2, frames: 4, name: expect.stringMatching(/^Capture /) });
     lecturePage();
     const button = await carryOn(row.name);
     expect(screen.getByText(/^2 slides, started /)).toBeVisible();
@@ -921,21 +1008,21 @@ describe("a lecture that was cut off", () => {
     lecturePage();
     (await carryOn(row.name)).focus();
     await user.tab();
-    expect(screen.getByRole("button", { name: `Remove ${row.name}` })).toHaveFocus();
+    expect(screen.getByRole("button", { name: `Delete ${row.name}` })).toHaveFocus();
     await user.keyboard("{Enter}");
     expect(screen.getByRole("button", { name: "Keep it" })).toHaveFocus();
     expect(await axeViolations(document.body)).toEqual([]);
     await user.keyboard("{Enter}");
-    await waitFor(() => expect(screen.getByRole("button", { name: `Remove ${row.name}` })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("button", { name: `Delete ${row.name}` })).toHaveFocus());
     expect(await listLectures()).toHaveLength(1);
     await user.keyboard("{Enter}");
     await user.tab();
     await user.keyboard("{Enter}");
     expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
-    expect(screen.getByText("Lecture removed.")).toBeVisible();
+    expect(screen.getByText("Capture deleted.")).toBeVisible();
     await settle();
     expect(await listLectures()).toEqual([]);
-    expect(screen.queryByRole("heading", { name: "Lectures not saved yet" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Captures not saved yet" })).toBeNull();
   });
 
   it("can still be saved when an older version of the app kept it", async () => {
@@ -973,8 +1060,9 @@ describe("a lecture that was cut off", () => {
       else delete (navigator as { locks?: unknown }).locks;
     });
     lecturePage();
+    // the kept captures are read from storage first, which takes longer than a moment on a busy machine
+    await act(() => vi.waitFor(() => expect(query).toHaveBeenCalled()));
     await settle();
-    expect(query).toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: `Carry on with ${row.name}` })).toBeNull();
     expect(await listLectures()).toHaveLength(1);
   });

@@ -88,10 +88,10 @@ async function studyProof(page, engine) {
   assert.equal(await answer.inputValue(), "Mine");
   await page.getByLabel("Question", { exact:true }).fill("Extra");
   await press("Save card");
-  await press("Remove Extra");
+  await press("Delete Extra");
   await audit(page, "card removal");
   await press("Keep card");
-  await press("Remove Extra");
+  await press("Delete Extra");
   // a slow persistence reply must not steal focus after the next control is reached
   await page.evaluate(() => {
     // set on the prototype, as WebKit may drop and remake navigator.storage along with anything added to it
@@ -100,8 +100,8 @@ async function studyProof(page, engine) {
       window.finishStorage = () => { StorageManager.prototype.persist = own; resolve(true); };
     });
   });
-  await press("Remove card");
-  await button(page, "Remove Extra").waitFor({state: "hidden"});
+  await press("Delete card");
+  await button(page, "Delete Extra").waitFor({state: "hidden"});
   await button(page, "Show answer").focus();
   await page.waitForFunction(() => typeof window.finishStorage === "function");
   await page.evaluate(() => window.finishStorage());
@@ -242,8 +242,8 @@ async function bilingualProof(engine) {
     await button(page, "Read in Arabic").click();
     await page.locator("#b1").getByText("الدوائر 5").waitFor();
     await tool(page, "Translate");
-    await button(page, "Remove translation").click();
-    await button(page, "Confirm removal").click();
+    await button(page, "Delete translation").click();
+    await button(page, "Confirm deletion").click();
     await button(page, "Read in English (UK)").waitFor({ state: "detached" });
     await page.locator("#b1").getByText("Circuits").waitFor();
     console.log(engine.name(), "translation added, fixed, swapped, read aloud, saved and removed");
@@ -350,11 +350,11 @@ async function test(engine) {
     const file = JSON.parse(readFileSync(await download.path(), "utf8"));
     const first = file.documents[0];
     assert.ok(first.id && first.place.block > 0 && first.profile.font_size_pt);
-    await button(page, "Remove Lab").click();
+    await button(page, "Delete Lab").click();
     await audit(page, "removal");
     await button(page, "Keep saved copies").click();
-    await button(page, "Remove Lab").click();
-    await button(page, "Confirm removal").click();
+    await button(page, "Delete Lab").click();
+    await button(page, "Confirm deletion").click();
     await button(page, "Open Lab").waitFor({state: "hidden"});
     const importRows = (documents, version = 2) => page.getByTestId("library-import").setInputFiles({
       name:"library.json", mimeType:"application/json", buffer:Buffer.from(JSON.stringify({version, documents})),
@@ -376,8 +376,8 @@ async function test(engine) {
     await page.reload();
     await button(page, "Open Lab").waitFor();
     assert.equal(await button(page, "Open second").count(), 0);
-    await button(page, "Remove everything").click();
-    await button(page, "Confirm removal").click();
+    await button(page, "Delete all documents").click();
+    await button(page, "Confirm deletion").click();
     await page.getByText("Nothing is saved here yet.", { exact: false }).waitFor();
     await importRows(file.documents);
     await button(page, "Open Lab").click();

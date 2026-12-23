@@ -2,8 +2,8 @@
 
 The core logic and data model for photographing whiteboards and handwritten notes, dropping
 repeats, keeping every version and turning each kept capture into searchable notes. It also holds
-[slide capture](#slide-capture) for lecture mode, which the browser version runs from a live camera
-([lecture mode in the browser](#lecture-mode-in-the-browser)). The camera and the capture screen for
+[slide capture](#slide-capture), which the browser version runs from a live camera
+([capture in the browser](#capture-in-the-browser)). The camera and the capture screen for
 whiteboards and handwritten pages come later. The code is in `crates/zacess-core/src/capture`.
 
 ## From a photo to the ink
@@ -21,7 +21,7 @@ and the camera picks a new exposure. Change detection therefore works on the ink
   they are not.
 - The board itself is taken as the brightest tenth of the frame, so it is found even when someone
   covers most of it. A region whose background is below half that brightness is something dark in
-  front of the board, such as the lecturer. It is marked hidden, with a margin so its edge is not
+  front of the board, such as the speaker. It is marked hidden, with a margin so its edge is not
   read as a stroke. It counts as neither ink nor board.
 
 A board darker than a sixth of full brightness, such as a blackboard, is not handled by this rule
@@ -58,7 +58,7 @@ comparison works on bands of writing.
 Restricting the correlation to inked columns matters: two different lines of the same length would
 otherwise agree on their empty margins. The thresholds are settings and are checked when a photo
 arrives, so a setting that would make every photo a repeat, such as an ink threshold of zero, is an
-error rather than a silent failure. OCR runs only for a capture that is kept, so a lecturer who
+error rather than a silent failure. OCR runs only for a capture that is kept. A speaker who
 keeps talking in front of the same board costs nothing.
 
 ## What is kept
@@ -81,12 +81,12 @@ handwriting scores well on the words it read. The share of ink read is the other
 capture is readable only when both are high. A session lists the captures that are not, so a page
 the engine could not read is marked rather than silently wrong.
 
-Two versions can be compared by text: the lines added, removed and kept, with a list or table
-giving a line per item or row. Lines are matched with case and spaces dropped, the letters OCR
-confuses with digits (o, l, i, s, z) read as those digits and one character in five forgiven, but
-only when every digit and symbol otherwise matches. A changed digit, sign or symbol is never
-forgiven, because that is the change that matters, so a long formula the engine reads differently in
-two photos of the same board can show as a changed line. That errs towards showing a change a
+Two versions can be compared by text: the lines added, removed and kept, with a list or table giving a line per item
+or row. Lines are matched with case and spaces dropped and the letters OCR confuses with digits (o, l, i, s, z) read
+as those digits. One character in five is forgiven when every digit and symbol otherwise matches.
+
+A changed digit, sign or symbol is never forgiven. That is the change that matters. A long formula the engine reads
+differently in two photos of the same board can therefore show as a changed line. That errs towards showing a change a
 person can check against the photo.
 
 | Need | How |
@@ -105,21 +105,23 @@ a page it could not read from passing as notes.
 ## Tests
 
 The tests use sample images in `tests/fixtures/whiteboard`, described in the
-[fixtures README](../tests/fixtures/README.md): a board photographed, photographed again in
-different light with a small shift, with a line added, with a line rubbed out and rewritten, then
-a wiped board with the next topic, plus a page of notes on lined paper. A sidecar says which
-board each belongs to and whether it is new, a repeat or a change. Change detection is tested
-without an OCR engine, along with blank and obscured photos, bad settings, a reloaded session and
-the rule that photos of different kinds never share a board. Smaller tests cover a person standing
-in front of the board, writing added beside a line, one new line on a full board, transparent
-pixels and the line matching rules. The test that reads the boards, compares versions by text,
-searches and asks a question runs where Tesseract is installed, as the OCR tests do.
+[fixtures README](../tests/fixtures/README.md): a board photographed, photographed again in different light with a
+small shift, with a line added, with a line rubbed out and rewritten, then a wiped board with the next topic, plus a
+page of notes on lined paper. A sidecar says which board each belongs to and whether it is new, a repeat or a change.
+
+Change detection is tested without an OCR engine, along with blank and obscured photos, bad settings, a reloaded
+session and the rule that photos of different kinds never share a board. Smaller tests cover a person standing in
+front of the board, writing added beside a line, one new line on a full board, transparent pixels and the line
+matching rules.
+
+The test that reads the boards, compares versions by text, searches and asks a question runs where Tesseract is
+installed, as the OCR tests do.
 
 ## Slide capture
 
-Lecture mode watches a projector through the phone's camera. The core turns a stream of frames into
-the slides of a lecture. The camera, the frame rate and the screen are the app's: in the browser they
-are the Lecture page's, described under [lecture mode in the browser](#lecture-mode-in-the-browser).
+Slide capture watches a projector, a screen or a page through the device's camera. The core turns a
+stream of frames into slides. The camera, the frame rate and the screen are the app's: in the browser they
+are the Capture page's, described under [capture in the browser](#capture-in-the-browser).
 The code is in `slides.rs`, `screen.rs` and `look.rs` under `crates/zacess-core/src/capture`.
 
 ### Done when
@@ -139,15 +141,15 @@ that cannot be checked here.
 5. A different slide is a new slide. Going back to an earlier slide is a return to it and not a new
    slide.
 6. A frame caught half way through a transition is not kept as a slide. A lens cap or a blank wall
-   is ignored. The last slide of a lecture is kept even if only one frame of it was taken.
-7. Each kept slide is placed on the [lecture timeline](timeline.md) with its steps, the time it
-   first appeared and the time the lecturer last came back to it.
+   is ignored. The last slide is kept even if only one frame of it was taken.
+7. Each kept slide is placed on the [session timeline](timeline.md) with its steps, the time it
+   first appeared and the time the speaker last came back to it.
 8. The tests use real image files: exact repeats, small shake, a change of light, soft focus, a
    slide built in three steps, genuinely new slides, a fade and a lens cap.
 9. The browser takes frames from a camera and runs them through the core, checked with a fake camera
-   that plays the fixture slides ([lecture mode in the browser](#lecture-mode-in-the-browser)).
+   that plays the fixture slides ([capture in the browser](#capture-in-the-browser)).
    Capturing frames from a real camera pointed at a real projector is checked by a person with the
-   hardware ([issue 2](https://github.com/zacesshq/zacess/issues/2)).
+   hardware ([issue 1](https://github.com/zacesshq/zacess/issues/1)).
 
 ### How a frame is judged
 
@@ -170,7 +172,7 @@ find. We take it to be where the slide before it was. When no slide has been fou
 whole frame.
 
 The slide on screen is compared first and a repeat of it settles the matter. A slide that stays up
-costs the same at the end of a long lecture as at the start. Any other frame is compared with every
+costs the same at the end of a long capture as at the start. Any other frame is compared with every
 step of every slide to find a return to one, which is recorded with its time. Only the slide on screen
 can gain a step and only on top of its last one.
 
@@ -195,11 +197,13 @@ repeats from wandering off. When a session is loaded again the marks are taken a
 | `confirm_frames` | 2 | Frames in a row that must agree before a change is kept |
 | `clearer_by` | 1.05 | How much sharper a frame must be to replace the kept one |
 
-We set these with the fixtures, with 48 drawn slides and with 144 slides of real text, seen by a
-simulated phone in 33 rooms. The text slides came as six decks with one template each: code, tables, a
-dark deck, a university template, a plain LaTeX one and one crowded with words. The slide took from 95% down to 22% of the picture's width. The phone was tilted, off to one
-side, held in the hand or turned on its end part way through. The rooms had a lit hall, a window, lamps,
-heads and a laptop in the next row, noise and a soft focus.
+We set these with the fixtures, with 48 drawn slides and with 144 slides of real text, seen by a simulated phone in 33
+rooms. The text slides came as six decks with one template each: code, tables, a dark deck, a university template, a
+plain LaTeX one and one crowded with words.
+
+The slide took from 95% down to 22% of the picture's width. The phone was tilted, off to one side, held in the hand or
+turned on its end part way through. The rooms had a lit hall, a window, lamps, heads and a laptop in the next row,
+noise and a soft focus.
 
 | Slides | Times a slide or a step came up | Missed | Missed when we judged the whole frame |
 | --- | --- | --- | --- |
@@ -212,16 +216,17 @@ The settings are starting points to tune on a real projector.
 
 ### What is kept
 
-A session holds slides in the order they first appeared. A slide holds its title, its steps and the
-times the lecturer returned to it. A step is the clearest frame of one state of the slide, with where
-the slide is in that frame, the times it was first and last seen, how many frames showed it, its sharpness
-and its text once that is read. Reading the slides runs OCR on each kept frame and titles each slide from
-its last step. The session serialises to JSON. In a session stored before we looked for the slide, a step
-does not say where its slide is and is judged as a whole frame.
+A session holds slides in the order they first appeared. A slide holds its title, its steps and the times the speaker
+returned to it. A step is the clearest frame of one state of the slide, with where the slide is in that frame, the
+times it was first and last seen, how many frames showed it, its sharpness and its text once that is read.
+
+Reading the slides runs OCR on each kept frame and titles each slide from its last step. The session serialises to
+JSON. In a session stored before we looked for the slide, a step does not say where its slide is and is judged as a
+whole frame.
 
 On the timeline each step is a mark of kind slide, the first being version 1 and each build adding
 one. Slide and frame ids start at 1,000,000 so they never collide with a board's. A slide is last
-seen when the lecturer last came back to it. Marks of a slide, version 1, are the signals for a new
+seen when the speaker last came back to it. Marks of a slide, version 1, are the signals for a new
 chapter. Boards and slides can be placed on the same timeline together.
 
 ### Limits
@@ -229,7 +234,7 @@ chapter. Boards and slides can be placed on the same timeline together.
 - Tesseract reads dark text on a light ground. Light text on a coloured bar, such as a slide title,
   is not read, so a slide's title falls back to the first line that was.
 - Light text on a coloured ground cannot be read by OCR, so such a slide is judged by its look alone.
-- A fade frame at the very end of a lecture is kept, as there is no later frame to disagree with it.
+- A fade frame at the very end of a capture is kept, as there is no later frame to disagree with it.
 - Two slides that differ by less than about a word, such as a table with one number changed, are taken for
   the same slide or for steps of one slide.
 - A step that moves or takes away what was on the slide is kept as a new slide.
@@ -243,29 +248,28 @@ chapter. Boards and slides can be placed on the same timeline together.
   frame, neither of which is simulated. The list of what still needs the hardware is under
   [what needs a real projector and phone](#what-needs-a-real-projector-and-phone).
 
-### Lecture mode in the browser
+### Capture in the browser
 
-The **Lecture** page of the [browser version](browser-version.md#lecture-mode), at `#lecture`, runs
-this core on a live camera. It is in the menu on a wide screen (from 56rem, 896 pixels at the default
-text size). On a narrow screen the bottom menu has no room for it. There **Home** links to it with
-**Read the slides in a lecture** and it opens at its address.
-Everything happens in the page. The pictures and their text stay in the browser and nothing is sent
-anywhere. The security headers allow the camera to the app's own origin
-alone (`camera=(self)`). The code is in `apps/web/src/components/LecturePage.tsx`,
-`apps/web/src/lib/lecture.ts` and `apps/web/src/lib/lectures.ts`.
+The **Capture** page of the [browser version](browser-version.md#capture), at `/capture`, runs this core on a live
+camera. **Take a photo** keeps the current view once. The core then keeps the picture even when it would judge it a
+repeat or too faint. A deleted slide stays known to the core and is skipped when it is seen again.
+
+Everything happens in the page. The pictures and their text stay in the browser and nothing is sent anywhere. The
+security headers allow the camera to the app's own origin alone (`camera=(self)`). The code is in
+`apps/web/src/components/LecturePage.tsx`, `apps/web/src/lib/lecture.ts` and `apps/web/src/lib/lectures.ts`.
 
 | Step | What happens |
 | --- | --- |
 | Start | Nothing opens the camera until **Start the camera** is pressed. The page asks for the rear camera of a phone, ideally at 1920 by 1080 pixels, with no sound. The browser asks the person the first time |
 | Look | Once a second the page draws the camera's picture twice. One copy is up to 1920 pixels on its long side and becomes a JPEG only when the core keeps the frame or holds it while a change is checked. The other is at most 1280 pixels on its long side and is the one the core judges |
-| Say | A line under the controls says in words what each picture was: a new slide, a new step of a slide, the same slide, the same slide seen more clearly, a return to an earlier slide, a change being checked against the next picture or no slide in view. It is not a live region, so it is read only when someone moves to it. A polite live region says when a slide is new, has a new step or is shown again. It says nothing for a repeat. After five pictures in a row with no slide it says once to point the camera at the projector |
-| Keep | The page holds a picture of the last step of each slide and of a change still being checked. Every other picture is let go at once. A clearer picture of the same step takes the kept one's place, so a lecture of 40 slides holds about 40 pictures however long it runs |
+| Say | A line under the controls says in words what each picture was: a new slide, a new step of a slide, the same slide, the same slide seen more clearly, a return to an earlier slide, a change being checked against the next picture or no slide in view. It is not a live region and is read only when someone moves to it. A polite live region says when a slide is new, has a new step or is shown again. It says nothing for a repeat. After five pictures in a row with no slide it says once to point the camera at the screen or the page |
+| Keep | The page holds a picture of the last step of each slide and of a change still being checked. Every other picture is let go at once. A clearer picture of the same step takes the kept one's place. A talk of 40 slides holds about 40 pictures however long it runs |
 | Read | Each kept step is read once by the same text recognition as a scanned image, one slide at a time, in the document language chosen under **Settings**. A new step is read again. A clearer picture of a step already read is not. The text is shown in the reader's reading profile under the slide's number, above the picture it was read from. Doubtful words are marked as in the reader |
-| Save | **Save to library** reads any slide still waiting and tries once more any slide that could not be read. It saves the lecture as one document named after the date and time the camera first started, with a page for each slide in the order the slides first appeared. It opens in the reader like any saved document |
-| Stop | The camera stops when the person presses **Stop the camera**, goes to another page of the app, hides the tab, locks the screen or closes the page. It also stops when the camera is taken away. Every track is stopped and the camera light goes off. The slides seen so far stay on the page and **Start the camera again** carries on with the same lecture. A screen reader says nothing for a page out of view. The reason the camera stopped is therefore said when the person comes back |
+| Save | **Save to library** reads any slide still waiting and tries once more any slide that could not be read. It saves the capture as one document named after the date and time the camera first started, with a page for each slide in the order the slides first appeared. It opens in the reader like any saved document |
+| Stop | The camera stops when the person presses **Stop the camera**, goes to another page of the app, hides the tab, locks the screen or closes the page. It also stops when the camera is taken away. Every track is stopped and the camera light goes off. The slides seen so far stay on the page and **Start the camera again** carries on with the same capture. A screen reader says nothing for a page out of view. The reason the camera stopped is therefore said when the person comes back |
 
 The slide is found afresh in every picture. The phone can be turned on its end, moved or taken to another
-seat part way through and the lecture carries on with the same slides.
+seat part way through and the capture carries on with the same slides.
 
 A call or another app can hold the camera for a while without ending it. The browser marks the camera
 as muted and the video keeps its last picture. The page judges nothing then, says that the camera is
@@ -278,56 +282,66 @@ camera.
 
 While the camera is on, the page asks the browser to keep the screen on, because the camera stops
 when the screen locks. Where the browser cannot, the page says so and asks the person to turn off
-auto-lock for the lecture. A screen reader hears it once. The same happens when the device takes the
+auto-lock until they have finished. A screen reader hears it once. The same happens when the device takes the
 lock back part way through, as a phone can when it turns on its battery saver.
 
 Every control works from the keyboard and is at least 44 by 44 pixels. The page has no animation.
-The camera's moving picture can be taken off the screen with **Hide the camera picture** while the
-camera keeps running. A screen reader then skips the hidden video. A document language written right to left sets the slide text right to left.
+A document language written right to left sets the slide text right to left.
 
-Text recognition loads with the first slide, as it does for the first scan. To use lecture mode
+While the camera runs, its picture is right under the title so a person can aim it on a small phone without
+scrolling. The moving picture can be taken off the screen with **Hide the camera picture** while the camera keeps
+running. A screen reader then skips the hidden video.
+
+Text recognition loads with the first slide, as it does for the first scan. To capture slides
 offline, keep the document language under **Settings**, **Languages and offline** first. Without it
 each slide keeps its picture, a message says how to get the language and recognition is tried again
 with each new slide and on saving.
 
-A phone may close a tab it has put away. The page therefore writes the lecture down each time a slide is new,
-changes, comes back, is seen more clearly or has been read. A repeat writes nothing. The store is an IndexedDB
-database of its own, `zacess-lectures`, with a row for the lecture, one for each slide with its picture and
-text and one for what each step looks like to the core. A slide and the state that knows it are written in one
-transaction. The core's state is kept as text that the page never reads, as it holds 64-bit numbers that
-JavaScript rounds. A change still being checked is not written.
+A phone may close a tab it has put away. The page therefore writes the capture down each time a slide is new, changes,
+comes back, is seen more clearly or has been read. A repeat writes nothing.
 
-A tab holds a lock on its lecture until the lecture is saved or the tab is gone. The page lists every stored
-lecture that no tab holds. **Carry on** gives the core its state and looks back, which lets it know a slide it
-saw before the tab was closed. A lecture an older version of the app stored in another way can be saved and not
-added to. The lecture keeps its id when it goes into the library and is then taken out of the store. When a write
-fails the page says so once, goes on with the lecture in the tab and tries again with the next slide.
+The store is an IndexedDB database of its own, `zacess-lectures`, with a row for the capture, one for each slide with
+its picture and text and one for what each step looks like to the core. A slide and the state that knows it are
+written in one transaction. The core's state is kept as text that the page never reads, as it holds 64-bit numbers
+that JavaScript rounds. A change still being checked is not written.
 
-The browser asks before the tab is closed or reloaded with a lecture not yet saved. An update of the app waits
+A tab holds a lock on its capture until the capture is saved or the tab is gone. The page lists every stored capture
+that no tab holds. **Carry on** gives the core its state and looks back, which lets it know a slide it saw before the
+tab was closed.
+
+A capture an older version of the app stored in another way can be saved and not added to. The capture keeps its id
+when it goes into the library and is then taken out of the store. When a write fails the page says so once, goes on
+with the capture in the tab and tries again with the next slide.
+
+The browser asks before the tab is closed or reloaded with a capture not yet saved. An update of the app waits
 rather than reload over it. The saved document holds the text of each slide's last step. The pictures and the
 earlier steps are not part of it. The slides are not yet placed on the [timeline](timeline.md).
 
-`apps/web/src/test/lecture.test.tsx` runs the page in jsdom with a mocked camera and slides drawn in
-the test. It also tests the session, the slide reader and the camera helpers on their own.
-`apps/web/src/test/lecture-phone.test.tsx` checks what a phone needs: the camera plays muted and in
-line, the camera picture and each slide's picture keep to 40% and 50% of the screen's height. While
-**Hide the camera picture** is on, pictures are still taken, the video is neither paused nor removed
-from the page, a screen reader skips it and the screen stays on. **Show the camera picture** brings
-the picture back and pictures carry on being taken.
-`apps/web/scripts/check-lecture.mjs` runs the built app in Chromium with its fake camera playing a
-video of the fixture slides. `apps/web/scripts/lecture-video.mjs` writes that video at run time from
-`tests/fixtures/slides`: slide one with a shake and a dimmed frame, slide two built in three steps, a
-fade, the diagram, a covered lens and a return to slide one, 24 seconds at two frames a second. The
-check follows the words for each picture, the announcements, the text read from the slides, saving
-the lecture and opening it in the reader. It checks that the camera light goes off on Stop, on
-leaving the page and on hiding it. It shows the three failure messages and runs the whole flow
-offline. At 320, 360, 390 and 1280 pixels it runs axe, the 44 pixel target check and the low vision
-checks. Last it draws a hall on a canvas in place of the camera, in Chromium and in WebKit. The slide is a
-third as wide as the picture beside a lamp, an exit sign and the heads of the row in front. The phone is
-then turned on its end. Each new slide, step and return must still be told apart. In both browsers it also
-kills the browser part way through a lecture, starts it again and carries on with the slides it kept.
+`apps/web/src/test/lecture.test.tsx` runs the page in jsdom with a mocked camera and slides drawn in the test. It also
+tests the session, the slide reader and the camera helpers on their own.
 
-A long lecture was measured once, outside the test suite: 90 slides of drawn text, which is a new slide every
+`apps/web/src/test/lecture-phone.test.tsx` checks what a phone needs: the camera plays muted and in line, the camera
+picture and each slide's picture keep to 40% and 50% of the screen's height. While **Hide the camera picture** is on,
+pictures are still taken, the video is neither paused nor removed from the page, a screen reader skips it and the
+screen stays on. **Show the camera picture** brings the picture back and pictures carry on being taken.
+
+`apps/web/scripts/check-lecture.mjs` runs the built app in Chromium with its fake camera playing a video of the
+fixture slides. `apps/web/scripts/lecture-video.mjs` writes that video at run time from `tests/fixtures/slides`: slide
+one with a shake and a dimmed frame, slide two built in three steps, a fade, the diagram, a covered lens and a return
+to slide one, 24 seconds at two frames a second.
+
+The check follows the words for each picture, the announcements, the text read from the slides, saving the capture and
+opening it in the reader. It checks that the camera light goes off on Stop, on leaving the page and on hiding it. It
+shows the three failure messages and runs the whole flow offline. At 320, 360, 390 and 1280 pixels it runs axe, the 44
+pixel target check and the low vision checks.
+
+Last it draws a hall on a canvas in place of the camera, in Chromium and in WebKit. The slide is a third as wide as
+the picture beside a lamp, an exit sign and the heads of the row in front. The phone is then turned on its end. Each
+new slide, step and return must still be told apart. The camera picture must be fully in view in the room a phone's
+browser leaves for the page. In both browsers it also kills the browser part way through a
+capture, starts it again and carries on with the slides it kept.
+
+A long capture was measured once, outside the test suite: 90 slides of drawn text, which is a new slide every
 80 seconds for two hours. The page's own second was made shorter for it and it ran for about a minute in Chromium
 and in WebKit. All 90 slides were found, read and saved.
 
@@ -341,7 +355,7 @@ and in WebKit. All 90 slides were found, read and saved.
 
 The fixtures are drawn slides photographed by a simulated camera. The browser check plays them
 through a fake camera that gives perfect frames. A person with a real projector and phone checks
-these, under [issue 2](https://github.com/zacesshq/zacess/issues/2):
+these, under [issue 1](https://github.com/zacesshq/zacess/issues/1):
 
 | What | Why the fixtures cannot show it |
 | --- | --- |
@@ -358,5 +372,5 @@ these, under [issue 2](https://github.com/zacesshq/zacess/issues/2):
 For whiteboards and handwritten pages: the camera, taking a photo on a timer or a tap, the capture
 screen with its repeat and new version feedback and the version view. For boards and slides alike:
 the timeline that lines captures up with the transcript and notes. The [timeline](timeline.md)
-already places each capture on a lecture recording's clock. Lecture mode has its camera and screen
-in the browser, [described above](#lecture-mode-in-the-browser).
+already places each capture on a recording's clock. Slide capture has its camera and screen
+in the browser, [described above](#capture-in-the-browser).

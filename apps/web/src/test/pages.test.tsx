@@ -11,9 +11,9 @@ describe("pages", () => {
   it("shows one page at a time, names the tab and moves the focus to the heading", async () => {
     const user = userEvent.setup();
     render(<App />);
-    for (const [name, address] of [["Library", "#library"], ["Recordings", "#recordings"], ["Lecture", "#lecture"], ["Study", "#study"], ["Settings", "#settings"], ["Home", "#home"]]) {
+    for (const [name, address] of [["Library", "/library"], ["Recordings", "/recordings"], ["Capture", "/capture"], ["Cards", "/cards"], ["Settings", "/settings"], ["Home", "/"]]) {
       await user.click(menu().getByRole("link", { name }));
-      expect(location.hash).toBe(address);
+      expect(location.pathname).toBe(address);
       expect(title()).toHaveFocus();
       expect(document.title).toBe(`${name} | Zacess`);
       expect(menu().getByRole("link", { name })).toHaveAttribute("aria-current", "page");
@@ -21,12 +21,12 @@ describe("pages", () => {
     }
   });
 
-  it("starts Lecture from Home, since the phone menu has no room for it", async () => {
+  it("starts the cards from Home on a phone because its menu has no room for them", async () => {
     const user = userEvent.setup();
     render(<App />);
     const main = screen.getByRole("main");
-    await user.click(within(main).getByRole("link", { name: "Read the slides in a lecture" }));
-    expect(location.hash).toBe("#lecture");
+    await user.click(within(main).getByRole("link", { name: "Cards" }));
+    expect(location.pathname).toBe("/cards");
     expect(title()).toHaveFocus();
   });
 
@@ -43,28 +43,28 @@ describe("pages", () => {
   });
 
   it("goes home from a reader address with nothing open and from an address it does not know", async () => {
-    startAt("#reader");
+    startAt("/reader");
     const { unmount } = render(<App />);
-    await waitFor(() => expect(location.hash).toBe("#home"));
+    await waitFor(() => expect(location.pathname).toBe("/"));
     unmount();
     startAt("#nowhere");
     render(<App />);
-    expect(title()).toHaveTextContent("What would you like to read?");
+    expect(title()).toHaveTextContent("What would you like to open?");
   });
 
   it("says so when an address names a copy that is not in this browser", async () => {
-    startAt("#reader/00000000-0000-4000-8000-000000000000");
+    startAt("/reader/00000000-0000-4000-8000-000000000000");
     render(<App />);
     expect(await screen.findByRole("alert")).toBeVisible();
     expect(title()).toHaveTextContent("Library");
-    expect(location.hash).toBe("#library");
+    expect(location.pathname).toBe("/library");
   });
 
   it("follows the browser's back button", async () => {
     const user = userEvent.setup();
     render(<App />);
     await user.click(menu().getByRole("link", { name: "Library" }));
-    await user.click(menu().getByRole("link", { name: "Study" }));
+    await user.click(menu().getByRole("link", { name: "Cards" }));
     act(() => history.back());
     await waitFor(() => expect(title()).toHaveTextContent("Library"));
     expect(title()).toHaveFocus();
@@ -73,7 +73,7 @@ describe("pages", () => {
   it("leaves a link opened in a new tab to the browser", async () => {
     const user = userEvent.setup();
     render(<App />);
-    const link = menu().getByRole("link", { name: "Study" });
+    const link = menu().getByRole("link", { name: "Cards" });
     const kept: boolean[] = [];
     link.addEventListener("click", (event) => setTimeout(() => kept.push(event.defaultPrevented)));
     await user.keyboard("{Meta>}");

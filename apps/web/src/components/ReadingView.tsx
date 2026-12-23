@@ -3,12 +3,13 @@ import { list, locale, t } from "@/i18n";
 import "zacess-confidence";
 import type { ZacessConfidence } from "zacess-confidence";
 import { createElement, forwardRef, useCallback, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight, Eye, EyeOff, Trash2, Undo2 } from "lucide-react";
 import type { ReadingProfile, Summary } from "@/core";
 import { Button } from "@/components/ui/button";
 import { elementAt, placeOf, POSITIONS, type Place } from "@/lib/place";
 import type { Sentence } from "@/lib/speech";
 import { equationsIn, type EquationSource } from "@/lib/equations";
+import { mediaOf, type MediaEditor } from "@/lib/documentMedia";
 import { Equations } from "./Equations";
 import { prepareLinks, shownAddress, type DocumentLink } from "@/lib/links";
 
@@ -36,7 +37,7 @@ interface Props {
   css: string;
   profile: ReadingProfile;
   title: string | null;
-  summary: Summary | null;
+  summary: (Summary & { deleteCopy?: () => void; closeCopy?: () => void; media?: MediaEditor }) | null;
   /** Says words aloud, for stepping through an equation. */
   say?: (words: string) => void;
 }
@@ -260,15 +261,15 @@ export const ReadingView = forwardRef<ReadingViewHandle, Props>(function Reading
       aria-label={title ? t("documentTitle", { title }) : t("document")}
       className="grid min-w-0 gap-3"
     >
-      {summary ? (
+      {summary && (summary.pages || summary.images_without_alt || summary.media || summary.uncertain > 0) ? (
         <div className="grid gap-1 text-sm">
-          <p>
+          {summary.pages || summary.images_without_alt ? <p>
             {t("documentSummary", { details: list([
-              t("blocks", { count: summary.blocks }),
               ...(summary.pages ? [t("pages", { count: summary.pages })] : []),
               ...(summary.images_without_alt ? [t("missingAlt", { count: summary.images_without_alt })] : []),
             ]) })}
-          </p>
+          </p> : null}
+          {summary.media && <MediaControls key={summary.media.session} editor={summary.media} />}
           {summary.uncertain > 0 ? createElement("zacess-confidence", { ref: overlay }) : null}
         </div>
       ) : null}
@@ -291,7 +292,7 @@ export const ReadingView = forwardRef<ReadingViewHandle, Props>(function Reading
                 <button
                   type="button"
                   onClick={() => goToLink(link.id)}
-                  className="grid w-full min-h-11 gap-0.5 rounded-md border-2 border-border bg-bg px-3 py-2 text-start text-fg hover:border-fg"
+                  className="grid w-full min-h-11 gap-0.5 rounded-md border border-border bg-bg px-3 py-2 text-start text-fg hover:border-fg"
                 >
                   <span className="font-bold underline" {...languageOf(link.id)}>{link.text}</span>
                   <span className="text-sm break-all text-muted">{shownAddress(link.href)}</span>
@@ -316,7 +317,7 @@ export const ReadingView = forwardRef<ReadingViewHandle, Props>(function Reading
         ref={view}
         lang={html ? language : undefined}
         dir={html ? languages[language].dir : undefined}
-        className="zc-view min-w-0 rounded-md border-2 border-fg"
+        className="zc-view min-w-0 rounded-xl border border-border"
         style={style}
         onPointerMove={(e) => {
           if (ruler.enabled && e.pointerType !== "touch") place(e.clientY);
@@ -367,3 +368,62 @@ export const ReadingView = forwardRef<ReadingViewHandle, Props>(function Reading
     </section>
   );
 });
+
+function MediaControls({ editor }: { editor: MediaEditor }) {
+  const { doc, change } = editor;
+  const items = mediaOf(doc);
+  let pictures = 0;
+  let equations = 0;
+  const [undo, setUndo] = useState<{ before: typeof doc; after: typeof doc } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [open, setOpen] = useState(false);
+  const list = useId();
+  const focus = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (doc !== undo?.after) setUndo(null);
+  }, [doc, undo]);
+
+  async function edit(next: typeof doc, message: string, deleted = false) {
+    setBusy(true);
+    setNotice("");
+    if (await change(next)) {
+      setUndo(deleted ? { before: doc, after: next } : null);
+      setNotice(message);
+    }
+    setBusy(false);
+  }
+
+  useEffect(() => {
+    if (notice) focus.current?.focus();
+  }, [notice]);
+  if (!items.length && !notice && !busy) return null;
+  return (
+    <div className="grid gap-2">
+      <p role="status" ref={focus} tabIndex={-1} className="empty:hidden">{notice}</p>
+      {items.length > 0 && <Button size="sm" className="justify-self-start" aria-expanded={open} aria-controls={list} onClick={() => setOpen((was) => !was)}>
+        {open ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
+        {t("listMedia", { count: items.length })}
+      </Button>}
+      <div id={list} hidden={!open} className="grid gap-2">{items.map((item) => {
+        const equation = item.type === "equation";
+        const number = equation ? ++equations : ++pictures;
+        const name = t(equation ? "equationNumber" : "pictureLabel", { number });
+        return (
+          <div key={item.id} className="flex min-w-0 flex-wrap items-center gap-2 border-b border-line pb-2 [overflow-wrap:anywhere]">
+            <span className="flex-[1_1_16rem]">{equation ? item.latex || name : item.hidden ? name : item.alt_text || name}</span>
+            {!equation && <Button disabled={busy} onClick={() => {
+              const blocks = doc.blocks.map((block) => block === item ? { ...item, hidden: !item.hidden } : block);
+              void edit({ ...doc, blocks }, t(item.hidden ? "pictureShown" : "pictureHidden"));
+            }}>{item.hidden ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}{t(item.hidden ? "showPicture" : "hidePicture", { number })}</Button>}
+            <Button disabled={busy} onClick={() => {
+              if (!window.confirm(t(equation ? "loseEquation" : "losePicture", { number }))) return;
+              void edit({ ...doc, blocks: doc.blocks.filter((block) => block !== item) }, t(equation ? "equationDeleted" : "pictureDeleted"), true);
+            }}><Trash2 aria-hidden="true" />{t(equation ? "deleteEquation" : "deletePicture", { number })}</Button>
+          </div>
+        );
+      })}</div>
+      {undo?.after === doc && <Button disabled={busy} onClick={() => void edit(undo.before, t("itemRestored"))}><Undo2 aria-hidden="true" />{t("undoDelete")}</Button>}
+    </div>
+  );
+}

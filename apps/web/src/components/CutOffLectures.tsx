@@ -1,3 +1,4 @@
+import { Trash2 } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { locale, t } from "@/i18n";
 import type { StoredLecture } from "@/lib/lectures";
@@ -36,10 +37,10 @@ export function CutOffLectures({ rows, carryOn, remove, leave }: Props) {
               <p className="m-0 text-sm">{t("cutLectureSlides", { count: row.slides, date: new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(row.startedAt) })}</p>
             </div>
             {removing === row.id ? (
-              <div key="ask" className="grid gap-2 rounded-md border-2 p-3">
+              <div key="ask" className="grid gap-2 rounded-md border p-3">
                 <p id={`${ids}-loss`} className="m-0">{t("loseLecture", { name: row.name })}</p>
                 {/* oxlint-disable-next-line jsx-a11y/no-autofocus -- the person opened this prompt and needs focus on the safe action */}
-                <Button autoFocus onClick={() => { after.current = [row.id, "remove"]; setRemoving(null); }}>{t("keepIt")}</Button>
+                <Button autoFocus aria-describedby={`${ids}-loss`} onClick={() => { after.current = [row.id, "remove"]; setRemoving(null); }}>{t("keepIt")}</Button>
                 <Button aria-describedby={`${ids}-loss`} onClick={() => {
                   setRemoving(null);
                   const next = rows[at + 1] ?? rows[at - 1];
@@ -51,7 +52,7 @@ export function CutOffLectures({ rows, carryOn, remove, leave }: Props) {
             ) : (
               <div key="actions" className="flex flex-wrap gap-2">
                 <Button data-act="carry-on" variant="primary" aria-label={t("carryOnWith", { name: row.name })} onClick={() => carryOn(row)}>{t("carryOn")}</Button>
-                <Button data-act="remove" aria-label={t("removeEntry", { name: row.name })} onClick={() => setRemoving(row.id)}>{t("libraryRemove")}</Button>
+                <Button data-act="remove" aria-label={t("removeEntry", { name: row.name })} onClick={() => setRemoving(row.id)}><Trash2 aria-hidden="true" />{t("libraryRemove")}</Button>
               </div>
             )}
           </li>

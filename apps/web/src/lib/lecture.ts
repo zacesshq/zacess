@@ -1,4 +1,5 @@
-import { documentFromPages, LectureSlides, readingHtml, type Document, type PageInput, type ReadingProfile, type SlideEvent } from "@/core";
+import { documentFromPages, type LectureState, readingHtml, type Document, type PageInput, type ReadingProfile, type SlideEvent } from "@/core";
+import { LectureSlides } from "@/core/pkg/zacess_wasm.js";
 import { UserError } from "@/i18n";
 import type { WholeLecture } from "@/lib/lectures";
 import { limitScale } from "@/open/canvas";
@@ -17,18 +18,31 @@ const JUDGED_SIDE = 1280;
 const KEPT_SIDE = 1920;
 
 /** Asks for the camera that faces away from the person, which is the one pointed at a projector. */
-export async function openCamera(): Promise<MediaStream> {
+export async function openCamera(device?: string): Promise<MediaStream> {
   if (!navigator.mediaDevices?.getUserMedia) throw new UserError("cameraUnsupported");
   try {
     return await navigator.mediaDevices.getUserMedia({
       audio: false,
       // ideal, not exact, so a laptop with only a front camera still works
-      video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+      video: { ...(device ? { deviceId: { exact: device } } : { facingMode: { ideal: "environment" } }), width: { ideal: 1920 }, height: { ideal: 1080 } },
     });
   } catch (cause) {
     const name = (cause as DOMException)?.name;
     throw new UserError(name === "NotAllowedError" || name === "SecurityError" ? "cameraRefused"
       : name === "NotFoundError" || name === "OverconstrainedError" ? "cameraMissing" : "cameraBusy");
+  }
+}
+
+// the browser may conceal other devices until the first camera permission is granted
+export async function nextCamera(stream: MediaStream, requested?: string): Promise<string | undefined> {
+  try {
+    const inputs = (await navigator.mediaDevices.enumerateDevices()).filter((device) => device.kind === "videoinput" && device.deviceId);
+    if (inputs.length < 2) return;
+    const current = stream.getVideoTracks()[0]?.getSettings?.().deviceId ?? requested;
+    const index = inputs.findIndex((input) => input.deviceId === current);
+    return inputs[(Math.max(index, 0) + 1) % inputs.length].deviceId;
+  } catch {
+    return undefined;
   }
 }
 
@@ -110,6 +124,8 @@ export interface Picture {
 export class Lecture {
   readonly #core: LectureSlides;
   readonly #pictures = new Map<string, Picture>();
+  // the detector needs the fingerprints to recognise a deleted slide without retaining its picture
+  readonly deleted = new Set<number>();
   #frames = 0;
   #slides: KeptSlide[] = [];
   #steps: number[] = [];
@@ -119,9 +135,10 @@ export class Lecture {
   /** A new lecture or one that was cut off and stored. */
   constructor(from?: WholeLecture) {
     const stored = from && restored(from);
-    this.#core = stored ?? new LectureSlides();
+    this.#core = stored ?? new LectureSlides("");
     if (!from) return;
     this.#frames = from.row.frames;
+    for (const id of from.row.deleted ?? []) this.deleted.add(id);
     if (stored) this.#sync();
     else {
       // an older version of the app stored it in a way this one cannot carry on from. Its slides can still be saved
@@ -157,6 +174,18 @@ export class Lecture {
     return this.#slides;
   }
 
+  deleteSlide(slide: KeptSlide) {
+    const picture = this.#pictures.get(slide.file);
+    this.deleted.add(slide.id);
+    this.#slides = this.#slides.filter((item) => item.id !== slide.id);
+    this.#pictures.delete(slide.file);
+    return () => {
+      this.deleted.delete(slide.id);
+      this.#slides = [...this.#slides, slide].sort((a, b) => a.id - b.id);
+      if (picture) this.#pictures.set(slide.file, picture);
+    };
+  }
+
   picture(file: string): Picture | undefined {
     return this.#pictures.get(file);
   }
@@ -176,9 +205,11 @@ export class Lecture {
   }
 
   /** Judges one frame and keeps its picture when the core kept the frame or may keep it. */
-  take(frame: Frame, at = new Date()): SlideEvent {
+  take(frame: Frame, at = new Date(), manual = false): SlideEvent {
     const name = `frame-${this.#frames + 1}`;
-    const event = this.#core.pushFrame(name, frame.pixels, at);
+    const { width, height, data } = frame.pixels;
+    const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+    const event = JSON.parse(this.#core[manual ? "photo" : "pushFrame"](name, width, height, bytes, at.getTime() / 1000)) as SlideEvent;
     this.#frames += 1;
     this.#sync(name, frame);
     return event;
@@ -188,7 +219,7 @@ export class Lecture {
   finish(): SlideEvent[] {
     if (this.#finished) return [];
     this.#finished = true;
-    const events = this.#core.finish();
+    const events = JSON.parse(this.#core.finish()) as SlideEvent[];
     this.#sync();
     return events;
   }
@@ -199,8 +230,8 @@ export class Lecture {
   }
 
   #sync(name?: string, frame?: Frame) {
-    const { session } = this.#core.state();
-    this.#slides = session.slides.map((slide) => {
+    const { session } = JSON.parse(this.#core.state()) as LectureState;
+    this.#slides = session.slides.filter((slide) => !this.deleted.has(slide.id)).map((slide) => {
       const last = slide.steps[slide.steps.length - 1];
       return { id: slide.id, steps: slide.steps.length, step: last.id, file: last.file };
     });
@@ -219,7 +250,7 @@ export class Lecture {
 /** The core's record of a stored lecture or null when it cannot read it. */
 function restored({ row, looks }: WholeLecture): LectureSlides | null {
   try {
-    const core = LectureSlides.restore(row.session);
+    const core = LectureSlides.restore("", row.session);
     for (const { step, look } of looks) core.giveLook(step, look);
     return core;
   } catch {
@@ -251,7 +282,11 @@ export class SlideReader {
     private readonly changed: () => void,
   ) {}
 
-  /** Asks for a slide to be read, unless its last step has been read or is being read already. */
+  forget(id: number) {
+    this.#queue = this.#queue.filter((slide) => slide.id !== id);
+    this.readings.delete(id);
+  }
+
   want(slide: KeptSlide, again = false) {
     const reading = this.readings.get(slide.id);
     if (reading?.step === slide.step && !(again && reading.state === "failed")) return;
@@ -280,6 +315,8 @@ export class SlideReader {
       } catch (error) {
         this.readings.set(id, { step, language, state: "failed", error });
       }
+      // a recognition job can finish after its slide was deleted
+      if (!this.lecture.slides().some((item) => item.id === id)) this.readings.delete(id);
       this.changed();
     }
     this.#running = null;

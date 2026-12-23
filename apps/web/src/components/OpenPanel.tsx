@@ -1,10 +1,12 @@
 import { languages, languageName, readLanguage, type Language } from "@/open/languages";
 import { NativeSelect } from "@/components/ui/native-select";
-import { t, type MessageKey } from "@/i18n";
+import { reason as describeError, t, type MessageKey } from "@/i18n";
 import { useEffect, useId, useRef, useState, type ChangeEvent, type ClipboardEvent } from "react";
 import { flushSync } from "react-dom";
-import { Mic, Camera, ClipboardPaste, FileUp, Info } from "lucide-react";
-import { ACCEPT, CAMERA_ACCEPT } from "@/open";
+import { Mic, Camera, ClipboardPaste, FileUp, Info, Trash2 } from "lucide-react";
+import { openCamera, nextCamera, closeCamera, grabFrame } from "@/lib/lecture";
+import { PhotoPages } from "@/lib/photoPages";
+import { ACCEPT, CAMERA_ACCEPT, MAX_BYTES } from "@/open";
 import { readClipboard, type Clipped } from "@/open/clip";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -35,6 +37,9 @@ export function OpenPanel({ language, record, busy, onFile, onPaste, onImage }: 
   const input = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
   const touch = useCoarsePointer();
+  const canStream = Boolean(navigator.mediaDevices?.getUserMedia);
+  const photoButton = useRef<HTMLButtonElement>(null);
+  const [taking, setTaking] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [text, setText] = useState("");
   // the HTML of a copied web page, kept while the box still holds exactly what was pasted
@@ -167,10 +172,12 @@ export function OpenPanel({ language, record, busy, onFile, onPaste, onImage }: 
             <span>{t("chooseAFile")}</span>
             <small id={`${dropHint}-file`} aria-hidden="true">{t("chooseAFileHint")}</small>
           </button>
-          {/* on a phone or tablet the camera opens straight away; the picture is read like any other
-              image, through text recognition */}
-          {touch ? (
-            <button type="button" className="zc-start" onClick={() => camera.current?.click()} disabled={busy} aria-describedby={`${dropHint}-camera`}>
+          {touch || canStream ? (
+            <button ref={photoButton} type="button" className="zc-start" onClick={() => {
+              if (!canStream) camera.current?.click();
+              else if (taking) document.getElementById(dropHint + "-photos")?.focus();
+              else setTaking(true);
+            }} disabled={busy} aria-describedby={`${dropHint}-camera`}>
               <Camera aria-hidden="true" />
               <span>{t("takeAPhoto")}</span>
               <small id={`${dropHint}-camera`} aria-hidden="true">{t("takeAPhotoHint")}</small>
@@ -187,6 +194,10 @@ export function OpenPanel({ language, record, busy, onFile, onPaste, onImage }: 
             <small id={`${dropHint}-record`} aria-hidden="true">{t("recordAudioHint")}</small>
           </button>
         </div>
+        {taking && <PhotoCapture id={dropHint + "-photos"} busy={busy} open={onFile} close={() => {
+          setTaking(false);
+          photoButton.current?.focus();
+        }} />}
         <p id={dropHint} className="text-sm text-muted">{dragging ? <strong className="text-fg">{t("dropNow")}</strong> : t("dropHint")}</p>
         {/* said once, only when the browser keeps the person waiting, never for a read that is quick */}
         <p role="status" className="font-bold empty:hidden">{waiting ? t("clipboardWaiting") : notice ? t(notice) : ""}</p>
@@ -234,7 +245,7 @@ export function OpenPanel({ language, record, busy, onFile, onPaste, onImage }: 
           disabled={busy}
           onPaste={pasted}
           rows={4}
-          className="w-full rounded-md border-2 border-border bg-bg p-3 text-base text-fg"
+          className="w-full rounded-md border border-border bg-bg p-3 text-base text-fg"
         />
         <div>
           <Button variant="primary" onClick={() => {
@@ -272,4 +283,171 @@ export function DocumentLanguage({ language, busy, onLanguage }: Pick<Props, "la
         <p id={hintId} className="text-sm text-muted">{t("languageHint")}</p>
       </div>
   );
+}
+
+function Preview({ file, number }: { file: File; number: number }) {
+  const [url, setUrl] = useState<string>();
+  useEffect(() => {
+    const next = URL.createObjectURL(file);
+    setUrl(next);
+    return () => URL.revokeObjectURL(next);
+  }, [file]);
+  return <img src={url} alt={t("photoPage", { number })} className="max-h-[40svh] max-w-full rounded-md" />;
+}
+
+function PhotoCapture({ id, busy, open, close }: {
+  id: string; busy: boolean; open: (file: File) => void; close: () => void;
+}) {
+  const video = useRef<HTMLVideoElement>(null);
+  const stream = useRef<MediaStream | null>(null);
+  const attempt = useRef(0);
+  const [state, setState] = useState<"asking" | "live" | "processing" | "off">("asking");
+  const [nextDevice, setNextDevice] = useState<string>();
+  const [draft, setDraft] = useState<File>();
+  const [pages, setPages] = useState<File[]>([]);
+  const [undo, setUndo] = useState<{ pages: File[]; draft?: File }>();
+  const [notice, setNotice] = useState("");
+  const first = useRef<HTMLButtonElement>(null);
+
+  function stop() {
+    attempt.current++;
+    closeCamera(stream.current);
+    stream.current = null;
+    if (video.current) video.current.srcObject = null;
+    setState("off");
+  }
+
+  async function start(device?: string) {
+    setNextDevice(undefined);
+    stop();
+    const token = attempt.current;
+    setState("asking");
+    setNotice(t("cameraWhy"));
+    try {
+      const camera = await openCamera(device);
+      if (token !== attempt.current || document.hidden) return closeCamera(camera);
+      stream.current = camera;
+      void nextCamera(camera, device).then((cameraId) => {
+        if (token === attempt.current) setNextDevice(cameraId);
+      });
+      for (const track of camera.getVideoTracks()) track.addEventListener("ended", () => {
+        if (token !== attempt.current) return;
+        stop();
+        setNotice(t("cameraGone"));
+      });
+      video.current!.srcObject = camera;
+      await video.current!.play();
+      if (token !== attempt.current) return;
+      setState("live");
+      setNotice(t("photoReady"));
+    } catch (cause) {
+      if (token !== attempt.current) return;
+      stop();
+      setNotice(describeError(cause));
+    }
+  }
+
+  useEffect(() => {
+    const home = video.current?.closest<HTMLElement>("[data-page]");
+    const away = () => {
+      stop();
+      setNotice(t("photoStopped"));
+    };
+    const hidden = () => { if (document.hidden) away(); };
+    // the home page stays mounted during navigation, including a change made with pushState
+    const observer = new MutationObserver(() => { if (home?.hidden) away(); });
+    if (home) observer.observe(home, { attributes: true, attributeFilter: ["hidden"] });
+    document.addEventListener("visibilitychange", hidden);
+    window.addEventListener("pagehide", away);
+    void start();
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", hidden);
+      window.removeEventListener("pagehide", away);
+      stop();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (busy) stop();
+  }, [busy]);
+  useEffect(() => {
+    if (!busy && !video.current?.closest("[hidden][data-page]")) first.current?.focus();
+  }, [state, draft, pages, busy]);
+
+  async function take() {
+    if (!video.current || stream.current?.getVideoTracks().some((track) => track.muted)) {
+      setNotice(t("cameraAway"));
+      return;
+    }
+    try {
+      const frame = grabFrame(video.current, { full: document.createElement("canvas"), small: document.createElement("canvas") });
+      if (!frame) return setNotice(t("photoNotReady"));
+      const result = frame.picture();
+      stop();
+      setState("processing");
+      const blob = await result;
+      setDraft(new File([blob], t("photoDocument") + ".jpg", { type: "image/jpeg" }));
+      setUndo(undefined);
+      setNotice(t("photoReview"));
+    } catch (cause) {
+      setNotice(describeError(cause));
+    } finally {
+      if (!stream.current) setState("off");
+    }
+  }
+
+  function erase(index?: number) {
+    if (!window.confirm(index === undefined ? t("loseDraft") : t("losePhotoPage", { number: index + 1 }))) return;
+    setUndo({ pages, draft });
+    if (index === undefined) setDraft(undefined);
+    else setPages(pages.filter((_, i) => i !== index));
+    setNotice(t("pageDeleted"));
+  }
+
+  const off = state === "off";
+  return <section className="grid min-w-0 gap-3 rounded-xl border border-border p-4" aria-label={t("takeAPhoto")} tabIndex={-1} id={id}>
+    <p role="status">{notice}</p>
+    <video ref={video} hidden={off} muted playsInline aria-label={t("cameraView")} className="max-h-[40svh] max-w-full rounded-md" />
+    <div className="flex flex-wrap gap-2">
+      {!off ? <>
+        {state === "live" && <Button ref={first} variant="highlight" onClick={() => void take()}><Camera aria-hidden="true" />{t("takeNow")}</Button>}
+        {state === "live" && nextDevice && <Button onClick={() => void start(nextDevice)}>{t("switchCamera")}</Button>}
+        <Button ref={state === "asking" ? first : undefined} disabled={state === "processing"} onClick={() => {
+          stop();
+          // with no photo to keep there is nothing left to do here and the whole box goes
+          if (!pages.length) return close();
+          setNotice(t("photoStopped"));
+        }}>{t("stopCamera")}</Button>
+      </> : draft ? <>
+        <div className="basis-full"><Preview file={draft} number={pages.length + 1} /></div>
+        <Button ref={first} variant="primary" disabled={busy} onClick={() => {
+          if (pages.reduce((sum, file) => sum + file.size, draft.size) > MAX_BYTES) {
+            setNotice(t("tooLarge", { limit: MAX_BYTES / 1024 / 1024 }));
+            return;
+          }
+          setPages([...pages, draft]);
+          setDraft(undefined);
+          setUndo(undefined);
+          setNotice(t("photoAdded", { number: pages.length + 1 }));
+        }}>{t("usePhoto")}</Button>
+        <Button disabled={busy} onClick={() => void start()}>{t("takeAgain")}</Button>
+        <Button disabled={busy} onClick={() => erase()}><Trash2 aria-hidden="true" />{t("deletePhoto")}</Button>
+      </> : <>
+        <Button ref={first} disabled={busy} onClick={() => void start()}>{t(pages.length ? "anotherPhoto" : "startCamera")}</Button>
+        {pages.length > 0 && <Button variant="primary" disabled={busy} onClick={() => open(new PhotoPages(pages))}>{t("openPhotos")}</Button>}
+        {!pages.length && <Button onClick={close}>{t("closeCamera")}</Button>}
+      </>}
+      {off && undo && <Button disabled={busy} onClick={() => {
+        setDraft(undo.draft);
+        setPages(undo.pages);
+        setUndo(undefined);
+        setNotice(t("itemRestored"));
+      }}>{t("undoDelete")}</Button>}
+    </div>
+    {pages.map((file, i) => <div key={i} className="grid min-w-0 justify-items-start gap-2">
+      <Preview file={file} number={i + 1} />
+      <Button disabled={busy || !off} onClick={() => erase(i)}><Trash2 aria-hidden="true" />{t("deletePhotoPage", { number: i + 1 })}</Button>
+    </div>)}
+  </section>;
 }

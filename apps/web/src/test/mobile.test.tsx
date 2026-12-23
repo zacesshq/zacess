@@ -60,7 +60,7 @@ describe("phones and tablets", () => {
     }
   });
 
-  it("leaves Take a photo out with a mouse", () => {
+  it("leaves Take a photo out without touch or a camera API", () => {
     touchScreen(false);
     try {
       render(<App />);
@@ -101,7 +101,7 @@ describe("phones and tablets", () => {
 
   it("fills the voice list when the voices arrive late without an event, as some WebKit builds do", async () => {
     const { synth } = installSpeech([]);
-    startAt("#settings/voice");
+    startAt("/settings/voice");
     try {
       render(<App />);
       expect(screen.getByText("No voices have loaded yet.")).toBeInTheDocument();

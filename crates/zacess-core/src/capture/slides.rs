@@ -608,6 +608,27 @@ impl SlideSession {
         Ok(self.judge(Path::new(name), taken_at, frame, config))
     }
 
+    /// keeps an explicit capture even when a board is faint or repeats a previous slide
+    pub fn photo_rgba(
+        &mut self,
+        name: &str,
+        width: usize,
+        height: usize,
+        rgba: &[u8],
+        taken_at: i64,
+        config: &SlideConfig,
+    ) -> Result<SlideEvent, CaptureError> {
+        config.validate()?;
+        let frame = self.look(width, height, rgba)?;
+        // a button press confirms this frame alone, never an earlier pending picture
+        self.pending = None;
+        let once = SlideConfig {
+            confirm_frames: 1,
+            ..config.clone()
+        };
+        Ok(self.consider(PendingKind::New, Path::new(name), taken_at, frame, &once))
+    }
+
     /// Judges a measured frame, wherever it came from. Both ways in share it so a file and the
     /// same pixels are always judged alike.
     fn judge(

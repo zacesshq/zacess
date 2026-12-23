@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import App from "@/App";
 import { reason, t, UserError } from "@/i18n";
 import { CLIP_KEPT, noClip, readReply, receiveClip } from "@/open/clip";
+import { addressOf, readRoute, routeHere } from "@/lib/usePages";
 import { axeViolations } from "./helpers";
 
 // a made-up extension id, so the reader believes it was packaged with the extension
@@ -83,6 +84,15 @@ describe("the reader packaged with the extension", () => {
     dom.reconfigure({ url: home });
     vi.unstubAllGlobals();
     Reflect.deleteProperty(performance, "getEntriesByType");
+  });
+
+  it("names its pages after a # since no server answers for a path there", () => {
+    expect(addressOf({ page: "home" })).toBe("#home");
+    expect(addressOf({ page: "capture" })).toBe("#capture");
+    expect(addressOf({ page: "settings", part: "voice" })).toBe("#settings/voice");
+    expect(routeHere()).toEqual({ page: "home", part: undefined });
+    dom.reconfigure({ url: READER + "#study/abc" });
+    expect(routeHere()).toEqual(readRoute("#cards/abc"));
   });
 
   it("asks once and opens the clip it is given", async () => {

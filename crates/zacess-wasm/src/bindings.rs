@@ -166,6 +166,17 @@ impl LectureSlides {
         js(self.0.push_frame(name, width, height, rgba, taken_at))
     }
 
+    pub fn photo(
+        &mut self,
+        name: &str,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+        taken_at: f64,
+    ) -> Result<String, JsError> {
+        js(self.0.photo(name, width, height, rgba, taken_at))
+    }
+
     pub fn finish(&mut self) -> Result<String, JsError> {
         js(self.0.finish())
     }

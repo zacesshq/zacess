@@ -48,7 +48,11 @@ export default function Photo({doc,file,accept,say}: Props) {
   // a reading that cannot be used is said by the status when it arrives, so the warning below waits for an edit
   const [edited,setEdited] = useState(false);
   const [preview,setPreview] = useState<HTMLDivElement | null>(null);
-  const [accepted,setAccepted] = useState<{url:string; marked:string}[]>([]);
+  // the preview belongs to the accepted block and must disappear when the block goes
+  const previews = useRef(new WeakMap<object, {url:string; marked:string}>());
+  const accepted = doc.blocks.flatMap((block) => previews.current.get(block as object) ?? []);
+  const input = useRef<HTMLInputElement>(null);
+  const [lastPhoto, setLastPhoto] = useState<Picture>();
   const parsed = answer && !answer.truncated ? pictureSource(answer.source) : null;
   const pages = doc.pages.length;
 
@@ -98,6 +102,7 @@ export default function Photo({doc,file,accept,say}: Props) {
   function select(next:Picture) {
     // invalidate the old crop synchronously before the next image starts decoding
     setBox(undefined);
+    setLastPhoto(undefined);
     setPicture(next);
   }
 
@@ -107,7 +112,7 @@ export default function Photo({doc,file,accept,say}: Props) {
     setBusy(true);
     setStatus("photoMathBusy");
     try {
-      const url = new URL("photo/worker.mjs",document.baseURI);
+      const url = new URL("/photo/worker.mjs",document.baseURI);
       const cold = !worker.current;
       const job = worker.current ??= new Worker(url,{type:"module"});
       const started = performance.now();
@@ -160,10 +165,10 @@ export default function Photo({doc,file,accept,say}: Props) {
     const sy = page ? page.height/el.height : 1;
     const origin = { page:page?.number ?? 1, region:{ x:box.x*sx,y:box.y*sy,width:box.width*sx,height:box.height*sy } };
     const id = doc.blocks.reduce<number>((last,b)=>Math.max(last,(b as {id:number}).id),0)+1;
-    const block = { id, origin, type:"equation", display:true, latex:parsed.source,
+    const block = { id, origin, type:"equation", fromPhoto:true, display:true, latex:parsed.source,
       runs:[{text:parsed.step.whole,confidence:1,origin,status:"confirmed"}] };
     accept({...doc,blocks:[...doc.blocks,block]});
-    setAccepted(items=>[...items,{url:crop.toDataURL(),marked:parsed.marked}]);
+    previews.current.set(block, {url:crop.toDataURL(),marked:parsed.marked});
     setAnswer(undefined);
     setStatus("photoMathKept");
   }
@@ -177,7 +182,7 @@ export default function Photo({doc,file,accept,say}: Props) {
       {t(item.page ? "photoMathPage" : "photoMathPicture",{number:i+1})}
     </Button>)}
     <label>{t("photoMathFile")}
-      <input style={{...control,padding:"10px 0"}} type="file" accept="image/png,image/jpeg,image/webp" disabled={locked}
+      <input ref={input} style={{...control,padding:"10px 0"}} type="file" accept="image/png,image/jpeg,image/webp" disabled={locked}
         onChange={e=>{ const f=e.target.files?.[0]; if(f) select({...image(f),name:f.name}); e.target.value=""; }}/>
     </label>
     {/* the amount moves with every chunk, so only each tenth is said; the bar and the exact figure are there to look at */}
@@ -205,6 +210,21 @@ export default function Photo({doc,file,accept,say}: Props) {
       {el && box && <span style={{position:"absolute",pointerEvents:"none",outline:"2px solid black",border:"3px dashed white",
         left:100*box.x/el.width+"%",top:100*box.y/el.height+"%",width:100*box.width/el.width+"%",height:100*box.height/el.height+"%"}}/>}
     </div>
+    {picture && <Button disabled={busy} onClick={() => {
+      if (!window.confirm(t("losePhoto"))) return;
+      setLastPhoto(picture);
+      setPicture(undefined);
+      setBox(undefined);
+      setAnswer(undefined);
+      if (canvas.current) canvas.current.width = 0;
+      setStatus("photoDeleted");
+      input.current?.focus();
+    }}>{t("deletePhoto")}</Button>}
+    {!picture && lastPhoto && <Button onClick={() => {
+      select(lastPhoto);
+      setLastPhoto(undefined);
+      input.current?.focus();
+    }}>{t("undoDelete")}</Button>}
     {box && el && <fieldset disabled={locked}>
       <legend>{t("photoMathBox")}</legend>
       {(Object.keys(fields) as (keyof Box)[]).map(field=>{
@@ -235,6 +255,7 @@ export default function Photo({doc,file,accept,say}: Props) {
       <Button onClick={()=>{setAnswer(undefined);setStatus(undefined);}}>{t("photoMathDiscard")}</Button>
     </>}
     <Button disabled={busy} onClick={async ()=>{
+      if (!window.confirm(t("loseModel"))) return;
       cancel("photoMathRemoving");
       try {
         await removeAssets();

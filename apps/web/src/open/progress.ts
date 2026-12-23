@@ -9,5 +9,5 @@ export type ProgressListener = (progress: Progress) => void;
 
 /** The address of a file the app serves itself, wherever the app is hosted. */
 export function ownAsset(path: string): string {
-  return new URL(path, document.baseURI).href;
+  return new URL("/" + path, document.baseURI).href;
 }

@@ -107,11 +107,14 @@ the reading position. The equation takes the focus and these keys work on it:
 | Space | Says the whole equation aloud |
 | Page Down and Page Up | The next or previous equation |
 
-Every key has a button as well. Each move updates a status line for screen readers with the words for the
-part, what it is and where it stands. A move that leads nowhere says so. **Say each part as I move** speaks
-in the voice chosen for read aloud. It is off to begin with, so a screen reader and the app never talk over
-each other. The part is drawn inside a box as well as filled, so it never rests on colour alone. The words for
-an equation are in English in every document language for now.
+Every key has a button as well. Each move updates a status line for screen readers with the words for the part, what
+it is and where it stands. A move that leads nowhere says so.
+
+**Say each part as I move** speaks in the voice chosen for read aloud. It is off to begin with. That way a screen
+reader and the app never talk over each other.
+
+The part is drawn inside a box as well as filled. It never rests on colour alone. The words for an equation are in
+English in every document language for now.
 
 The browser check walks every equation of the Word, PowerPoint, OpenDocument, EPUB, web page and PDF
 fixtures with the keyboard alone in Chromium and WebKit. It fails if any sign that is drawn cannot be

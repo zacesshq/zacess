@@ -6,12 +6,12 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { chromium, webkit } from "playwright";
 import { preview } from "vite";
-import { readText, tool } from "./pages.mjs";
+import { readText, tool, turnTo } from "./pages.mjs";
 
 const server = await preview({ root: resolve(import.meta.dirname, ".."), logLevel: "error", preview: { host: "127.0.0.1", port: 0 } });
 const base = server.resolvedUrls.local[0];
-// reached by address, since the phone menu leaves Lecture to the home page
-const PAGES = ["home", "library", "recordings", "lecture", "study", "settings", "settings/colours", "settings/voice"];
+// reached by address, since the phone menu leaves the cards to the home page
+const PAGES = ["home", "library", "recordings", "capture", "cards", "settings", "settings/colours", "settings/voice"];
 const TOOLS = ["Contents", "Text", "Voice", "Translate", "Cards", "Download"];
 const WORDS = "# Circuits\n\n" + Array.from({ length: 20 }, (_, i) => `## Part ${i + 1}\n\nPassage ${i + 1} has a few words to read.`).join("\n\n");
 
@@ -81,8 +81,8 @@ for (const [name, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       for (const what of [...moved, ...await styled(page)]) failures.push(`${name} ${width}px ${state}: ${what}`);
     };
     for (const each of PAGES) {
-      await page.evaluate((hash) => { location.hash = hash; }, each);
-      await page.waitForFunction((hash) => location.hash === "#" + hash && document.querySelector("[data-page]:not([hidden]) h1"), each);
+      await turnTo(page, each === "home" ? "/" : "/" + each);
+      await page.waitForFunction((name) => location.pathname === (name === "home" ? "/" : "/" + name) && document.querySelector("[data-page]:not([hidden]) h1"), each);
       await check(each);
     }
     await readText(page, WORDS);

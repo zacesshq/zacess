@@ -12,7 +12,7 @@ function viewCss(): string {
 }
 
 describe("reading profiles", () => {
-  beforeEach(() => startAt("#settings/reading"));
+  beforeEach(() => startAt("/settings/reading"));
 
   it("applies a preset from the core to the reading view", async () => {
     const user = userEvent.setup();

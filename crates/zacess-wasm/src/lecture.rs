@@ -103,6 +103,29 @@ impl LectureSlides {
         rgba: &[u8],
         taken_at: f64,
     ) -> crate::Result<String> {
+        self.frame(name, width, height, rgba, taken_at, false)
+    }
+
+    pub fn photo(
+        &mut self,
+        name: &str,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+        taken_at: f64,
+    ) -> crate::Result<String> {
+        self.frame(name, width, height, rgba, taken_at, true)
+    }
+
+    fn frame(
+        &mut self,
+        name: &str,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+        taken_at: f64,
+        manual: bool,
+    ) -> crate::Result<String> {
         if self.finished {
             return Err("The lecture has finished and takes no more frames".into());
         }
@@ -133,10 +156,21 @@ impl LectureSlides {
         if !taken_at.is_finite() || taken_at.abs() > 1e15 {
             return Err(format!("{taken_at} is not a time"));
         }
-        let event = self
-            .session
-            .push_rgba(name, width, height, rgba, taken_at as i64, &self.config)
-            .map_err(|e| e.to_string())?;
+        let capture = if manual {
+            SlideSession::photo_rgba
+        } else {
+            SlideSession::push_rgba
+        };
+        let event = capture(
+            &mut self.session,
+            name,
+            width,
+            height,
+            rgba,
+            taken_at as i64,
+            &self.config,
+        )
+        .map_err(|e| e.to_string())?;
         self.events.push(event.clone());
         serde_json::to_string(&event).map_err(crate::text_error)
     }
@@ -237,6 +271,25 @@ mod tests {
 
     fn json(text: &str) -> Value {
         serde_json::from_str(text).unwrap()
+    }
+
+    #[test]
+    fn a_manual_photo_keeps_a_blank_frame_once_per_press() {
+        let mut lecture = LectureSlides::new("").unwrap();
+        let blank = vec![255; 160 * 90 * 4];
+        for n in 1..=2 {
+            let result = lecture.photo("board", 160, 90, &blank, 0.0).unwrap();
+            assert_eq!(json(&result)["slide"], n);
+        }
+        assert!(lecture.photo("board", 160, 90, &blank[..2], 0.0).is_err());
+        let restored = LectureSlides::restore("", &lecture.save().unwrap()).unwrap();
+        assert_eq!(
+            json(&restored.state().unwrap())["session"]["slides"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
     }
 
     #[test]

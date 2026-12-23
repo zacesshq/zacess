@@ -2,9 +2,18 @@
 
 import { checkLowVision } from "zacess-low-vision";
 
+/** Turns to an address without loading anything, as Back and Forward do. */
+export const turnTo = (page, address) => page.evaluate((address) => {
+  history.pushState(null, "", address);
+  window.dispatchEvent(new PopStateEvent("popstate"));
+}, address);
+
 /** Follows a link in the menu. */
 export async function visit(page, name) {
-  await page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name, exact: true }).click();
+  const link = page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name, exact: true });
+  // the phone menu has room for five pages. The cards are reached by their address there
+  if (name === "Cards" && !(await link.isVisible())) await turnTo(page, "/cards");
+  else await link.click();
   await page.locator("[data-page]:not([hidden]) h1").waitFor();
 }
 

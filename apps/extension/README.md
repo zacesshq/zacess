@@ -73,8 +73,11 @@ locked version of `zacess-low-vision` with the 44 pixel target option.
 ```sh
 npx playwright install chromium
 node apps/extension/test.mjs
-npx --no web-ext lint --source-dir apps/extension/dist/firefox
+node --import ./apps/extension/domutils-compat.mjs node_modules/web-ext/bin/web-ext.js lint --source-dir apps/extension/dist/firefox
 ```
+
+`domutils-compat.mjs` lets `web-ext` run on the patched `domutils` until `cheerio` is
+released with it.
 
 The Chromium test triggers the toolbar action on local pages using a disposable
 browser profile. It blocks external HTTP requests and fails if any are attempted.

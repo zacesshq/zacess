@@ -242,5 +242,5 @@ jobs:
           # the packaged reader is built by now, so the paste check covers it as well
           node apps/web/scripts/check-paste.mjs
           node --test apps/extension/background.test.mjs
-          # the lockfile pins web-ext. --no makes npx fail instead of installing when the locked copy is missing
-          npx --no web-ext lint --source-dir apps/extension/dist/firefox
+          # the lockfile pins web-ext. its path makes this fail instead of installing when the locked copy is missing
+          node --import ./apps/extension/domutils-compat.mjs node_modules/web-ext/bin/web-ext.js lint --source-dir apps/extension/dist/firefox

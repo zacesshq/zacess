@@ -316,7 +316,7 @@ fn measure_side(
                 count += 1;
             }
             // a strip that runs off the frame says nothing there
-            profile.push((count * 2 > samples).then(|| sum / count as f32));
+            profile.push((count * 2 > samples).then_some(sum / count as f32));
         }
         if let Some(t) = edge_in(&profile, wide, reach) {
             let along = from + strip / 2.0;

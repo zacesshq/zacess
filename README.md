@@ -33,14 +33,8 @@ and keeps them on the device, offline first. It is for anyone who reads, records
 
 ## How it fits together
 
-```mermaid
-flowchart LR
-    In["Slides, PDFs, photos, web pages"] --> Core["zacess-core (Rust)"]
-    Core --> Read["Reading view in your profile"]
-    Core --> Listen["Read aloud"]
-    Core --> Export["Accessible exports"]
-    Core --> Lib["Local library, synced later"]
-```
+Everything you open goes through one Rust core, `zacess-core`. It turns the file into clean text and structure, which
+the reading view, read aloud, the exports and your library all share.
 
 ## Browser version
 

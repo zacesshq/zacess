@@ -354,8 +354,8 @@ describe("the focus after an action", () => {
       await user.click(screen.getByRole("button", { name: "Keep it" }));
       await waitFor(() => expect(screen.getByRole("button", { name: "Delete Lecture one" })).toHaveFocus());
 
-      URL.createObjectURL ??= () => "blob:x";
-      URL.revokeObjectURL ??= () => {};
+      vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:x");
+      vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
       await user.click(screen.getByRole("button", { name: "Play Lecture one" }));
       await user.click(await screen.findByRole("button", { name: "Close player" }));
       await waitFor(() => expect(screen.getByRole("button", { name: "Play Lecture one" })).toHaveFocus());

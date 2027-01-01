@@ -19,8 +19,8 @@ describe("the player position without dragging", () => {
   beforeEach(() => {
     vi.stubGlobal("indexedDB", {});
     store.rows = [{ id: "r1", name: "Lecture one", startedAt: 0, frames: 16000 * 60, chunks: 12, missedSeconds: 0, ended: "stopped" }];
-    URL.createObjectURL ??= () => "blob:x";
-    URL.revokeObjectURL ??= () => {};
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:x");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
   });
   afterEach(() => vi.unstubAllGlobals());
 

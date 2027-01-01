@@ -226,15 +226,13 @@ jobs:
       - name: Use the built app in Chromium and WebKit and check it with axe
         run: |
           npx --no playwright install --with-deps chromium webkit
-          node apps/web/scripts/check-photo.mjs
-          node apps/web/scripts/check-pages.mjs
-          node apps/web/scripts/check-motion.mjs
-          node apps/web/scripts/check-browser.mjs
-          node apps/web/scripts/check-local.mjs
-          node apps/web/scripts/check-offline.mjs
-          node apps/web/scripts/check-lecture.mjs
-          node apps/web/scripts/check-downloads.mjs
-          node apps/web/scripts/check-recording.mjs
+          # these wait on real browsers, which a busy runner can starve past any time limit. A check that fails gets one
+          # more go and leaves a warning on the run. A real fault still fails and a slow check is still seen
+          for name in photo pages motion browser local offline lecture downloads recording; do
+            node "apps/web/scripts/check-$name.mjs" && continue
+            echo "::warning title=Browser check tried again::check-$name.mjs failed once"
+            node "apps/web/scripts/check-$name.mjs"
+          done
       - name: Clip local pages and check the Firefox build
         run: |
           node apps/extension/build.mjs

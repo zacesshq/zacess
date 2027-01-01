@@ -1355,9 +1355,9 @@ dependencies = [
 
 [[package]]
 name = "zacess-confidence"
-version = "0.1.0"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "62b30adcaa37c751c0985cd891de77c0db01565eb5a3c3f0244212a7edb03396"
+checksum = "b291d9ad724ffe6f951a3e379b5c10129f3d893613057573f92296947ce22da7"
 dependencies = [
  "roxmltree",
  "serde",

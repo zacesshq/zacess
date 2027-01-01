@@ -1366,9 +1366,9 @@ dependencies = [
 
 [[package]]
 name = "zacess-contrast-core"
-version = "0.1.0"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c125988bdf890eb278408b6f1c2c151573a952784bc1584be27d461fc8d09d74"
+checksum = "df05a8ab9baa7e6a58f1ddc145b1addc4d81c45e911372b197eb8a1f2dc62cef"
 dependencies = [
  "serde",
 ]
@@ -1415,9 +1415,9 @@ dependencies = [
 
 [[package]]
 name = "zacess-terminal"
-version = "0.1.0"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c941ea2246f4c0ad9246c31f9734f09ed24961a66322f3d6f47e41509b6782e0"
+checksum = "74675cee7f3e813745dc15b6ad138d27f28edb5474b84736a1e9a71bab89afe0"
 dependencies = [
  "unicode-width",
  "zacess-contrast-core",

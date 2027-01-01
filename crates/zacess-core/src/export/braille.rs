@@ -1061,12 +1061,17 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_translator_that_exits_without_reading_reports_its_own_error() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("zacess-louis-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let script = dir.join("lou_translate");
-        std::fs::write(&script, "#!/bin/sh\necho 'no such table' >&2\nexit 1\n").unwrap();
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // another process writes the script. Written from here, a test that starts a program at the same moment
+        // inherits the open file and Linux then refuses to run the script because it is busy
+        let written = Command::new("sh")
+            .args(["-c", "printf '%s\\n' '#!/bin/sh' 'echo no such table >&2' 'exit 1' > \"$0\" && chmod 755 \"$0\""])
+            .arg(&script)
+            .status()
+            .unwrap();
+        assert!(written.success());
         let louis = LibLouis {
             command: script.clone(),
         };
@@ -1074,7 +1079,9 @@ mod tests {
         let result = louis.translate(&text, "no-such-table.ctb");
         std::fs::remove_dir_all(&dir).ok();
         match result {
-            Err(ExportError::Braille(message)) => assert!(message.contains("no such table")),
+            Err(ExportError::Braille(message)) => {
+                assert!(message.contains("no such table"), "{message}")
+            }
             other => panic!("expected the translator's own error, got {other:?}"),
         }
     }

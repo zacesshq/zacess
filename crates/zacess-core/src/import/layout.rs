@@ -234,7 +234,72 @@ pub fn analyse(pages: &[PageSize], fragments: &[Fragment]) -> Vec<PageLayout> {
         .collect()
 }
 
+/// A gap between two columns of running text that stand side by side.
+struct Gutter {
+    /// Where the column on the right starts.
+    x: f32,
+    top: f32,
+    bottom: f32,
+}
+
+/// The widest gap, in text sizes, that still counts as a space between two words.
+const WORD_GAP: f32 = 0.8;
+/// The widest gap, in text sizes, that can sit inside one line when no gutter is known there.
+const LINE_GAP: f32 = 2.5;
+/// How wide text has to be, in text sizes, to count as a line of a column. Bullets, labels and
+/// table cells are shorter.
+const COLUMN_LINE: f32 = 12.0;
+
+/// Finds narrow gutters: a left edge that at least three lines of text share, each with another
+/// line of text beside it on the left.
+fn find_gutters(pieces: &[Line]) -> Vec<Gutter> {
+    let long = |l: &Line| l.x1 - l.x0 >= COLUMN_LINE * l.size;
+    let mut starts: Vec<&Line> = pieces
+        .iter()
+        .filter(|right| {
+            long(right)
+                && pieces.iter().any(|left| {
+                    long(left)
+                        && left.x1 < right.x0
+                        && (left.baseline - right.baseline).abs() <= right.size
+                })
+        })
+        .collect();
+    starts.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+
+    let mut gutters = Vec::new();
+    for group in starts.chunk_by(|a, b| b.x0 - a.x0 <= 0.2 * a.size) {
+        if group.len() < 3 {
+            continue;
+        }
+        let x = group[0].x0;
+        let top = group.iter().map(|l| l.baseline).fold(f32::MAX, f32::min);
+        let bottom = group.iter().map(|l| l.baseline).fold(f32::MIN, f32::max);
+        // lines running straight through the gap mean the edges only line up by chance
+        let crossing = pieces
+            .iter()
+            .filter(|l| {
+                l.baseline >= top && l.baseline <= bottom && l.x0 < x - l.size && l.x1 > x + l.size
+            })
+            .count();
+        if crossing < group.len() {
+            gutters.push(Gutter { x, top, bottom });
+        }
+    }
+    gutters
+}
+
 fn group_lines(page: u32, fragments: &[&Fragment]) -> Vec<Line> {
+    let gutters = find_gutters(&join_fragments(page, fragments, WORD_GAP, &[]));
+    join_fragments(page, fragments, LINE_GAP, &gutters)
+}
+
+fn join_fragments(
+    page: u32,
+    fragments: &[&Fragment],
+    max_gap: f32,
+    gutters: &[Gutter],
+) -> Vec<Line> {
     let mut sorted: Vec<&Fragment> = fragments.to_vec();
     sorted.sort_by(|a, b| a.baseline.total_cmp(&b.baseline).then(a.x.total_cmp(&b.x)));
     // a superscript sits above its line and would otherwise sort before it, so fragments are
@@ -267,8 +332,16 @@ fn group_lines(page: u32, fragments: &[&Fragment]) -> Vec<Line> {
             let same_baseline = (line.baseline - f.baseline).abs() <= 0.4 * size;
             let gap = f.x - line.x1;
             // a large gap on the same baseline is another column, not the same line
-            let adjacent = gap >= -0.3 * size && gap <= 2.5 * size;
-            (same_baseline && adjacent).then_some((line, gap))
+            let adjacent = gap >= -0.3 * size && gap <= max_gap * size;
+            // columns set close together have a gap as small as a wide space. The gutter decides
+            // A heading above or below the lines that showed the gutter still belongs to its column
+            let other_column = gap > WORD_GAP * size
+                && gutters.iter().any(|g| {
+                    (f.x - g.x).abs() <= 0.3 * size
+                        && f.baseline >= g.top - 3.0 * size
+                        && f.baseline <= g.bottom + 3.0 * size
+                });
+            (same_baseline && adjacent && !other_column).then_some((line, gap))
         });
         match joined {
             Some((line, gap)) => {
@@ -472,7 +545,31 @@ fn order_blocks(blocks: Vec<Block>, page: &PageSize) -> Vec<Block> {
     let text_x0 = blocks.iter().map(Block::x0).fold(f32::MAX, f32::min);
     let text_x1 = blocks.iter().map(Block::x1).fold(f32::MIN, f32::max);
     let text_width = (text_x1 - text_x0).max(1.0);
-    let wide = |b: &Block| b.x1() - b.x0() > 0.55 * text_width;
+    let slack = 0.02 * page.width;
+    // a short line over the columns can reach past the first one without being wide. Left among
+    // the columns it would join two of them into one
+    let is_column = |b: &Block| b.lines.len() >= 2 && b.x1() - b.x0() >= 0.2 * text_width;
+    let meets = |a: &Block, b: &Block| a.x1().min(b.x1()) - a.x0().max(b.x0()) > slack;
+    let level = |a: &Block, b: &Block| a.bottom().min(b.bottom()) > a.top().max(b.top());
+    let spans: Vec<(f32, f32, f32)> = blocks
+        .iter()
+        .filter(|b| {
+            blocks.iter().filter(|l| is_column(l)).any(|left| {
+                meets(b, left)
+                    && !level(b, left)
+                    && blocks.iter().filter(|r| is_column(r)).any(|right| {
+                        right.x0() > left.x1()
+                            && level(left, right)
+                            && meets(b, right)
+                            && !level(b, right)
+                    })
+            })
+        })
+        .map(|b| (b.x0(), b.x1(), b.top()))
+        .collect();
+    let wide = |b: &Block| {
+        b.x1() - b.x0() > 0.55 * text_width || spans.contains(&(b.x0(), b.x1(), b.top()))
+    };
 
     // columns come from blocks of a reasonable width, so a stray page number cannot start one
     let mut columns: Vec<(f32, f32)> = Vec::new();
@@ -484,7 +581,7 @@ fn order_blocks(blocks: Vec<Block>, page: &PageSize) -> Vec<Block> {
     narrow.sort_by(|a, b| a.0.total_cmp(&b.0));
     for (x0, x1) in narrow {
         match columns.last_mut() {
-            Some(last) if x0 < last.1 - 0.02 * page.width => last.1 = last.1.max(x1),
+            Some(last) if x0 < last.1 - slack => last.1 = last.1.max(x1),
             _ => columns.push((x0, x1)),
         }
     }
@@ -958,6 +1055,82 @@ mod tests {
             ]
         );
         assert_eq!(layout[0].furniture, ["47"]);
+    }
+
+    /// Three columns with `gap` between them under a title and an introduction that reaches past the
+    /// first column. Every line names the column and the line it came from.
+    fn three_columns(gap: f32) -> Vec<Fragment> {
+        let mut frags = vec![
+            frag(1, 40.0, 50.0, 20.0, true, "Spring news"),
+            frag(1, 40.0, 72.0, 8.0, false, &"intro word ".repeat(5)),
+        ];
+        for (column, name) in ["left", "middle", "right"].iter().enumerate() {
+            let x = 40.0 + column as f32 * (160.0 + gap);
+            for part in 0..2 {
+                let top = 100.0 + part as f32 * 70.0;
+                let heading = format!("{name} {part}");
+                frags.push(frag(1, x, top, 10.0, true, &heading));
+                for i in 0..4 {
+                    // 40 characters of 4 points fill the 160 point column
+                    let text = format!("{:x<40}", format!("{name} {part} line {i} "));
+                    frags.push(frag(1, x, top + 14.0 + 10.0 * i as f32, 8.0, false, &text));
+                }
+            }
+        }
+        frags
+    }
+
+    #[test]
+    fn three_columns_read_down_each_column_at_any_gap() {
+        let page = PageSize {
+            number: 1,
+            width: 595.0,
+            height: 842.0,
+        };
+        for gap in [10.0, 14.0, 20.0, 28.0] {
+            let layout = analyse(&[page], &three_columns(gap));
+            let text = texts(&layout[0]);
+            let starts: Vec<String> = text[2..]
+                .iter()
+                .map(|t| t.split(' ').take(2).collect::<Vec<_>>().join(" "))
+                .collect();
+            let mut expected = Vec::new();
+            for name in ["left", "middle", "right"] {
+                for part in 0..2 {
+                    expected.push(format!("h2:{name} {part}"));
+                    expected.push(format!("p:{name} {part}"));
+                }
+            }
+            assert_eq!(starts, expected, "gap {gap}: {text:#?}");
+            for paragraph in text[2..].iter().filter(|t| t.starts_with("p:")) {
+                let columns = ["left", "middle", "right"]
+                    .iter()
+                    .filter(|name| paragraph.contains(*name))
+                    .count();
+                assert_eq!(columns, 1, "gap {gap}: {paragraph}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_marker_or_label_set_apart_stays_on_its_line() {
+        let page = PageSize {
+            number: 1,
+            width: 595.0,
+            height: 842.0,
+        };
+        let mut frags = Vec::new();
+        for (i, label) in ["Opening hours:", "Where we meet:", "Who to ask:   "]
+            .iter()
+            .enumerate()
+        {
+            let y = 100.0 + 24.0 * i as f32;
+            frags.push(frag(1, 50.0, y, 10.0, false, label));
+            frags.push(frag(1, 135.0, y, 10.0, false, &"value ".repeat(6)));
+        }
+        let text = texts(&analyse(&[page], &frags)[0]).join("\n");
+        assert!(text.contains("Opening hours: value"), "{text}");
+        assert!(text.contains("Where we meet: value"), "{text}");
     }
 
     #[test]

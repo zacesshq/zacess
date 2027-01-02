@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+### Fixed
+
+- A PDF with three columns reads down one column and then the next. A short introduction above the columns no longer mixes them.
+- Columns set close together keep their own sentences. Lines from two columns are no longer joined into one.
+
 ## [0.10.0] - 2026-12-23
 
 ### Added
